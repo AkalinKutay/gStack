@@ -53,10 +53,15 @@ VIOLATIONS = [
     ("src/phy/a.def", "\n", "unknown file type"),
     ("src/phy/a.S", "\n", "unknown file type"),
     ("src/phy/a", "\n", "unknown file type"),
-    ("src/phy/build/a.cpp", "__m256i v;\n", "__m256i: only in kernels"),
-    ("src/phy/docs/a.cpp", "__m256i v;\n", "__m256i: only in kernels"),
-    ("src/phy/.x/a.h", "__m256i v;\n", "__m256i: only in kernels"),
+    ("src/phy/crc/build/a.cpp", "__m256i v;\n", "__m256i: only in kernels"),
+    ("src/phy/crc/docs/a.cpp", "__m256i v;\n", "__m256i: only in kernels"),
+    ("src/phy/crc/.x/a.h", "__m256i v;\n", "__m256i: only in kernels"),
     ("tests/build/CMakeLists.txt", "add_compile_options(-mavx2)\n", "-mavx2: flags belong"),
+    # Included files the check would not read as headers.
+    ("src/phy/a.cpp", '#include "phy/x/body.sql"\n', "only .h files are included"),
+    ("src/phy/a.cpp", "#include <phy/x/body.py>\n", "only .h files are included"),
+    ("src/phy/a.cpp", '#include "b.cpp"\n', "only .h files are included"),
+    ("src/ran/a.cpp", '#include "common/x"\n', "only .h files are included"),
     # Spellings of #include.
     ("src/phy/a.cpp", '#define X "ran/api/l2.h"\n#include X\n', "a.cpp:2: #include X: only"),
     ("src/phy/a.cpp", '#include_next "phy/api/l1.h"\n', "#include_next"),
@@ -68,6 +73,8 @@ VIOLATIONS = [
     ("src/phy/a.cpp", '#include "/opt/ran/api/l2.h"\n', "absolute path"),
     ("src/phy/a.cpp", '# /* x */ include /* y */ "ran/api/l2.h"\n', "src/phy may include only"),
     ("src/phy/a.cpp", '%:include "ran/api/l2.h"\n', "src/phy may include only"),
+    ("src/phy/a.cpp", '\n/* x\n*/ # /*\n\n*/ include /*\n*/ "ran/api/l2.h"\n', "a.cpp:2: ran/api/l2.h: src/phy"),
+    ("src/phy/a.cpp", '\f# include\v"ran/api/l2.h"\n', "src/phy may include only"),
     ("src/phy/a.cpp", '\n#incl\\\nude \\  \n"ran/api/l2.h"\n', "a.cpp:2: ran/api/l2.h: src/phy"),
     ("src/phy/a.cpp", "int a; \\\n int b;\n__m2\\\n56i v;\n", "a.cpp:3: __m256i: only in kernels"),
     # Spellings of the target attribute.
@@ -85,6 +92,113 @@ VIOLATIONS = [
     ("src/phy/a.cpp", "[[__gnu__::__target__(X)]] void f();\n", "target: flags belong"),
     ("src/phy/a.cpp", '[[gnu::target_clones("avx2", "default")]] void f();\n', "target: flags"),
     ("src/phy/a.cpp", '#define FAST target("avx2")\n', "target: flags belong"),
+]
+
+# The lists of src/core/CMakeLists.txt in the trees below; the real ones belong to the core.
+CORE_LISTS = """set(GSTACK_CORE_DEPS_nas "")
+set(GSTACK_CORE_DEPS_security "")
+set(GSTACK_CORE_DEPS_udm security)
+set(GSTACK_CORE_DEPS_smf udm
+    nas)
+set(GSTACK_CORE_DEPS_amf smf udm)
+set(GSTACK_CORE_DEPS_app nas security udm smf amf)
+set(GSTACK_CORE_CALLBACKS_smf amf)
+"""
+
+# file, #include operand, expected part of the finding; None: allowed
+CORE_INCLUDES = [
+    ("smf/a.cpp", '"core/types.h"', None),
+    ("smf/a.cpp", '"core/smf/x/y.h"', None),
+    ("smf/a.cpp", '"x/y.h"', None),
+    ("smf/a.cpp", '"core/udm/api.h"', None),
+    ("smf/a.cpp", '"core/nas/codec/ie.h"', None),
+    ("smf/a.cpp", '"core/amf/api.h"', None),  # callback
+    ("smf/a.cpp", '"common/result.h"', None),
+    ("smf/api.h", '"core/types.h"', None),
+    ("smf/api.h", '"core/udm/api.h"', None),
+    ("app/main.cpp", '"core/udm/store/store.h"', None),
+    ("app/main.cpp", '"core/amf/api.h"', None),
+    ("smf/a.cpp", '"core/udm/store/store.h"', "src/core/smf must not include it"),
+    ("smf/a.cpp", '"core/amf/gmm.h"', "src/core/smf must not include it"),
+    ("smf/x/a.cpp", '"../../udm/store.h"', "src/core/smf must not include it"),
+    ("smf/x/a.cpp", "<core/smf/../udm/store.h>", "src/core/smf must not include it"),
+    ("smf/a.cpp", '"core/security/api.h"', "src/core/smf must not include it"),
+    ("udm/a.cpp", '"core/smf/api.h"', "src/core/udm must not include it"),
+    ("amf/a.cpp", '"core/nas/codec.h"', "src/core/amf must not include it"),
+    ("smf/api.h", '"core/smf/x.h"', "api.h may include only core/types.h and other api.h"),
+    ("smf/api.h", '"x.h"', "api.h may include only core/types.h and other api.h"),
+    ("smf/api.h", '"core/nas/codec.h"', "api.h may include only core/types.h and other api.h"),
+    ("smf/api.h", '"core/security/api.h"', "src/core/smf must not include it"),
+    ("types.h", '"core/udm/api.h"', "must not include it"),
+    ("billing/a.cpp", "<vector>", "src/core/billing has no GSTACK_CORE_DEPS_billing"),
+]
+
+# As src/phy/CMakeLists.txt.
+PHY_LISTS = """set(GSTACK_PHY_DEPS_api "")
+set(GSTACK_PHY_DEPS_common "")
+set(GSTACK_PHY_DEPS_crc common)
+set(GSTACK_PHY_DEPS_ldpc common crc)
+set(GSTACK_PHY_DEPS_uplink api common
+    crc ldpc)
+set(GSTACK_PHY_DEPS_cuda api ldpc/row_set.h ldpc/tables)
+set(GSTACK_PHY_HIDDEN_uplink ldpc/cpu)
+"""
+
+# file, #include operand, whether it is allowed
+PHY_INCLUDES = [
+    ("l1_factory.cpp", '"phy/ldpc/cpu/dec.h"', True),
+    ("ldpc/cpu/dec.cpp", '"phy/ldpc/cpu/dec.h"', True),
+    ("ldpc/cpu/dec.cpp", '"../decoder.h"', True),
+    ("ldpc/a.cpp", '"phy/crc/crc.h"', True),
+    ("ldpc/a.cpp", "<phy/common/limits.h>", True),
+    ("ldpc/a.cpp", '"common/types.h"', True),
+    ("uplink/a.cpp", '"phy/ldpc/decoder.h"', True),
+    ("cuda/a.cpp", '"phy/ldpc/row_set.h"', True),
+    ("cuda/a.cpp", '"phy/ldpc/tables/bg1.h"', True),
+    ("ldpc/a.cpp", '"phy/uplink/pusch.h"', False),
+    ("ldpc/a.cpp", '"phy/l1_factory.h"', False),
+    ("ldpc/a.cpp", "<phy/ldpc/../api/l1.h>", False),
+    ("ldpc/cpu/dec.cpp", '"../../api/l1.h"', False),
+    ("common/a.h", '"phy/crc/crc.h"', False),
+    ("api/l1.h", '"phy/common/limits.h"', False),
+    ("uplink/a.cpp", '"phy/ldpc/cpu/dec.h"', False),
+    ("uplink/a.cpp", '"../ldpc/cpu/dec.h"', False),
+    ("cuda/a.cpp", '"phy/ldpc/tables2/bg1.h"', False),
+    ("cuda/a.cpp", '"phy/ldpc/decoder.h"', False),
+]
+
+# What may stand in front of, or in, a forbidden include of phy/api/l1.h, and its line.
+PHY_SPELLINGS = [
+    ('#include "phy/common/limits.h"  // [0, n)\n#include "phy/api/l1.h"\n', 2),
+    ('// a;b ] "\n#include "phy/api/l1.h"\n', 2),
+    ('#/* [ */include/* ; */"phy/api/l1.h"\n', 1),
+    ('\n# /*\n*/ include /*\n*/ "phy/api/l1.h"\n', 2),
+    ('/* x\n*/ #include "phy/api/l1.h"\n', 1),
+    ('#inc\\\nlude \\\n"phy/api/\\\nl1.h"\n', 1),
+    ('/\\\n/ /*\n#include "phy/api/l1.h"\n// */\n', 3),
+    ('%:include "phy/api/l1.h"\n', 1),
+    ('%\\\n: include <phy/api/l1.h>\n', 1),
+]
+
+# Names that only an include directory of the module resolves, for a file of uplink.
+PHY_HEADERS = [(f"src/phy/{name}", "\n") for name in (
+    "ldpc/cpu/dec.h", "ldpc/decoder.h", "processor/queues.h", "processor/time.h", "uplink/x/pusch.h")]
+PHY_INCLUDE_DIRECTORIES = [
+    ('"cpu/dec.h"', "src/phy/uplink must not include it"),
+    ('"dec.h"', "src/phy/uplink must not include it"),
+    ("<dec.h>", "src/phy/uplink must not include it"),
+    ("<ldpc/cpu/dec.h>", "src/phy/uplink must not include it"),
+    ("<../cpu/dec.h>", "src/phy/uplink must not include it"),
+    ("<src/phy/ldpc/cpu/dec.h>", "src/phy/uplink must not include it"),
+    ("<repository/src/phy/ldpc/cpu/dec.h>", "src/phy/uplink must not include it"),
+    ('"queues.h"', "src/phy/uplink must not include it"),
+    ('"l2.h"', "src/phy may include only common, phy"),
+    ('"common/l3.h"', "src/phy may include only common, phy"),
+    ('"decoder.h"', None),
+    ('"pusch.h"', None),
+    ('"time.h"', "src/phy/uplink must not include it"),
+    ("<time.h>", None),
+    ("<uhd/decoder.h>", None),
 ]
 
 # Names of every family of arm_neon.h that are easy to lose from the pattern.
@@ -106,11 +220,12 @@ ALLOWED = [
     ("src/ran/api/l2.h", '#include "phy/api/l1.h"\n#include "common/result.h"\n#include <uhd/version.h>\n'),
     ("src/gnb/app/a.cpp", '#include "ran/mac/mac.h"\n#include "radio/api/radio.h"\n'
                           '#include "phy/api/l1.h"\n'),
-    ("src/phy/crc/b.cpp", '#include "crc.h"\n#include "../api/l1.h"\n#include "common/./types.h"\n'
+    ("src/phy/crc/b.cpp", '#include "crc.h"\n#include "../common/limits.h"\n#include "common/./types.h"\n'
                           "[[nodiscard]] int target(int); int t = target(1); auto x = a[[] { return 0; }()];\n"
                           "__attribute__((noinline)) void f(int target);\n"),
     ("src/core/udm/schema.sql", "\n"),
     ("src/common/asn1/generate.py", "\n"),
+    ("src/common/asn1/asn1c.patch", "\n"),
     ("src/phy/a.cpp", "// _mm256_add_epi8, asm, __x86_64__, cudaMalloc\n/* __m256i */\n"
                       "const char* s = \"asm __rdtsc() vqaddq_s8(a)\"; int n = 1'000'000; int value_u8 = 'a';\n"),
     ("cmake/arch_x86_64.cmake", "set(X -march=x86-64-v3 -mavxvnni)\n"),
@@ -121,6 +236,7 @@ ALLOWED = [
 
 
 def check(files, links=()):
+    files = [("src/core/CMakeLists.txt", CORE_LISTS), ("src/phy/CMakeLists.txt", PHY_LISTS), *files]
     with tempfile.TemporaryDirectory() as root:
         for name, content in files:
             path = Path(root) / name
@@ -156,11 +272,77 @@ class CheckArch(unittest.TestCase):
         self.assertEqual(len(output.splitlines()), len(names))
 
     def test_existing_file_decides(self):
-        # Next to the including file first: this is src/phy/ran/a.h, not src/ran/a.h.
-        files = [("src/phy/ran/a.h", "\n"), ("src/phy/b.cpp", '#include "ran/a.h"\n')]
+        # Next to the including file first: this is src/phy/crc/ran/a.h, not src/ran/a.h.
+        files = [("src/phy/crc/ran/a.h", "\n"), ("src/phy/crc/b.cpp", '#include "ran/a.h"\n')]
         self.assertEqual(check(files)[1], "check_arch: ok\n")
         outside = [("tests/x.h", "\n"), ("src/phy/b.cpp", '#include "../../tests/x.h"\n')]
         self.assertIn("outside of src/", check(outside)[1])
+
+    def test_core_modules(self):
+        for name, operand, expected in CORE_INCLUDES:
+            with self.subTest(file=name, include=operand):
+                status, output = check([(f"src/core/{name}", f"#include {operand}\n")])
+                if expected is None:
+                    self.assertEqual((status, output), (0, "check_arch: ok\n"))
+                else:
+                    self.assertIn(expected, output)
+                    self.assertEqual(len(output.splitlines()), 1, output)
+
+    def test_lists_of_the_core_are_read(self):
+        file = SCRIPT.parents[2] / "src/core/CMakeLists.txt"
+        if file.is_file():
+            text = file.read_text(encoding="utf-8")
+            for module in ("nas", "security", "udm", "ausf", "smf", "amf", "pcf", "upf", "dia", "app"):
+                self.assertRegex(text, rf"(?m)^set\(GSTACK_CORE_DEPS_{module} ")
+            output = check([("src/core/CMakeLists.txt", text),
+                            ("src/core/amf/a.cpp", '#include "core/ausf/api.h"\n'),
+                            ("src/core/pcf/a.cpp", '#include "core/amf/api.h"\n')])[1]
+            self.assertEqual(output.splitlines(), ["src/core/pcf/a.cpp:1: core/amf/api.h: "
+                             "src/core/pcf must not include it (core-network.md 8.2)"])
+
+    def test_phy_modules(self):
+        for name, operand, allowed in PHY_INCLUDES:
+            with self.subTest(file=name, include=operand):
+                output = check([(f"src/phy/{name}", f"#include {operand}\n")])[1]
+                expected = (f"src/phy/{name}:1: {operand[1:-1]}: src/phy/{name.split('/')[0]} "
+                            "must not include it (phy.md 7)")
+                self.assertEqual(output, f"{'check_arch: ok' if allowed else expected}\n")
+        output = check([("src/phy/sidelink/a.cpp", '#include "phy/api/l1.h"\n')])[1]
+        self.assertEqual(output, "src/phy/sidelink/a.cpp:1: src/phy/sidelink has no "
+                                 "GSTACK_PHY_DEPS_sidelink in src/phy/CMakeLists.txt\n")
+
+    def test_no_spelling_hides_an_include_of_the_phy(self):
+        for text, line in PHY_SPELLINGS:
+            with self.subTest(text=text):
+                self.assertEqual(check([("src/phy/crc/a.cpp", text)])[1], f"src/phy/crc/a.cpp:{line}: "
+                                 "phy/api/l1.h: src/phy/crc must not include it (phy.md 7)\n")
+
+    def test_include_directories_of_a_module_hide_nothing(self):
+        others = [("src/ran/api/l2.h", "\n"), ("src/core/nas/common/l3.h", "\n"),
+                  ("src/phy/CMakeLists.txt", PHY_LISTS + 'set(GSTACK_PHY_DEPS_processor "")\n')]
+        for operand, expected in PHY_INCLUDE_DIRECTORIES:
+            with self.subTest(include=operand):
+                output = check([*others, *PHY_HEADERS, ("src/phy/uplink/a.cpp", f"#include {operand}\n")])[1]
+                self.assertIn(expected or "check_arch: ok", output)
+                self.assertEqual(len(output.splitlines()), 1, output)
+
+    def test_lists_of_the_phy_are_read(self):
+        file = SCRIPT.parents[2] / "src/phy/CMakeLists.txt"
+        if file.is_file():
+            text = file.read_text(encoding="utf-8")
+            for name in ("api", "common", "sequences", "crc", "modulation", "ofdm", "ldpc", "polar",
+                         "downlink", "uplink", "processor", "cuda"):
+                self.assertRegex(text, rf"(?m)^set\(GSTACK_PHY_DEPS_{name} ")
+            output = check([("src/phy/CMakeLists.txt", text),
+                            ("src/phy/uplink/a.cpp", '#include "phy/ldpc/decoder.h"\n'
+                                                     '#include "phy/ldpc/cpu/dec.h"\n'),
+                            ("src/phy/cuda/a.cpp", '#include "phy/polar/tables/reliability.h"\n'
+                                                   '#include "phy/polar/encoder.h"\n')])[1]
+            self.assertEqual(output.splitlines(), [
+                "src/phy/cuda/a.cpp:2: phy/polar/encoder.h: "
+                "src/phy/cuda must not include it (phy.md 7)",
+                "src/phy/uplink/a.cpp:2: phy/ldpc/cpu/dec.h: "
+                "src/phy/uplink must not include it (phy.md 7)"])
 
     def test_symbolic_links(self):
         files = [("src/ran/api/l2.h", "\n"), ("src/phy/b.cpp", "\n")]

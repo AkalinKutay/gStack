@@ -3,8 +3,10 @@
 
 usage: check_arch.py [--root DIR]
 
-Kernel suffixes come from cmake/arch_*.cmake and the dependency direction from cmake/layers.cmake,
-so the build and this check cannot disagree. Prints file:line: message; exit status 1 on a finding.
+Kernel suffixes come from cmake/arch_*.cmake, the dependency direction from cmake/layers.cmake and
+the module boundaries of the core (core-network.md 8.2) and of the PHY (phy.md 7) from
+src/core/CMakeLists.txt and src/phy/CMakeLists.txt of the checked tree, so the build and this check
+cannot disagree. Prints file:line: message; exit status 1 on a finding.
 """
 
 import argparse
@@ -16,7 +18,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 # File types below src/. Any other type is an error: a header the check does not read hides code.
 CODE = {".h", ".cpp", ".cu"}
-OTHER = {".cmake", ".py", ".pyc", ".sql"}
+OTHER = {".cmake", ".patch", ".py", ".pyc", ".sql"}
 SKIP_IN_ROOT = {"build", "docs", "plan"}
 
 ARCH = ("src/common/arch/",)
@@ -32,8 +34,14 @@ TOKEN = re.compile(
     re.S | re.X,
 )
 SPLICE = re.compile(r"(?:[^\n]*\\[ \t]*\n)+[^\n]*")
-INCLUDE = re.compile(r"^[ \t]*(?:#|%:)[ \t]*(include_next|include|import)\b[ \t]*([^\n]*)", re.M)
+INCLUDE = re.compile(
+    r"^[ \t\f\v]*(?:#|%:)[ \t\f\v]*(include_next|include|import)\b[ \t\f\v]*([^\n]*)", re.M)
 HEADER_NAME = re.compile(r'(")([^"\n]+)"|(<)([^>\n]+)>')
+# A header of ours may share such a name, as phy/common/limits.h does. An include directory that puts
+# it in front of the system's breaks the C++ library, so <limits.h> always is the system's.
+C_HEADER = re.compile(
+    r"^(?:assert|complex|ctype|errno|fenv|float|inttypes|limits|locale|math|pthread|sched|setjmp"
+    r"|signal|stdarg|stddef|stdint|stdio|stdlib|string|time|uchar|unistd|wchar|wctype)\.h$")
 
 VECTOR_HEADER = re.compile(r"^(\w*intrin|arm_neon|arm_acle|arm_sve)\.h$")
 # The mnemonics of arm_neon.h: other names that start with v (value_u8, varint_u32) are ours.
@@ -121,10 +129,34 @@ def strip(text):
     return no_comments, TOKEN.sub(blank, no_comments)
 
 
+def directives(text):
+    """The text without comments, where a directive that a comment continues is one line."""
+    def join(match):
+        return blank(match).replace("\n", "\\\n") if match.group()[0] == "/" else match.group()
+
+    return splice(TOKEN.sub(join, text))
+
+
+def module(path):
+    """The directory below the layer: src/phy/ldpc/cpu/x.h is of ldpc, src/phy/x.cpp of none."""
+    parts = path.split("/")
+    return parts[2] if len(parts) > 3 else ""
+
+
 class Checker:
     def __init__(self, root):
         self.root = root
         self.findings = []
+        self.headers = [file.relative_to(root).as_posix() for file in sorted(root.glob("src/**/*.h"))]
+
+        def sets(layer, prefix):
+            file = root / f"src/{layer}/CMakeLists.txt"
+            return read_cmake_sets([file] if file.is_file() else [], prefix)
+
+        self.core_callbacks = sets("core", "GSTACK_CORE_CALLBACKS_")
+        self.phy_hidden = sets("phy", "GSTACK_PHY_HIDDEN_")
+        self.module_deps = {"core": sets("core", "GSTACK_CORE_DEPS_"),
+                            "phy": sets("phy", "GSTACK_PHY_DEPS_")}
 
     def report(self, path, text, position, message):
         line = text.count("\n", 0, position) + 1
@@ -148,23 +180,48 @@ class Checker:
             report(f"{name}: absolute path")
             return
 
-        # The lookup of the compiler: next to the file (quotes only), then below src/.
-        places = [os.path.join("src", name)]
+        def in_layer(place):
+            parts = place.split("/")
+            return len(parts) > 2 and parts[0] == "src" and parts[1] in LAYER_DEPS
+
+        # The lookup of the compiler: next to the file (quotes only), then below src/. If neither
+        # exists, every place the name can mean is checked, also behind include directories that a
+        # module adds itself.
+        below = os.path.normpath(os.path.join("src", name))
+        places = [below]
         if quote == '"':
-            places.insert(0, os.path.join(os.path.dirname(path), name))
-        places = [os.path.normpath(place) for place in places]
+            beside = os.path.normpath(os.path.join(os.path.dirname(path), name))
+            places = [beside, below]
         existing = [place for place in places if (self.root / place).is_file()]
+        if existing:
+            places = existing[:1]
+        else:
+            if in_layer(below) and not name.startswith("."):
+                places = [below]
+            if quote == '"' or not C_HEADER.match(name):
+                places += self.with_name(name)
 
         layer = path.split("/")[1]
         allowed = LAYER_DEPS.get(layer, []) + [layer]
-        for place in existing[:1] or places:
-            top, _, rest = place.partition("/")
-            known = top == "src" and "/" in rest and rest.split("/")[0] in LAYER_DEPS
-            if known and not any(rest.startswith(dep + "/") for dep in allowed):
+        for place in places:
+            if existing and not place.startswith("src/"):
+                report(f"{name}: outside of src/")
+                return
+            if not in_layer(place):
+                continue
+            if not any(place.startswith(f"src/{dep}/") for dep in allowed):
                 report(f"{name}: src/{layer} may include only {', '.join(sorted(allowed))} (3.5)")
                 return
-            if existing and top != "src":
-                report(f"{name}: outside of src/")
+            if not place.endswith(".h"):
+                report(f"{name}: only .h files are included (8.1)")
+                return
+            message = None
+            if layer == "core" and place.startswith("src/core/"):
+                message = self.core_boundary(path, place)
+            elif layer == "phy" and place.startswith("src/phy/"):
+                message = self.phy_boundary(path, place)
+            if message:
+                report(f"{name}: {message}")
                 return
         if existing:
             return
@@ -177,6 +234,41 @@ class Checker:
             report(f"{name}: only in src/common/arch (5.1)")
         elif CUDA_HEADER.match(name) and path != CUDA_FILE:
             report(f"{name}: only in {CUDA_FILE} (5.1)")
+
+    def with_name(self, name):
+        """The headers that an include directory, whatever it is, can make out of the name."""
+        tail = "/" + re.sub(r"^(?:\.\./)+", "", os.path.normpath(name))
+        return [file for file in self.headers
+                if f"/{file}".endswith(tail) or tail.endswith(f"/{file}")]
+
+    def phy_boundary(self, path, header):
+        """The reason why a file of the PHY must not include a header of the PHY, or None."""
+        here = module(path)
+
+        def below(prefixes):
+            return any(f"{header}/".startswith(f"src/phy/{prefix}/") for prefix in prefixes)
+
+        allowed = [here, *self.module_deps["phy"].get(here, [])]
+        if not here or (below(allowed) and not below(self.phy_hidden.get(here, []))):
+            return None
+        return f"src/phy/{here} must not include it (phy.md 7)"
+
+    def core_boundary(self, path, header):
+        """The reason why a file of the core must not include a header of the core, or None."""
+        here, there = module(path), module(header)
+        if here == "app" or header == "src/core/types.h":
+            return None
+        public = header == f"src/core/{there}/api.h"
+        if path == f"src/core/{here}/api.h" and not public:
+            return "api.h may include only core/types.h and other api.h (core-network.md 8.2)"
+        if here and there == here:
+            return None
+        deps = self.module_deps["core"].get(here, [])
+        if there == "nas" and "nas" in deps:
+            return None
+        if public and there in deps + self.core_callbacks.get(here, []):
+            return None
+        return f"src/core/{here} must not include it (core-network.md 8.2)"
 
     def check_target(self, path, no_comments, code):
         found = {no_comments.count("\n", 0, match.start())
@@ -192,13 +284,20 @@ class Checker:
 
     def check_code(self, path, text):
         no_comments, code = strip(splice(text))
-        if path.split("/")[1] not in LAYER_DEPS or path.count("/") < 2:
+        layer = path.split("/")[1]
+        if layer not in LAYER_DEPS or path.count("/") < 2:
             self.findings.append(f"{path}:1: not in a directory of platform.md 9")
+            return
+        name = module(path)
+        if name and name not in self.module_deps.get(layer, [name]):
+            self.findings.append(f"{path}:1: src/{layer}/{name} has no "
+                                 f"GSTACK_{layer.upper()}_DEPS_{name} in src/{layer}/CMakeLists.txt")
             return
         if path.endswith(".cu") and path != CUDA_FILE:
             self.findings.append(f"{path}:1: the only .cu file is {CUDA_FILE} (5.1)")
-        for match in INCLUDE.finditer(no_comments):
-            self.check_include(path, no_comments, match)
+        lines = directives(splice(text))
+        for match in INCLUDE.finditer(lines):
+            self.check_include(path, lines, match)
         in_arch = path.startswith(ARCH)
         if not in_arch:
             self.search(path, code, CPU_CODE, "only in src/common/arch (5.1)")

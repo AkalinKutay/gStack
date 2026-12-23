@@ -5,8 +5,8 @@
 #   gstack_add_bench(<name> [SOURCES <file>...] [DEPS <target>...] [REQUIRES <imported target>...])
 #   gstack_add_fuzz(<name> [SOURCES <file>...] [DEPS <target>...] [REQUIRES <imported target>...])
 #
-# Default SOURCES: the *.cpp of the directory, except *_bench.cpp, *_fuzz.cpp and files with a
-# kernel suffix, which must be listed in gstack_add_kernels(<name> ...);
+# A *.cpp with a kernel suffix next to a test must be listed in gstack_add_kernels(<name> ...).
+# Default SOURCES: the other *.cpp of the directory, except *_bench.cpp and *_fuzz.cpp;
 # *_bench.cpp for gstack_add_bench, <name>.cpp for gstack_add_fuzz. Tests and benchmarks get their
 # main(). SIMD runs the test once per GSTACK_SIMD value (platform.md 5). Test code sees the
 # repository root as include directory and GSTACK_VECTORS_DIR.
@@ -37,14 +37,12 @@ macro(_gstack_parse_test_args default_glob)
   endif()
   _gstack_requires(${name} available ${arg_REQUIRES})
   if(NOT available)
+    set_property(GLOBAL APPEND PROPERTY GSTACK_ABSENT_TARGETS ${name})
     return()
   endif()
   if(NOT arg_SOURCES)
     file(GLOB arg_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${default_glob})
-    set(kernels ${arg_SOURCES})
-    list(FILTER kernels INCLUDE REGEX "${GSTACK_KERNEL_REGEX}")
     list(FILTER arg_SOURCES EXCLUDE REGEX "${GSTACK_KERNEL_REGEX}")
-    set_property(GLOBAL APPEND PROPERTY GSTACK_FOUND_TEST_KERNELS ${kernels})
   endif()
 endmacro()
 
@@ -59,6 +57,10 @@ endfunction()
 
 function(gstack_add_test name)
   _gstack_parse_test_args(*.cpp)
+  # Only here: this build may lack the benchmark or fuzz target that lists the kernels.
+  file(GLOB kernels CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
+  list(FILTER kernels INCLUDE REGEX "${GSTACK_KERNEL_REGEX}")
+  set_property(GLOBAL APPEND PROPERTY GSTACK_FOUND_TEST_KERNELS ${kernels})
   if(NOT arg_LABEL)
     set(arg_LABEL unit)
   elseif(NOT arg_LABEL IN_LIST GSTACK_TEST_LABELS)
@@ -100,6 +102,7 @@ endfunction()
 function(gstack_add_bench name)
   _gstack_parse_test_args(*_bench.cpp)
   if(NOT TARGET benchmark::benchmark)
+    set_property(GLOBAL APPEND PROPERTY GSTACK_ABSENT_TARGETS ${name})
     return()
   endif()
   if(NOT arg_SOURCES)
@@ -120,6 +123,7 @@ endfunction()
 function(gstack_add_fuzz name)
   _gstack_parse_test_args(${name}.cpp)
   if(NOT GSTACK_FUZZ)
+    set_property(GLOBAL APPEND PROPERTY GSTACK_ABSENT_TARGETS ${name})
     return()
   endif()
   if(NOT arg_SOURCES)

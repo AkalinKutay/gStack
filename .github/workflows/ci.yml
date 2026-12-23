@@ -1,4 +1,5 @@
 # Jobs of platform.md 7.4. Nothing here measures time: the runners share their CPUs.
+# The cache holds the ASN.1 compiler and the 3GPP texts, which the build otherwise downloads.
 # Ubuntu 22.04 has UHD 4.1 and gStack needs 4.11, so the UHD driver is not built here; a third-party
 # package archive on the runner is not worth it. The driver is built and tested on the laptop.
 name: ci
@@ -18,15 +19,20 @@ concurrency:
 env:
   INSTALL: sudo apt-get install -y --no-install-recommends
   PACKAGES: >-
-    cmake ninja-build make g++ python3-numpy
+    cmake ninja-build make patch g++ python3-numpy python3-yaml
     libfftw3-dev libfmt-dev libyaml-cpp-dev libsctp-dev libssl-dev libsqlite3-dev libzmq3-dev
     libgtest-dev libbenchmark-dev autoconf automake libtool bison flex
 
 jobs:
   lint:
     runs-on: ubuntu-22.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: build/cache/asn1
+          key: asn1-${{ hashFiles('scripts/fetch_asn1.py') }}
       - run: sudo apt-get update && $INSTALL $PACKAGES clang-format-14 clang-tidy-14
       - run: scripts/dev/format.sh --check
       - run: scripts/dev/check_arch.py
@@ -37,24 +43,34 @@ jobs:
 
   build:
     runs-on: ubuntu-22.04
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         preset: [dev, release]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: build/cache/asn1
+          key: asn1-${{ hashFiles('scripts/fetch_asn1.py') }}
       - run: sudo apt-get update && $INSTALL $PACKAGES
       - run: cmake --preset ${{ matrix.preset }} -DGSTACK_ENABLE_UHD=OFF
       - run: cmake --build --preset ${{ matrix.preset }}
 
   test:
     runs-on: ubuntu-22.04
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         preset: [asan, tsan, coverage]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: build/cache/asn1
+          key: asn1-${{ hashFiles('scripts/fetch_asn1.py') }}
       - name: Check the instruction set
         run: grep -qw avx2 /proc/cpuinfo && grep -qw fma /proc/cpuinfo
       - run: sudo apt-get update && $INSTALL $PACKAGES gcovr
@@ -66,8 +82,13 @@ jobs:
 
   fuzz:
     runs-on: ubuntu-22.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: build/cache/asn1
+          key: asn1-${{ hashFiles('scripts/fetch_asn1.py') }}
       - name: Check the instruction set
         run: grep -qw avx2 /proc/cpuinfo && grep -qw fma /proc/cpuinfo
       - run: sudo apt-get update && $INSTALL $PACKAGES clang-14
@@ -83,8 +104,15 @@ jobs:
   # Same Ubuntu release and g++ 13 as the Orin NX.
   arm64:
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: build/cache/asn1
+          key: asn1-${{ hashFiles('scripts/fetch_asn1.py') }}
+      # Tests run themselves in "unshare -Urn": Ubuntu 24.04 forbids that by default, 22.04 not.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: sudo apt-get update && $INSTALL $PACKAGES
       - run: cmake --preset dev -DGSTACK_ENABLE_UHD=OFF
       - run: cmake --build --preset dev

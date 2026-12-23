@@ -9,7 +9,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 WORKFLOW = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+PACKAGES = re.search(r"^  PACKAGES: >-\n((?:    .*\n)+)", WORKFLOW, re.M).group(1).split()
 PYTHON_PACKAGES = {"numpy": "python3-numpy", "yaml": "python3-yaml"}
+# What find_program() of src/ asks for, where the package has another name.
+PROGRAM_PACKAGES = {"autoreconf": "autoconf"}
 
 
 def test_scripts():
@@ -20,7 +23,36 @@ def test_scripts():
             yield path
 
 
+def jobs():
+    """Name and text of every job."""
+    parts = re.split(r"^  ([\w-]+):\n", WORKFLOW.split("\njobs:\n")[1], flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2]))
+
+
 class Workflow(unittest.TestCase):
+    def test_every_job_has_a_time_limit(self):
+        self.assertGreaterEqual(len(jobs()), 5)
+        for name, text in jobs().items():
+            self.assertRegex(text, r"(?m)^    timeout-minutes: \d+$", name)
+
+    def test_builds_restore_the_asn1_downloads(self):
+        # The cache holds what this script downloads, and nothing the generator makes of it.
+        self.assertEqual(set(re.findall(r"hashFiles\(([^)]*)\)", WORKFLOW)),
+                         {"'scripts/fetch_asn1.py'"})
+        self.assertTrue((REPO / "scripts/fetch_asn1.py").is_file())  # else the hash is empty
+        for name, text in jobs().items():
+            if "cmake --build" in text:
+                self.assertRegex(text, r"uses: actions/cache@[^\n]*\n\s*with:\n"
+                                 r"\s*path: build/cache/asn1\n\s*key: asn1-\$\{\{ hashFiles", name)
+                self.assertLess(text.index("actions/cache@"), text.index("cmake --build"), name)
+
+    def test_user_namespaces_are_allowed_where_tests_need_them(self):
+        for name, text in jobs().items():
+            if "ctest" in text and "runs-on: ubuntu-22.04\n" not in text:
+                setting = "sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"
+                self.assertIn(setting, text, name)
+                self.assertLess(text.index(setting), text.index("ctest"), name)
+
     def test_actions_are_pinned_to_commits(self):
         uses = re.findall(r"uses:\s*(.*)", WORKFLOW)
         self.assertTrue(uses)
@@ -57,7 +89,22 @@ class Workflow(unittest.TestCase):
                 for module in {name.split(".")[0] for name in modules} - own:
                     if module not in sys.stdlib_module_names:
                         self.assertIn(PYTHON_PACKAGES.get(module, f"a package for {module}"),
-                                      WORKFLOW, path)
+                                      PACKAGES, path)
+
+    def test_python_modules_of_the_host_scripts_are_installed(self):
+        # Their tests run them, and a shell script holds its Python as text.
+        for path in (REPO / "scripts/host").glob("*.sh"):
+            for module in re.findall(r"^(?:import|from) (\w+)", path.read_text(encoding="utf-8"), re.M):
+                if module not in sys.stdlib_module_names:
+                    self.assertIn(PYTHON_PACKAGES.get(module, f"a package for {module}"),
+                                  PACKAGES, path)
+
+    def test_programs_the_asn1_build_needs_are_installed(self):
+        text = (REPO / "src/common/asn1/CMakeLists.txt").read_text(encoding="utf-8")
+        programs = re.search(r"foreach\(tool ([^)]*)\)", text).group(1).split()
+        self.assertIn("patch", programs)
+        for program in programs:
+            self.assertIn(PROGRAM_PACKAGES.get(program, program), PACKAGES)
 
 
 if __name__ == "__main__":

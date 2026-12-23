@@ -2,6 +2,7 @@
 # Kernel files are named <kernel>_<suffix>.cpp. "scalar" is always built; a suffix of the target
 # architecture is built with its flags and defines GSTACK_HAVE_<SUFFIX>=1 on the target; a suffix of
 # the other architecture is skipped; any other suffix is a configuration error (platform.md 6.1).
+# If this build lacks the test, benchmark or fuzz target, its kernels are skipped as well.
 
 set(GSTACK_ARCH_SUFFIXES ${GSTACK_ARCH_SUFFIXES_${GSTACK_ARCH}})
 set(GSTACK_KERNEL_SUFFIXES scalar ${GSTACK_ARCH_SUFFIXES_x86_64} ${GSTACK_ARCH_SUFFIXES_aarch64})
@@ -9,6 +10,7 @@ list(JOIN GSTACK_KERNEL_SUFFIXES "|" _suffixes)
 set(GSTACK_KERNEL_REGEX "_(${_suffixes})\\.cpp$")
 
 function(gstack_add_kernels target)
+  get_property(absent GLOBAL PROPERTY GSTACK_ABSENT_TARGETS)
   foreach(file IN LISTS ARGN)
     get_filename_component(path ${file} ABSOLUTE)
     if(NOT path MATCHES "${GSTACK_KERNEL_REGEX}")
@@ -20,6 +22,9 @@ function(gstack_add_kernels target)
       message(FATAL_ERROR "gstack_add_kernels: ${path} does not exist")
     endif()
     set_property(GLOBAL APPEND PROPERTY GSTACK_LISTED_KERNELS ${path})
+    if(target IN_LIST absent)
+      continue()
+    endif()
     if(suffix STREQUAL "scalar")
       set(flags)
     elseif(suffix IN_LIST GSTACK_ARCH_SUFFIXES)

@@ -28,3 +28,8 @@ foreach(script IN LISTS scripts)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/${script}_test.py)
   set_tests_properties(${script}_test PROPERTIES LABELS unit TIMEOUT 300)
 endforeach()
+
+add_test(NAME link_test
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/link_test.py
+          ${CMAKE_BINARY_DIR}/build.ninja ${CMAKE_READELF} $<TARGET_FILE:common_base_test>)
+set_tests_properties(link_test PROPERTIES LABELS unit)

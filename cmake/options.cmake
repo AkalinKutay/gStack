@@ -50,6 +50,11 @@ target_compile_options(gstack_options INTERFACE ${GSTACK_ARCH_FLAGS_${GSTACK_ARC
 target_compile_definitions(gstack_options INTERFACE
   GSTACK_BUFFER_CHECK=$<BOOL:${GSTACK_BUFFER_CHECK}>)
 
+# Every program and library, not only the users of gstack_options. The first call of a lazily bound
+# function lets the dynamic linker save all registers, and what they still hold of a key, on the
+# stack. g++ on Ubuntu links this way by default, clang does not.
+add_link_options(LINKER:-z,relro,-z,now)
+
 set(_warnings
     -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast
     -Wnull-dereference -Wdouble-promotion -Wformat=2)

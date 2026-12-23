@@ -33,6 +33,31 @@ TREE = {
                                 "gstack_add_kernels(phy_test t_avx2.cpp)\n",
     "tests/phy/phy_test.cpp": "#include <gtest/gtest.h>\nTEST(A, B) {}\n",
     "tests/phy/t_avx2.cpp": "#include <gtest/gtest.h>\nTEST(A, C) {}\n",
+    # Targets that some presets do not have, with kernels: guarded, and next to a test unguarded.
+    "tests/bench/phy/CMakeLists.txt": "gstack_add_bench(phy_bench DEPS gstack_phy)\n"
+                                      "if(TARGET phy_bench)\n"
+                                      "  gstack_add_kernels(phy_bench b_avx2.cpp b_neon.cpp)\n"
+                                      "endif()\n",
+    "tests/fuzz/phy/CMakeLists.txt": "gstack_add_fuzz(phy_fuzz DEPS gstack_phy)\n"
+                                     "if(TARGET phy_fuzz)\n"
+                                     "  gstack_add_kernels(phy_fuzz f_avx2.cpp f_neon.cpp)\n"
+                                     "endif()\n",
+    "tests/mixed/CMakeLists.txt": "gstack_add_test(mixed_test SOURCES mixed_test.cpp)\n"
+                                  "gstack_add_bench(mixed_bench)\n"
+                                  "gstack_add_kernels(mixed_bench mb_avx2.cpp mb_neon.cpp)\n"
+                                  "gstack_add_fuzz(mixed_fuzz)\n"
+                                  "gstack_add_kernels(mixed_fuzz mf_avx2.cpp mf_neon.cpp)\n",
+    **{f"tests/{name}.cpp": "\n" for name in (
+        "bench/phy/phy_bench", "bench/phy/b_avx2", "bench/phy/b_neon",
+        "fuzz/phy/phy_fuzz", "fuzz/phy/f_avx2", "fuzz/phy/f_neon",
+        "mixed/mixed_test", "mixed/mixed_bench", "mixed/mixed_fuzz",
+        "mixed/mb_avx2", "mixed/mb_neon", "mixed/mf_avx2", "mixed/mf_neon")},
+    # Neither uses gstack_options.
+    "tests/plain/CMakeLists.txt": "add_library(plain_library SHARED library.cpp)\n"
+                                  "add_executable(plain_program program.cpp)\n"
+                                  "target_link_libraries(plain_program PRIVATE plain_library)\n",
+    "tests/plain/library.cpp": "int library();\nint library() { return 0; }\n",
+    "tests/plain/program.cpp": "int library();\nint main() { return library(); }\n",
 }
 
 
@@ -66,7 +91,11 @@ VIOLATIONS = [
     (phy("gstack_add_kernels(gstack_phy k_sse9.cpp)"), "suffix is not one of"),
     (phy("gstack_add_kernels(gstack_phy missing_avx2.cpp)"), "missing_avx2.cpp does not exist"),
     ({"tests/phy/lost_scalar.cpp": "\n"}, "lost_scalar.cpp is not built"),
-    ({"tests/phy/CMakeLists.txt": "gstack_add_test(phy_test SOURCES missing.cpp)\n"}, "missing.cpp"),
+    ({"tests/phy/lost_neon.cpp": "\n", "tests/phy/CMakeLists.txt":
+      TREE["tests/phy/CMakeLists.txt"].replace("DEPS", "SOURCES phy_test.cpp DEPS")},
+     "lost_neon.cpp is not built"),
+    ({"tests/phy/CMakeLists.txt":
+      TREE["tests/phy/CMakeLists.txt"].replace("DEPS", "SOURCES missing.cpp DEPS")}, "missing.cpp"),
 ]
 
 
@@ -94,8 +123,9 @@ class CMake(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
 
-    def configure(self, *options):
-        run = subprocess.run(["cmake", "--preset", "dev", "-B", self.root / "build",
+    def configure(self, *options, preset="dev"):
+        build = self.root / ("build" if preset == "dev" else f"build-{preset}")
+        run = subprocess.run(["cmake", "--preset", preset, "-B", build,
                               "-DGSTACK_ENABLE_UHD=OFF", "-DGSTACK_ENABLE_ZMQ=OFF", "-DGSTACK_ONLY=",
                               *options], cwd=self.root, capture_output=True, text=True)
         # CMake wraps long messages.
@@ -125,6 +155,42 @@ class CMake(unittest.TestCase):
         status, output = self.configure_with({"src/phy/new_avx2.cpp": "\n"})
         self.assertEqual(status, 0, output)
         self.assertIn("new_avx2.cpp is not built", output)
+
+    def test_kernels_of_benchmarks_and_fuzz_targets(self):
+        """Each preset builds the kernels of the targets it has and accepts those it lacks."""
+        native = "avx2" if platform.machine() == "x86_64" else "neon"
+        presets = [("dev", "g++", native, {"b", "mb"}), ("fuzz", "clang++-14", native,
+                                                        {"b", "f", "mb", "mf"}),
+                   ("aarch64-cross", "aarch64-linux-gnu-g++", "neon", set())]
+        for preset, compiler, suffix, expected in presets:
+            with self.subTest(preset=preset):
+                if not shutil.which(compiler):
+                    self.skipTest(f"no {compiler}")
+                status, output = self.configure(preset=preset)
+                self.assertEqual(status, 0, output)
+                build = self.root / ("build" if preset == "dev" else f"build-{preset}")
+                commands = json.loads((build / "compile_commands.json").read_text(encoding="utf-8"))
+                built = {Path(c["file"]).stem for c in commands if "/tests/" in c["file"]}
+                kernels = {name for name in built if name.rpartition("_")[0] in ("b", "f", "mb", "mf")}
+                self.assertEqual(kernels, {f"{name}_{suffix}" for name in expected})
+
+    def test_every_target_binds_its_functions_at_the_start(self):
+        for preset, compiler in (("dev", "g++"), ("fuzz", "clang++-14"),
+                                 ("aarch64-cross", "aarch64-linux-gnu-g++")):
+            with self.subTest(preset=preset):
+                if not shutil.which(compiler):
+                    self.skipTest(f"no {compiler}")
+                # Cross builds link static programs, which have nothing to bind.
+                status, output = self.configure("-DCMAKE_EXE_LINKER_FLAGS=", preset=preset)
+                self.assertEqual(status, 0, output)
+                build = self.root / ("build" if preset == "dev" else f"build-{preset}")
+                subprocess.run(["cmake", "--build", build, "--target", "plain_program"], check=True,
+                               capture_output=True)
+                for file in ("plain_program", "libplain_library.so"):
+                    text = subprocess.run(["readelf", "-W", "-l", "-d", build / "tests/plain" / file],
+                                          check=True, capture_output=True, text=True).stdout
+                    self.assertRegex(text, r"\(FLAGS\)\s+BIND_NOW", file)
+                    self.assertIn("GNU_RELRO", text, file)
 
     def test_only_leaves_a_broken_module_out(self):
         broken = {"src/ran/CMakeLists.txt": "gstack_no_such_function()\n"}
