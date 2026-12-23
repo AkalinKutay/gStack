@@ -104,6 +104,17 @@ TX akışı: cpu_format=sc16, otw_format=sc12|sc16, underflow_policy=next_packet
 - Bitişik DL slotları tek burst'tür: ilk çağrı `start_of_burst`, son çağrı `end_of_burst`.
 - `underflow_policy=next_packet`: FPGA, hata sonrası bir sonraki paketin zaman damgasını bekler ([UHD-SRC] `new_tx_control.v`). Akış kendiliğinden hizalanır, kayıp paket süresiyle sınırlı kalır.
 - FPGA paket zamanını yalnızca burst başında ve hatadan sonra denetler; burst içinde ardışık paketler zaman karşılaştırmasız yayınlanır (`new_tx_control.v`, `ST_SAMP0/1`). Zamanı geçmiş **her paket** ayrı bir `TIME_ERROR` üretir: 40 MHz'de tek geç slot 9'a kadar olay demektir.
+- **Hatadan sonra FPGA bir paket yutar.** `ST_ERROR`, önündeki ya da sonra gelen ilk paketi sonuna kadar okuyup atar ve olay üretmez (`new_tx_control.v`). Sonuçları:
+
+| Durum | Olay | Kaybolan |
+|---|---|---|
+| Paket zamanından sonra geldi, burst başı | Paket başına `TIME_ERROR` | O paketler |
+| Burst içinde art arda k paket geç geldi | İlki için `UNDERRUN` (kendisi olaysız yutulur), kalan k − 1'i için `TIME_ERROR` | O k paket |
+| Burst içinde slot hiç gönderilmedi | `UNDERRUN` | O slot **ve sonraki slotun ilk paketi** (2560 / 1920 örnek) |
+| Paket USB'de kayboldu | Sonraki pakette bir sıra hatası | Kaybolan ve sonraki paket |
+| Burst'ün `end_of_burst` taşıyan son paketi yayınlanmadı | Yukarıdakiler; `burst_ack` gelmez. USB'de kaybolduysa `UNDERRUN` | Geç geldiyse yalnız kendisi; kaybolduysa sonraki burst'ün ilk paketi de |
+
+- **Karar: geç kalan slot yalnız kendini kaybettirir** (`Radio` sözleşmesi, 3.1). `transmit`, burst içinde `late` dönerken UHD sürücüsü slotun yerine T(n) damgalı, `end_of_burst` taşıyan **tek örneklik sıfır paketi** gönderir. Zamanında varırsa burst onunla kapanır (`burst_ack`); `UNDERRUN`'dan sonra varırsa yutulan paket o olur. İki durumda da slot n + 1 yeni burst'tür ve ilk örneğinden yayınlanır.
 
 **Burst sınırı ve anten anahtarı**
 - Anten anahtarını FPGA'nın ATR mantığı `run_rx`/`run_tx` durumuna göre sürer ([UHD-SRC] `radio_legacy.v`, `gpio_atr.v`, `b200_impl.cpp` `update_atrs()`). Yazılım GPIO sürmez. Tek anten için RX anteni `TX/RX` seçilir: burst yokken TRX dinlenir, burst sırasında TRX yayındadır. `RX2` yapılandırmayla seçilebilir.
@@ -122,7 +133,7 @@ Kayıp birimi olay değil **slottur**: aynı slota düşen tüm TX olayları `sl
 
 | Olay | Kaynak | Sayaç ve eylem |
 |---|---|---|
-| Sürücü slotu zamanında veremedi | `TxStatus::late`: T(n)'ye `tx_min_lead_us` = 100 µs'den az kaldı, `send()` yapılmadı | `tx_host_late`, `slot_lost_tx` |
+| Sürücü slotu zamanında veremedi | `TxStatus::late`: T(n)'ye `tx_min_lead_us` = 100 µs'den az kaldı, slot gönderilmedi; burst içindeyse yalnız sonlandırma paketi gitti (yukarıda) | `tx_host_late`, `slot_lost_tx` |
 | Geç paket FPGA'ya ulaştı (`EVENT_CODE_TIME_ERROR`) | `recv_async_msg` | `tx_late` (paket), `slot_lost_tx` (slot) |
 | TX boşalması (`UNDERFLOW`, `UNDERFLOW_IN_PACKET`) | `recv_async_msg` | `tx_underflow`, `slot_lost_tx`; hizalama FPGA'da kendiliğinden olur |
 | TX sıra hatası (`SEQ_ERROR*`) | `recv_async_msg` | `tx_seq_error`, `slot_lost_tx`; USB arızası şüphesi |
@@ -503,7 +514,7 @@ Ubuntu 22.04'te PREEMPT_RT:
 - Pro kişisel kullanımda 5 makineye kadar ücretsizdir ([PRO]). Bu makine Pro'ya bağlı değildir (ölçüm A.1). Livepatch ile birlikte etkinleştirilemez ([RT-PRO]).
 - **Karar:** başlangıç, mevcut 6.8 genel çekirdek + `preempt=full` + yalıtım. 5.15 RT seçilmez: kurulu HWE çekirdeğinden eskidir. RT gerekirse `linux-realtime-hwe-22.04`.
 
-**Uyanma gecikmesi kabul ölçütü.** Koşul: 2.8 ayarları uygulanmış, sabit frekans, CPU 0, 2, 4–7, 10, 11'de aynı anda, 1 saat; CPU 8–9'da `stress-ng`, hücre tam yükte. Araç: `cyclictest` (500 µs, F90) ve `gstack-rt-probe` (4.9 planıyla, eşit öncelikli çift dahil). Yalıtımsız ölçüm (2.3) kabul sayılmaz.
+**Uyanma gecikmesi kabul ölçütü.** Koşul: 2.8 ayarları uygulanmış, sabit frekans, CPU 0, 2, 4–7, 10, 11'de aynı anda, 1 saat; CPU 8–9'da `stress-ng`, hücre tam yükte. Araç: `cyclictest` (500 µs, F90) ve `gstack-rt-probe` (4.9 planıyla, eşit öncelikli çift dahil). Yalıtımsız ölçüm (2.3) kabul sayılmaz. `gstack-rt-probe` 1 saat koşar; `--seconds` ile daha kısa koşu kabul değildir: sınırlar içindeyse 3, dışındaysa 1 ile çıkar.
 
 | # | Ölçülen | Sınır | Sınırın dayanağı |
 |---|---|---|---|
@@ -524,7 +535,20 @@ Ubuntu 22.04'te PREEMPT_RT:
 
 ### 2.8 Sistem ayarları listesi
 
-Uygulama `scripts/host/rt.sh {check|apply|revert}` ile yapılır; betik yalıtılacak CPU'ları ve frekansları `configs/host/<makine>.yaml`'dan okur; `check` root istemez ve sapmaları listeler. Önyükleme parametrelerinin yeri plandaki `boot` anahtarıyla seçilir: dizüstünde ayrı bir GRUB girdisi (normal önyükleme değişmez), Orin NX'te `extlinux.conf`. `check` yalnızca planda bulunan ayarları denetler; Orin çekirdeğinde olmayan `nohz_full` ve `rcu_nocbs` o planda yer almaz (`orin-nx.md` 2.6). Önyükleme sonrası ayarları `gstack-rt.service` uygular (Bölüm 9).
+Uygulama `scripts/host/rt.sh` ile yapılır: `check <plan>`, `apply [--runtime] [--dry-run] <plan>`, `revert [--runtime] [--dry-run]`. Betik yalıtılacak CPU'ları ve frekansları `configs/host/<makine>.yaml`'dan okur; `check` root istemez ve sapmaları listeler. `--runtime` önyükleme girdisine dokunmaz. `--dry-run` hiçbir şey yazmadan, değişecek her dosyayı, değeri ve koşulacak her komutu sırasıyla listeler; root istemez. Önyükleme parametrelerinin yeri plandaki `boot` anahtarıyla seçilir: dizüstünde ayrı bir GRUB girdisi (normal önyükleme değişmez), Orin NX'te `extlinux.conf`. `check` yalnızca planda bulunan ayarları denetler; Orin çekirdeğinde olmayan `nohz_full` ve `rcu_nocbs` o planda yer almaz (`orin-nx.md` 2.6). Önyükleme sonrası ayarları `gstack-rt.service` uygular (Bölüm 9).
+
+**Kurulum.** `gstack-rt.service` betiği root olarak çalıştırır; betiği, planı ya da üstlerindeki bir dizini yazabilen herkes root olur. Bu yüzden ikisi de root'a ait `/opt/gstack` altına kurulur ve oradan çalıştırılır; kullanıcıya yalnızca Kamailio'nun kurulduğu alt dizin aittir. Deponun kökünde, betik veya plan her değiştiğinde yeniden:
+
+```sh
+sudo install -d -o root -g root -m 755 /opt/gstack /opt/gstack/scripts /opt/gstack/scripts/host \
+  /opt/gstack/scripts/host/boot /opt/gstack/configs /opt/gstack/configs/host
+sudo install -o root -g root -m 755 scripts/host/rt.sh /opt/gstack/scripts/host/
+sudo install -o root -g root -m 644 scripts/host/boot/*.py scripts/host/boot/*.sh /opt/gstack/scripts/host/boot/
+sudo install -o root -g root -m 644 configs/host/i7-1355u.yaml /opt/gstack/configs/host/
+sudo install -d -o "$USER" -g "$(id -gn)" -m 755 /opt/gstack/kamailio
+```
+
+`rt.sh --runtime`, yani birimin kullandığı kip, kendi dosyalarından biri, plan ya da üst dizinlerinden biri root dışında birine aitse veya grup ya da diğerleri yazabiliyorsa hiçbir şey yapmadan durur.
 
 | Ayar | Değer | Şu an | Kaynak |
 |---|---|---|---|
@@ -545,6 +569,7 @@ Uygulama `scripts/host/rt.sh {check|apply|revert}` ile yapılır; betik yalıtı
 | `vm.nr_hugepages` (2 MB) | 128 | 0 | — |
 | `kernel.sched_rt_runtime_us` | 950000 (dokunulmaz) | 950000 | [RTGRP] |
 | SDR ile aynı xHCI'deki diğer aygıtlar | Kamera, Bluetooth ve Logitech alıcısı hücre çalışırken kullanılmaz | Üçü de Bus 001'de; SDR'nin USB3 yolu Bus 002, denetleyici ve IRQ 125 ortak | ölçüm A.1 |
+| `irq/<xhci>-…` thread'inin önceliği, yalnız `PREEMPT_RT` çekirdekte (`/sys/kernel/realtime` = 1) | F96 | — (thread yok) | 2.7 |
 | Güç | Şebeke | şebeke | — |
 | Güç kipi ve saat, yalnız Jetson (plandaki `power` anahtarı) | `nvpmodel -m <power.nvpmodel>`, ardından `jetson_clocks`; `check`, kipi ve GPU saatini (`power.gpu_mhz`) denetler | — (dizüstünde anahtar yok) | `orin-nx.md` 1.4 |
 
@@ -552,7 +577,27 @@ Uygulama `scripts/host/rt.sh {check|apply|revert}` ile yapılır; betik yalıtı
 - `isolcpus`, çekirdek belgesinde "deprecated" işaretlidir ve yerine cpuset önerilir ([KPARAM]). cpuset `isolated` bölümü seçilmedi: gNB süreci hem yalıtılmış hem serbest CPU'larda thread çalıştırır; cpuset ile bu, süreci thread kipli cgroup'lara bölmeyi ve her açılışta root yetkisini gerektirir.
 - `domain` yalıtımı sayesinde masaüstü ve işletim sistemi süreçleri ek ayar olmadan yalnızca CPU 8–9'da koşar.
 - Bellek: süreç açılışta tüm havuzları ayırır, `mlockall(MCL_CURRENT|MCL_FUTURE)` çağırır, RT yığınlarına önceden dokunur. Havuzlar `MAP_HUGETLB` ile alınır; alınamazsa `madvise(MADV_HUGEPAGE)` (`transparent_hugepage=madvise`, ölçüm A.1) ve `warn` kaydı.
+- **Plan önce denetlenir:** `rt.sh`, planı `load_plan` ile aynı kurallarla okur (`scripts/host/boot/read_plan.py`; 4.9). Tek kural bozuksa hiçbir şey yazmadan durur. Betiğe yalnızca sayılar, sayılardan kurulan CPU listeleri ve sabit kümelerdeki sözcükler geçer: bunların bir kısmı root'un çalıştırdığı `/etc/grub.d` betiğine yazılır. İki okuyucunun aynı planları kabul ve ret ettiğini `thread_plan_test` sınar.
+- **Geri alma:** `apply` her değeri değiştirmeden önce saklar. Hata veya sinyalle kesilirse yalnızca kendi değiştirdiklerini geri alır, önceki bir `apply`'ın ayarları kalır; öldürülürse `revert` ilk `apply`'dan önceki değerlere döner. Geri alma başladıktan sonra Ctrl-C, kapanan terminal ve kopan boru (`| tee`) onu durdurmaz. Çalışan çekirdeğin değerleri `/run/gstack-rt`'de (yeniden başlatmada ikisi birlikte sıfırlanır), kalıcı olanlar `/var/lib/gstack-rt`'de durur: önyükleme girdisinin varlığı ve ilk `apply`'dan önceki `nvpmodel` kipi. `nvpmodel` kipi yeniden başlatmada korunduğundan `revert` onu sonra da geri getirir; kip değişmezse elle yapılacak komutu yazar ve hata ile çıkar.
+- **`grub.cfg` hiçbir anda boş ya da yarım değildir.** `update-grub`, `grub.cfg`'yi boşaltıp yeni metni içine kopyalar (`grub-mkconfig` 2.06, `cat ${grub_cfg}.new > ${grub_cfg}`); orada kesilirse makine açılmaz. `rt.sh` onu çalıştırmaz: `grub-mkconfig -o` ile aynı dizinde `grub.cfg.gstack-rt` üretir, denetler ve `rename` ile yerine koyar; sahip ve izinler aynı kalır. Denetim: `/etc/grub.d`'deki çalıştırılabilir her betiğin `### BEGIN`/`### END` çifti var, kurulu sistemin girdisi ve adı geçen çekirdek ile initrd dosyaları var, `gStack RT` girdisi beklendiği gibi var ya da yok, `grub-script-check` geçiyor. Üretim sırasında INT, TERM, HUP, QUIT ve PIPE işi kesmez.
+- **Elektrik kesintisi:** GRUB, ext4'ün günlüğünü işletmeden okur ([GRUB-EXT2]); `fsync` ve `rename` tek başına yetmez. Yeni dosya, adını almadan önce `syncfs` ile yerine yazılır (`syncfs`, günlük kaydından sonra blok aygıtını da yazar, [LNX-SYNC]); eski dosya, dizin diske yazılana kadar ikinci bir adla (`grub.cfg.gstack-rt-old`) tutulur. Böylece GRUB her durumda ya eski ya yeni dosyanın tamamını bulur. Bu makinede `/boot` kök ext4 bölümündedir (`findmnt`), EFI bölümündeki `grub.cfg` yalnızca buradakini çağırır (`strings /usr/sbin/grub-install`: `configfile $prefix/grub.cfg`).
+- **Aynı anda başka yazan:** apt, dpkg veya başka bir `update-grub` çalışıyorsa `apply` hiçbir şey değiştirmeden, `revert` ise menüye dokunmadan durur ve bunu yazar. Üretim boyunca dpkg kilitleri `rt.sh`'tedir. Bu sırada elle başlatılan `update-grub` beklenir ve menü yeniden denetlenir; bozulmuşsa yeniden üretilir.
+- **`revert`** girdi kaydı (`/var/lib/gstack-rt/boot`) varsa `/etc/grub.d/99_gstack_rt`'yi siler ve menüyü her durumda yeniden üretir; kayıt ancak sonuç denetlenince silinir. Üretilemezse `grub.cfg` olduğu gibi kalır, bu yazılır ve `revert` yeniden koşulur. Eski bir kopya hiçbir zaman geri konmaz, çünkü araya giren çekirdek güncellemesi o kopyadaki çekirdekleri silmiş olabilir ve makine açılmaz. `99_gstack_rt` hiçbir durumda hata ile bitmez: kopyalanacak girdi yoksa uyarır ve girdi yazmaz, böylece çekirdek güncellemesinin `update-grub`'ını durdurmaz.
+- **RT girdisiyle açılış:** bu makinede menü gizlidir (`/boot/grub/grub.cfg`: `timeout_style=hidden`, `timeout=0`). Tek seferlik seçim `sudo grub-reboot gstack-rt` ve yeniden başlatmadır. GRUB seçimi (`next_entry`) açılırken siler; ondan sonraki açılış yine normal girdidir.
+- `check`, aynı xHCI'deki diğer aygıtlara bakmaz: kamera ve Bluetooth yerleşiktir, hep görünür; kullanılıp kullanılmadıkları sysfs'ten güvenilir okunamaz. Bu satır işletme kuralıdır.
 - Süreç açılışta `check` ile aynı denetimleri yapar; `realtime: strict` yapılandırmasında eksik ayar başlatmayı durdurur, `realtime: relaxed` kaydeder, `realtime: off` denetim yapmaz (4.9).
+
+**Dizüstünün günlük kullanımına etkisi.** `apply` yeniden başlatmayı beklemez: önyükleme parametreleri dışındaki her ayar o anda, açık olan normal oturumda da geçerli olur ve `revert`'e ya da yeniden başlatmaya kadar kalır. `gstack-rt.service` ile bu süre hücrenin çalıştığı süredir.
+
+| Konu | Etki |
+|---|---|
+| Hız | Azami saat P'de 5,0 → 2,1 GHz, E'de 3,7 → 1,5 GHz; bütün programlar yavaşlar. RT girdisiyle açılışta masaüstü ayrıca yalnızca CPU 8–9'da koşar |
+| Bellek | 256 MB (128 × 2 MB) büyük sayfalara ayrılır |
+| Boşta ısı ve fan | CPU 0, 2, 4–7, 10, 11 yalnızca POLL ve C1'e iner (C1 1 µs, C2 127 µs, C3 1048 µs: `/sys/devices/system/cpu/cpu0/cpuidle/state*/latency`; sınır 1 µs), saat boşta da düşmez. Boşta ısı ve güç artar; miktarı ölçülmedi. Tam yükte ≈ 79 °C (2.2) |
+| Pil | Süre kısalır; ne kadar, ölçülmedi. `apply` pilde de çalışır, `check` şebeke yoksa sapma yazar ve `realtime: strict` süreci başlamaz |
+| Ses | RT girdisiyle ses kesmesi ve ses sunucusu CPU 8–9'dadır. Kesilme olup olmadığı ölçülmedi. Bluetooth kulaklık SDR ile aynı xHCI'dedir, hücre çalışırken kullanılmaz |
+| Uyku ve uyanma | Bu makinede yalnızca `s2idle` vardır (`/sys/power/mem_sleep`). Ayarların uyanmadan sonra kaldığı ölçülmedi; xHCI kesmesinin numarası ve CPU'su, saat sınırları ve `irqbalance` değişmiş olabilir. Uyanınca `rt.sh check <plan>`, sapma varsa yeniden `apply`; ilk değerler korunur. Hücre çalışırken uyku denenmedi |
+| Güç profili | `power-profiles-daemon` ve `thermald` çalışıyor (`pgrep`); profil değişince saat ayarlarına dokunup dokunmadıkları ölçülmedi. Değiştirdikten sonra `check` |
 
 ---
 
@@ -580,7 +625,8 @@ struct RadioConfig {
 
 class ChannelHub;                              // src/radio/loopback (3.2)
 struct RadioEnv {                              // src/gnb doldurur; sürücü yalnız kendi alanını okur
-  const SlotClock* clock;                      // hepsi: konak zamanı ↔ örnek zamanı
+  const SlotClock* clock;                      // uhd: konak zamanı ↔ örnek zamanı
+  SlotClock::Mode time;                        // loopback, file: radio.time (4.7); loopback'te hub'ın kipiyle aynı olmalıdır
   const rt::ThreadSpec* usb_evt;               // uhd: multi_usrp::make bu ayarla çağrılır (2.4)
   const rt::ThreadSpec* uhd_log;               // uhd: günlük thread'leri bu ayarla doğar (2.4)
   std::shared_ptr<ChannelHub> hub;             // loopback
@@ -605,7 +651,7 @@ struct TxChunk {
   uint8_t n_active;                            // 0: sessiz slot
   bool burst_continues;                        // son aralık sonraki slotta sürer
 };
-enum class TxStatus : uint8_t { ok, late, timeout, stopped, device_error };   // late: gönderilmedi
+enum class TxStatus : uint8_t { ok, late, timeout, stopped, device_error };   // late: slot gönderilmedi, yalnız o kaybolur
 
 // tx_late: gönderildi, FPGA'ya zamanından sonra ulaştı (TIME_ERROR)
 enum class RadioEventType : uint8_t { tx_late, tx_underflow, tx_sequence_error, burst_ack,
@@ -631,10 +677,12 @@ Result<std::unique_ptr<Radio>> make_radio(std::string_view driver, const RadioEn
 ```
 
 Sözleşme:
-- `start(first_rx)`: ilk RX örneğinin `SampleTime`'ı; gNB'de −N_TA (2.5). Aygıt, bu ana karşılık gelen gelecekteki slot sınırında akışa başlar. İlk paketin zamanı doğrulanmadan dönmez (1.3).
+- `start(first_rx)`: ilk RX örneğinin `SampleTime`'ı; gNB'de −N_TA (2.5). Aygıt, bu ana karşılık gelen gelecekteki slot sınırında akışa başlar. Gerçek zamanlı kipte ilk paketin zamanı doğrulanmadan dönmez (1.3). Akış daha sonraki bir slot sınırında başlamak zorunda kaldıysa ilk `receive` `restarted` döner. **Adımlı kipte ilk paketi beklemez**, hemen döner: aynı thread'in önce diğer uçları başlatması gerekebilir.
+- **Yeniden başlatma** aynı nesnede `stop`, `open`, `start`'tır; yeni nesne kurulmaz.
+- **`stop`:** kurulum thread'inden, `radio-*` thread'leri dururken çağrılır. Adımlı kipte `receive` süre sınırı olmadan bekler ve kendi başına bitemez; bu yüzden `loopback` ve `file` sürücülerinde `stop` başka bir thread'den, bekleme sürerken de çağrılabilir: bekleyen `receive` ve `transmit` `stopped` döner, `stop` onlar bitince döner.
 - `receive`: `time`, her zaman istenen aralığın gerçek başlangıcıdır. `gap`: aralığın tamamı veya bir kısmı kayıptır, sıfırla doldurulur ve `lost_samples` döner; birden çok paketlik boşluk, çağrı başına bir paket olarak verilir. `restarted`: akış yeniden başlatıldı; **veri taşımaz**, `dst` değişmez, `time` yeni akışın ilk örneğidir. Sürücü, zamanını doğruladığı ilk paketi kendi tamponunda tutar ve sonraki `receive` çağrısında verir. Taşma işlenirken `deadline_ns` aşılabilir (1.3).
 - `transmit` her slot için çağrılır, sessiz slotta `n_active = 0`. `active` aralıkları burst payını (`tx_lead`, `tx_tail`) içerir ve `TddPattern`'den açılışta hesaplanır; pay örnekleri sıfırdır. UHD sürücüsü burst sınırlarını `active` ve `burst_continues`'tan, adımlı sürücü zaman ilerlemesini çağrıdan çıkarır.
-- `TxStatus::late` ile `RadioEvent::tx_late` ayrıdır: ilki konakta, `send()` öncesinde saptanır ve örnek gönderilmez; ikincisi FPGA'nın geç bulduğu pakettir. İkisi de slot başına bir kez `slot_lost_tx`'e girer (1.3).
+- `TxStatus::late` ile `RadioEvent::tx_late` ayrıdır: ilki konakta, `send()` öncesinde saptanır ve örnek gönderilmez; ikincisi FPGA'nın geç bulduğu pakettir. İkisi de slot başına bir kez `slot_lost_tx`'e girer (1.3). `late` yalnız kendi slotunu kaybettirir; burst içindeyse aynı slot için `tx_underflow` da gelebilir.
 - `wait_event` bloklar: UHD'de `recv_async_msg(md, 0.1)`. Bekleme sırasında kilit tutulmaz. Kapanışta `radio-evt` en geç 100 ms'de döner.
 - `receive`/`transmit` bellek ayırmaz ve istisna atmaz.
 
@@ -643,7 +691,7 @@ Sözleşme:
 | Sürücü | RX kaynağı | TX hedefi | Zaman |
 |---|---|---|---|
 | `uhd` | B206mini-i | B206mini-i | Gerçek (aygıt saati) |
-| `file` | SigMF `ci16_le` ([SIGMF]) | SigMF `ci16_le` | Gerçek veya adımlı |
+| `file` | SigMF `ci16_le` ([SIGMF]) | SigMF `ci16_le`; gerçek zamanlı kipte dosyaya sürücünün OTHER öncelikli `file-writer` thread'i yazar; planda (4.9) yer almaz, kurulum thread'inin CPU'larında koşar | Gerçek veya adımlı |
 | `loopback` | `ChannelHub` üzerinden karşı uçların TX'i | `ChannelHub` | Gerçek veya adımlı |
 
 ```cpp
@@ -656,15 +704,53 @@ struct ChannelLink {
 };
 class ChannelHub {                             // N uç; uçları sürücüler paylaşır
  public:
-  static Result<std::shared_ptr<ChannelHub>> create(uint32_t endpoints, uint32_t sample_rate_hz, uint64_t seed);
-  void set_link(uint32_t from, uint32_t to, const ChannelLink&) noexcept;   // akış başlamadan önce
+  static constexpr uint32_t kMaxEndpoints = 64, kMaxLead = 454'528;         // kMaxLead: aşağıda
+  static Result<std::shared_ptr<ChannelHub>> create(uint32_t endpoints, uint32_t sample_rate_hz, uint64_t seed,
+                                                    SlotClock::Mode mode = SlotClock::Mode::stepped);
+  // Üçü de akış başlamadan önce. Geçersiz bağlantı ChannelPort::attach'te hata olarak döner
+  void set_link(uint32_t from, uint32_t to, const ChannelLink&) noexcept;
+  void add_fault(uint32_t endpoint, const Fault&) noexcept;
+  void expect_restart(uint32_t endpoint) noexcept;                          // yalnız adımlı kip
+};
+enum class FaultType : uint8_t { rx_gap, rx_overflow, rx_delay, tx_late, tx_time_error, tx_underflow,
+                                 tx_sequence_error, ref_unlocked, lo_unlocked, device_error };
+struct Fault { FaultType type; SampleTime time; uint32_t samples = 1; uint32_t delay_ns = 0; };   // [time, time + samples)
+
+enum class PortStatus : uint8_t { ok, stopped, overrun };
+class ChannelPort {                            // hub'ın bir ucu: loopback sürücüsü ve ZMQ köprüsü bununla bağlanır
+ public:
+  static constexpr uint32_t kMaxSamples = 1u << 17;                         // tek receive veya reserve
+  static Result<ChannelPort> attach(std::shared_ptr<ChannelHub>, uint32_t endpoint);
+  std::span<const Fault> faults() const noexcept;
+  Result<SampleTime> start(SampleTime first, uint32_t step);                // ilk alınacak örnek: first veya first + m · step
+  void stop() noexcept;                                                     // her thread'den
+  bool is_started() const noexcept;
+  PortStatus receive(SampleTime, std::span<cs16>) noexcept;                 // alan thread
+  void skip_to(SampleTime) noexcept;
+  SampleTime sent() const noexcept;                                         // gönderen thread: reserve → put… → commit
+  PortStatus reserve(SampleTime begin, SampleTime end) noexcept;
+  void put(SampleTime, std::span<const cs16>) noexcept;                     // put edilmeyen örnek sessizliktir
+  void commit(SampleTime end) noexcept;
+  int64_t mono_at(SampleTime) const noexcept;                               // gerçek zamanlı kip
+  bool sleep_until(int64_t mono_ns) noexcept;
+};
+
+struct HubSettings {                           // configs/radio dosyasının `loopback` bölümü; bind() ve make_hub() ile
+  struct Link { uint32_t from, to; ChannelLink link; };
+  uint32_t endpoints; uint64_t seed; std::vector<Link> links; std::vector<uint32_t> expect_restart;
 };
 }  // namespace gstack::radio
 ```
 
 - **ZMQ köprüsü** (`src/radio/zmq/`): `ChannelHub`'a bağlı ayrı bir uçtur, `Radio` sürücüsü değildir. Bağımsız test UE'sini (OAI nrUE, ayrı süreç) kanala bağlar; UE başına bir REQ/REP çifti vardır, örnekler `cf32`'dir. DL bütün uçlara gider, UL toplanır; kayıp, kazanç ve gecikme hub'dan gelir. gNB tarafı `loopback` sürücüsüyle çalışır ve köprüyü bilmez. Yalnızca testte derlenir (`GSTACK_ENABLE_ZMQ`; iş paketi F5, `phy.md` 8.1).
-- Uç çifti başına gecikme, kazanç, CFO, AWGN, TDL sönümleme (`tdl_profile` 0: düz kanal). Rastgelelik tohumu yapılandırmadan gelir; aynı tohum aynı sonucu verir.
-- **Kayıp:** örnek ekseni `erase_samples`'lık bloklara bölünür. Silinen blokta sinyal sıfırlanır, gürültü kalır; örnek sayısı ve zaman değişmez, bu yüzden ZMQ akışı da kopmaz. Karar tohum, uç çifti ve blok numarasından hesaplanır: aynı tohumda aynı bloklar silinir. İş paketi I4 bu alanı kullanır.
+- Uç çifti başına gecikme, kazanç, CFO, AWGN, TDL sönümleme (`tdl_profile` 0: düz kanal). Rastgelelik tohumu yapılandırmadan gelir; aynı tohum aynı sonucu verir. Bağlantısı kurulmayan uçlar birbirini duymaz.
+- **Belirlenimcilik:** kanal hesabı tam sayılıdır ve yalnızca örnek zamanına bağlıdır. Aynı tohum ve girdi; mimariden, paket boyundan ve thread sayısından bağımsız olarak bayt bayt aynı sonucu verir.
+- **Seviye:** 0 dBFS, karmaşık örneğin ortalama gücünün |x|² = 32768² olmasıdır. `noise_dbfs` alıcıda, bütün örnekleme bandındaki gürültü gücüdür; bir alıcıya gelen bağlantıların gürültüleri güç olarak toplanır. Verilmezse gürültü yoktur. S sinyalin aynı ölçekteki gücü ise RE başına SNR = S − N + 10 · log10(N_FFT / N_SC) dB'dir (hesap: gürültü N_FFT, sinyal N_SC alt taşıyıcıya dağılır; 20 MHz, 51 RB: 768 / 612 → +0,99 dB).
+- **Sınırlar:** gecikme ≤ 65 536 örnek; bir alıcıya gelen kazançların genlik toplamı ≤ 32 (30 dB); bir alıcının toplam gürültüsü ≤ 10 dBFS; en çok 64 uç.
+- **Planlı hata:** `add_fault`, gerçek aygıtın hatalarını örnek zamanında yineler; F4'ün hata yolları SDR'siz böyle sınanır. Yayın hatalarının olayları ve kayıpları 1.3'teki tabloya uyar.
+- **Yeniden başlatma:** adımlı kipte duran uç, son örneğinden sonra sessiz sayılır ve diğerleri onsuz sürer; o uç artık başlatılamaz (`start` hata döner), çünkü ne zaman döneceği duvar saatine bağlı olurdu. `expect_restart` verilmişse diğerleri onun yeniden başlamasını veya nesnesinin yok edilmesini bekler.
+- **Gönderme payı:** adımlı kipte gönderen uç, kendisini dinleyen uçtan en çok `kMaxLead` = 454 528 örnek (46,08 MS/s'de 19,7 slot; hesap: 2¹⁹ halka − 65 536 gecikme − 4096 tap − 128 blok payı) ileri gidebilir, sonra bekler. Hem alıp hem gönderen tek thread kendi alımının bundan fazla önüne geçerse kendini bekler ve durur.
+- **Kayıp:** örnek ekseni `erase_samples`'lık bloklara bölünür. Silinen blokta sinyal sıfırlanır, gürültü kalır; örnek sayısı ve zaman değişmez, bu yüzden ZMQ akışı da kopmaz. Bloklar gönderim zamanında sayılır (0'dan): gecikmeli bağlantıda da bir slot bütün olarak silinir. Karar tohum, uç çifti ve blok numarasından hesaplanır: aynı tohumda aynı bloklar silinir. İş paketi I4 bu alanı kullanır.
 - Hub'ı `src/sim` veya `src/gnb` kurar, her uca `RadioEnv.hub` ve `hub_endpoint` ile verir.
 - Kanal hesabı uç sayısı kadar iş parçacığı kullanmaz; adımlı kipte çağıran thread'de yapılır.
 
@@ -673,10 +759,22 @@ class ChannelHub {                             // N uç; uçları sürücüler p
 | Kip | Davranış | Kullanım |
 |---|---|---|
 | `realtime` | `receive`, örnek zamanı `CLOCK_MONOTONIC`'e göre gelince döner | Yerel gerçek zaman simülasyonu |
-| `stepped` | `receive([t, t+n))`, tüm uçların TX ilerlemesi ≥ t+n olana kadar bekler; saat yoktur | CI, hata ayıklama, sanitizer; donanımdan hızlı veya yavaş çalışabilir |
+| `stepped` | `receive([t, t+n))`, kendisi dahil bütün uçların TX ilerlemesi ≥ t+n olana kadar süresiz bekler; bağlantılı uçta koşul ≥ t+n−gecikme'dir. Saat yoktur | CI, hata ayıklama, sanitizer; donanımdan hızlı veya yavaş çalışabilir |
 
 - `stepped` kipte tüm zamanlayıcılar (`src/common/time`) örnek zamanından beslenir; duvar saati kullanılmaz. Böylece test sonucu makine hızından bağımsızdır.
-- L1/L2/L3 kodu kipi bilmez. `RadioCaps::realtime = false`, `src/gnb`'de sıfır-slot kesimini (2.6) ve 2.8 denetimini kapatır; `WorkerPool` işçisiz kurulur (4.3), `SlotClock` adımlı kipe geçer (4.10).
+- L2 ve L3 kodu kipi bilmez; L1'e kip `L1Options.realtime` ile verilir (`phy.md` 6.5). `RadioCaps::realtime = false`, `src/gnb`'de sıfır-slot kesimini (2.6) ve 2.8 denetimini kapatır; `WorkerPool` işçisiz kurulur (4.3), `SlotClock` adımlı kipe geçer (4.10).
+- **Adımlı kipte her uç her slotu verir.** Yayını olmayan uç da `transmit`'i `n_active = 0` ile çağırır; vermeyen uç, `stop` edilene kadar herkesi bekletir. Bütün uçlar başlamadan hiçbiri ilerlemez.
+- **Açılış.** İlk tikin hedef slotundan önceki slotlar için `tx_slot` hiç gelmez. `radio-tx` bu slotları beklemeden sessiz gönderir. Beklerse `radio-rx` kendi ucunun yayınını, `radio-tx` de ilk tiki bekler ve ikisi açılışta kilitlenir.
+- **Olaylar** örnek zamanıyla ilerlemez. Adımlı sürücü onları döngüsünün sabit bir yerinde `wait_event(…, 0)` ile, boşalana kadar çeker; ayrı `radio-evt` thread'i beklerse olayın hangi slotta işleneceği thread zamanlamasına bağlı kalır.
+- **Adımlı sürücü.** `stepped` kipte `radio-rx`'in gövdesi (`src/gnb/front_end/`) her slot k için sırayla:
+  1. Slot k − 1'in örneklerini alır, `rx_chunk`'a yazar, `clock.observe` çağırır.
+  2. `ran-slot`'un boşta olmasını bekler (`Control` onu uyandırmış olabilir), sonra tik k'yi yazar (`running` açıksa).
+  3. `ran-slot`'un tiki bitirmesini, yani `IPhyPort::wait`'e dönmesini bekler.
+  4. `L1::step(k + dl_lead_slots + 1)` çağırır: tikin hedef slotuna kadar bütün `TxSlot`'lar ve slot k − 1'in bütün UL sonuçları hazır olur.
+
+  UL slotu u'nun sonuçları böylece her zaman tik u + 2'de görülür; bu, gerçek zamandaki en erken tiktir (`phy.md` 5.4). `radio-tx`, `dl_due` ≥ n olan `step` dönmüş ve `tx_slot`'ta slot n yoksa beklemez, sessiz slot gönderir (hücre çalışmıyordur).
+
+  Hücre dururken `l2_cmd`, `ran-slot`'u `step` sırasında uyandırabilir (`ran-protocols.md` 10.2). Adımlı sürücü `ran-slot`'u bu yüzden yalnız kendi 2–3. adımında koşturur; `step` sırasında halkalara kimse yazmaz (`phy.md` 6.5).
 
 ### 3.4 TX/RX zaman düzeltmesi
 
@@ -759,7 +857,7 @@ her slot n için, sırayla:
 
 ## 4. Ortak kütüphane (`src/common`)
 
-`phy.md` 7'deki hizalı bellek, `cf32`/`cs16` ve CPU özellik denetimi buradadır; `src/phy/common` yalnızca ızgara ve L1 sabitlerini içerir. `src/common` başka hiçbir modüle bağlı değildir (3.5). `asn1/`, `crypto/`, `gtpu/`, `sctp/` alt dizinlerinin içeriği `ran-protocols.md` 12'dedir ve çekirdek ağla ortaktır.
+`phy.md` 7'deki hizalı bellek, `cf32`/`cs16` ve CPU özellik denetimi buradadır; `src/phy/common` yalnızca ızgarayı, L1 sabitlerini ve frekans bağıntılarını içerir (`phy.md` 7). `src/common` başka hiçbir modüle bağlı değildir (3.5). `asn1/`, `crypto/`, `gtpu/`, `sctp/` alt dizinlerinin içeriği `ran-protocols.md` 12'dedir ve çekirdek ağla ortaktır.
 
 | Bileşen | Başlık | İçerik |
 |---|---|---|
@@ -904,6 +1002,7 @@ class BufferView {                                         // kopyalanır; her k
   BufferView& operator=(const BufferView&) noexcept;
   ~BufferView();
   BufferView subview(uint32_t offset, uint32_t len) const noexcept;
+  [[nodiscard]] BufferRef share() const noexcept;          // sayaç + 1; görünümün aralığını taşıyan, halkaya konabilen yeni hak
   std::span<uint8_t> bytes() const noexcept;
 };
 enum class PageSize : uint8_t { k4K, k2M };                // configs/host/<makine>.yaml: page_size
@@ -929,7 +1028,7 @@ class BufferPool {
 ```
 
 - Sahip: havuzdan blok alan tek thread. `bind_owner()` thread kimliğini yazar; başka thread'in `try_acquire` çağrısı `GSTACK_ASSERT`'tir.
-- **İade: havuz başına bir atomik yığın.** Sayacı sıfırlayan thread bloğu CAS ile yığının başına ekler. Sahip, yerel serbest listesi bitince yığının tamamını tek `exchange` ile alır. Tek tek çekme olmadığından ABA sorunu yoktur.
+- **İade: havuz başına bir atomik yığın.** Sayacı sıfırlayan thread bloğu CAS ile yığının başına ekler. **Sahip thread bunun istisnasıdır:** kendi bıraktığı son hakta bloğu atomik işlem yapmadan yerel serbest listesine koyar; blok önbellekte sıcakken yeniden kullanılır. Sahip, yerel serbest listesi bitince yığının tamamını tek `exchange` ile alır. Tek tek çekme olmadığından ABA sorunu yoktur.
   - Thread başına iade halkası **yoktur**: halka sayısı, derinliği ve thread kaydı gerekmez; bağlantı blok başlığındadır, bu yüzden iade hiçbir zaman dolmaz.
   - 4 iade thread'i ve 1 sahiple sınandı (2 milyon blok; TSan altında 400 bin): kayıp ve çift blok yok, uyarı yok (ölçüm A.12).
 - **Bellek dışarıdan verilir.** Uygulama (`src/gnb`, `gstack-core`) `MappedRegion` ayırır ve havuza yalnızca aralığı geçirir. `CudaL1` aynı aralığı `open`'da GPU'ya tanıtır (`orin-nx.md` 4.2); `src/common` CUDA'ya bağlanmaz ve belleğin GPU'dan erişilip erişilmediğini bilmez. Aralık küçük veya 64 bayta hizasızsa `create` hata döner.
@@ -977,8 +1076,33 @@ class Notifier {                                           // tek tüketici thre
 - Çok üreticili kuyruk yoktur: birden çok üretici, üretici başına bir `SpscRing` kullanır (4.3). Çalınabilir işçi kuyruğu `WorkerPool`'un iç yapısıdır.
 - Dolu kuyruk hatadır, bekleme değildir: `try_push` `false` dönerse sayaç artar ve olay kaydedilir. L1–L2 halkalarında dolu halkanın sonucu `phy.md` 6.1'dedir.
 - Tüketici sırası: `seen = n.prepare()`; tüm halkaları boşalt; iş yoksa `n.wait(seen)`. Bu sırayla uyandırma kaybolmaz; taslak 200 000 ping-pong turunda TSan ve ASan altında doğrulandı, `wait_until` en çok 16 µs geç döndü (ölçüm A.4).
+- **Uyku sayısı kuralı:** `Notifier`'ın tek 64 bitlik atomik sözcüğünün üst yarısı bildirim sayacı, alt yarısı uyuyan sayısıdır; futex yalnızca üst yarıdır.
+  - Bekleyen, uyumadan önce kendini sayar ve kaydını **yalnızca kendisi**, uyanınca siler. `notify()` sayacı artırır; aynı işlemde okuduğu uyuyan sayısı 0 değilse futex uyandırır, 0 ise sistem çağrısı yapmaz.
+  - Kaydı uyandıran silmez: silip `FUTEX_WAKE`'ten önce kesilseydi sonraki bildirimler uyuyan görmez, tüketici, kesilen düşük öncelikli thread yeniden koşana kadar uyurdu. Bedeli: tüketici uyanıp kaydını silene kadar gelen her bildirim bir sistem çağrısı yapar.
+  - Bekleyenlerin girip çıkması futex'in karşılaştırdığı yarıyı değiştirmez; birden çok bekleyen birbirini yeniden denemeye zorlamaz.
 - **Yoklama ve eşit öncelik:** aynı CPU'da eşit öncelikli iki thread'de (`ran-slot`, `l1-dl`) `spin_us = 0`'dır. Yoklayan `SCHED_FIFO` thread'i eşitine CPU'yu bırakmaz; futex'te uyuyan bırakır.
 - Bir thread'in beklediği tüm üreticiler aynı `Notifier`'ı uyandırır. Hangi halkanın kimi uyandırdığı `phy.md` 6.1'dedir.
+
+#### Halkayı ve soketi birlikte beklemek: `FdNotifier`
+
+`ran-up` ve `ran-cp` hem soket hem halka bekler (`ran-protocols.md` 11); futex `epoll`'a eklenemez. `FdNotifier` (`buffer/fd_notifier.h`) `Notifier` ile aynı protokoldür, uyandırması `eventfd`'ye yazmaktır:
+
+```cpp
+class FdNotifier {                                         // tek tüketici thread
+ public:
+  static Result<std::unique_ptr<FdNotifier>> create();     // eventfd, EFD_NONBLOCK | EFD_CLOEXEC
+  int fd() const noexcept;                                 // epoll'a EPOLLIN ile, seviye tetikli eklenir
+  void notify() noexcept;                                  // her üretici; engellemez
+  uint32_t prepare() const noexcept;                       // halkalar boşaltılmadan önce
+  [[nodiscard]] bool arm(uint32_t seen) noexcept;          // kaydolur; false: prepare'den beri bildirim var, uyuma
+  void disarm() noexcept;                                  // epoll_wait'ten sonra her durumda: kaydı siler, eventfd'yi boşaltır
+};
+```
+
+- Tüketici sırası: `seen = prepare()`; halkaları ve soketleri boşalt; iş yoksa `sleep = arm(seen)`, `epoll_wait(…, sleep ? süre : 0)`, `disarm()`.
+- `notify()` yalnızca kayıtlı tüketici varsa yazar; uyanık tüketicide sistem çağrısı yoktur. Kaydı yalnızca tüketici siler (yukarıdaki uyku sayısı kuralı).
+- Yazmanın tek olağan hatası `EAGAIN`'dir (sayaç dolu); tanıtıcı o anda zaten okunabilirdir, bildirim kaybolmaz.
+- Yazmadan önce kesilen üreticinin geç yazması tüketiciyi bir kez boşuna uyandırır, tekrarlamaz.
 
 ### 4.3 Yürütme
 
@@ -1209,6 +1333,8 @@ cell:
 | `l1_backend` | `cpu` | `CpuL1`: AVX2 veya NEON (`phy.md` 6.5) |
 | | `cuda` | `CudaL1`: L1'in tamamı GPU'da (`orin-nx.md`) |
 | `ldpc_backend` | `avx2`, `neon` | `CpuL1` içindeki LDPC çözücüsü (`phy.md` 4.1). Mimariye uymayan değer veya `l1_backend: cuda` ile birlikte verilmesi hatadır |
+| `ngap.local_address` | IPv4 | N2'nin yerel adresi, tek arayüz; zorunlu. 0.0.0.0 reddedilir (`ran-protocols.md` 7.1) |
+| `ngap.amf_address` | IPv4 | AMF'nin N2 adresi (çekirdekte `n2.address`); zorunlu. 0.0.0.0 reddedilir |
 
 - İstenen arka uç derlenmemişse (`l1_backend: cuda` için `GSTACK_ENABLE_CUDA=ON` gerekir) süreç başlamaz.
 - Türetilen alanlar (`ssb_arfcn`, `dl_point_a_arfcn`, `offsetToPointA`, k_SSB) dosyada verilmez; `phy.md` 1.3 kuralıyla hesaplanır. Geçersiz üçlü başlatmayı durdurur.
@@ -1265,13 +1391,17 @@ struct ThreadPlan {
   uint8_t xhci_irq_cpu;
   PowerSpec power;                                       // yalnız Jetson (orin-nx.md 1.4)
   PageSize page_size;                                    // MappedRegion (4.1)
-  const ThreadSpec* find(std::string_view name) const noexcept;
+  std::optional<ThreadSpec> fallback;                    // yalnız off: planda olmayan ad için find()'ın döndürdüğü
+  const ThreadSpec* find(std::string_view name) const noexcept;   // strict, relaxed: yoksa nullptr
 };
 inline constexpr size_t kMaxThreads = 32;
-uint8_t thread_index() noexcept;                         // rt::Thread'in verdiği 0…31; metrik yuvası
+uint8_t thread_index() noexcept;                         // metrik yuvası: çalışan rt::Thread'lerde 1…31, tekil; diğer thread'lerin (main, UHD) ortak yuvası 0
 enum class Realtime : uint8_t { strict, relaxed, off };   // 4.7'deki realtime anahtarı
+enum class L1Backend : uint8_t { none, cpu, cuda };       // planda hangi adların aranacağı; none: L1'siz süreç (gstack-core)
+struct Machine { std::string arch; uint32_t cpus; static Machine current(); };   // uname -m, çevrimiçi CPU sayısı
 // strict, relaxed: plan denetlenir. off: denetlenmez; her ThreadSpec other, öncelik 0, nice 0, boş maske olur
-Result<ThreadPlan> load_plan(const std::string& path, Realtime);
+Result<ThreadPlan> load_plan(const std::string& path, Realtime, L1Backend = L1Backend::none);
+Result<ThreadPlan> load_plan(const std::string& path, Realtime, L1Backend, const Machine&);   // başka makinenin planı (test)
 class Thread {                                           // move-only; yıkıcı durdurur ve bekler
  public:
   using Entry = void (*)(void* ctx, const std::atomic<bool>& stop) noexcept;
@@ -1279,13 +1409,26 @@ class Thread {                                           // move-only; yıkıcı
   Thread& operator=(Thread&&) noexcept;
   ~Thread();
   static Result<Thread> start(const ThreadSpec&, Entry, void* ctx);
-  void request_stop() noexcept;
+  void request_stop() noexcept;                          // Notifier'da uyuyanı çağıran ayrıca uyandırır
   void join() noexcept;
 };
+using StartHook = void (*)(std::string_view thread_name);
+void add_start_hook(StartHook) noexcept;                 // en çok 4; ilk thread'den önce
+class RtScope { public: RtScope() noexcept; };           // rt/guard.h, 8.2: blok boyunca rt_guard denetler
+class RtExemption { public: RtExemption() noexcept; };   // 8.2'nin izin verdiği çağrı çevresinde denetimi askıya alır
+
+// rt/host_check.h
+struct HostDeviation { std::string setting, expected, actual; };
+std::vector<HostDeviation> find_deviations(const ThreadPlan&, std::span<const std::string_view> own_threads = {}, const std::string& root = {});
+Result<std::vector<std::string>> check_host(ThreadPlan&, Realtime, std::span<const std::string_view> own_threads = {}, const std::string& root = {});
+Result<std::string> lock_memory(Realtime);               // mlockall; relaxed'ta başarısızlık değer olarak döner (uyarı metni)
 }  // namespace rt
 ```
 
-- `start`: politika, öncelik ve maske `pthread_attr_t` ile, `PTHREAD_EXPLICIT_SCHED` kullanılarak oluşturma anında verilir; thread hiçbir an başka CPU'da veya önceliksiz koşmaz. Yığına önceden dokunulur, ad `pthread_setname_np` ile yazılır. Yetki yoksa `Error` döner, sessizce OTHER'a düşülmez.
+- `start`: politika, öncelik ve maske `pthread_attr_t` ile, `PTHREAD_EXPLICIT_SCHED` kullanılarak oluşturma anında verilir; thread hiçbir an başka CPU'da veya önceliksiz koşmaz. `nice` her OTHER thread'inde plandaki değere getirilir, 0 dahil: yeni thread, yaratanın değerini devralır. Yığına önceden dokunulur, ad `pthread_setname_np` ile yazılır. Yetki yoksa veya maskedeki bir CPU yoksa `Error` döner, sessizce OTHER'a düşülmez.
+- **Başlangıç kancası:** `add_start_hook` ile kaydedilen işlevler her `rt::Thread`'de, girişten önce, adı, numarası, önceliği ve CPU'su kesinleşmiş olarak çağrılır; `start` onlar bitince döner. Bellek ayırabilirler (`RtScope` dışındadırlar). `log::attach_thread` (4.4) ve izleme halkası (4.6) buna bağlanır.
+- FIFO thread'in girişi `RtScope` içinde koşar; `external: true` olanınki değil, çünkü o giriş yalnızca dış kütüphaneyi çağırır.
+- **Süreç açılışı:** `load_plan` → `check_host` → `lock_memory` → havuzlar → thread'ler. `check_host`, `rt.sh check` ile aynı ayarları denetler (2.8). `own_threads`, sürecin kendi başlattığı thread'lerin adlarıdır; `RLIMIT_RTPRIO` ve `RLIMIT_NICE` yalnızca onlara göre aranır (boşsa planın tamamı).
 - Plan makine başına bir dosyadır: `configs/host/i7-1355u.yaml`, `orin-nx.yaml` (`CudaL1`), `orin-nx-cpu.yaml` (`CpuL1`, yedek). Hangisinin yükleneceği `host_plan` anahtarıyla verilir; tahmin edilmez. L1 işçi sayısı, CPU'lar, öncelikler ve sabit frekanslar yalnızca buradan gelir. Bu dosya 2.4 ve 2.8 tablolarının tek kaynağıdır; `rt.sh` aynı dosyayı `python3-yaml` ile okur. i7-1355U dosyasının tamamı:
 
 ```yaml
@@ -1347,7 +1490,9 @@ power: { nvpmodel: 4, gpu_mhz: 1173 }    # 40 W taşıyıcısı; NVIDIA gelişti
 | `mlockall` | Zorunlu | Denenir | Çağrılmaz |
 | `spin_us` | Plandan | Plandan | 0 |
 
-- `off`: aynı plan dosyası, planda yazan CPU'ları bulunmayan makinede de yüklenir (ör. 4 vCPU'lu CI). Yalnızca YAML biçimi ve thread adları okunur; planda bulunmayan ad varsayılan `ThreadSpec` alır.
+- **`relaxed`'ta nice:** `RLIMIT_NICE` negatif değere izin vermiyorsa `check_host` bunu sapma olarak bildirir ve planın kopyasındaki değeri izin verilen en düşüğe yükseltir; yoksa `start` hata döner ve süreç başlayamazdı. FIFO önceliği hiçbir kipte değiştirilmez.
+- `nice(1)` ile başlatılmış süreçte 0'a dönmek yetki ister; `off` kipinde thread'ler o zaman sürecin değeriyle koşar.
+- `off`: aynı plan dosyası, planda yazan CPU'ları bulunmayan makinede de yüklenir (ör. 4 vCPU'lu CI). Yalnızca YAML biçimi ve thread adları okunur; planda bulunmayan ad varsayılan `ThreadSpec` alır (`fallback`, adı `unplanned`). Bu yüzden thread sayan kod `find()` ile değil `threads` üzerinden sayar.
 - Kipi yalnızca `load_plan` bilir; `rt::Thread` kendisine verilen `ThreadSpec`'i uygular.
 
 Plan denetleyicisi şunları arar:
@@ -1356,6 +1501,7 @@ Plan denetleyicisi şunları arar:
 |---|---|
 | Makine | `arch` ve CPU sayısı çalışılan makineyle aynıdır |
 | Yer | F thread'i tek CPU'dadır; `core-upf` ve `uhd-log` dışındakiler yalıtılmış CPU'dadır. OTHER thread'i yalnızca `housekeeping` CPU'larındadır |
+| C-state | F thread'i bulunan her yalıtılmış CPU `cstate.cpus` listesindedir; yoksa CPU derin uykuya iner ve kabul ölçümü onu yargılamaz (2.7) |
 | Adlar | Seçilen arka ucun istediği her ad tam bir kez vardır. `l1_backend: cuda` iken `l1-rx` ve `l1-worker/*` istenmez (`orin-nx.md` 6.1) |
 | **Eşit öncelik** | Aynı CPU'da iki F thread'i eşit öncelikte olamaz. **Tek istisna `share_priority`:** listedeki grubun üyeleri aynı CPU'da ve aynı öncelikte olmak, hepsi `spin_us: 0` taşımak zorundadır; grup dışı eşitlik yine hatadır |
 | `external` | Birden çok thread'i temsil eder (`usb-evt`: libusb olay ve UHD eşzamansız mesaj; `uhd-log`: iki günlük thread'i). Kendi içlerindeki eşitlik denetlenmez: ikisi de uyuyarak bekler. Başka bir thread ile eşitlik hatadır |
@@ -1429,7 +1575,7 @@ class TimerWheel {                                         // tek thread; bellek
   3. Burst zamanındadır: `TIME_ERROR` gelmez ve dizi RX'te T'de bulunur. L_min, en az bir burst'ün zamanında çıktığı en küçük paydır; L_min = D_tx + D_rx (D_tx: `send()`'ten FPGA'ya en kısa süre).
   4. İki yön aynı boyda paketi aynı veri yolundan geçirir, bu yüzden eşit sayılır: `delivery_delay_ns` = L_min / 2, en az 19 200. Çevrim ölçümü ikisini ayıramaz; bölüştürme hatası en çok L_min / 2'dir (0 ≤ D_tx, D_rx ≤ L_min) ve araç bunu sonuçla birlikte yazar.
 - **Taşma:** t · 10⁹ `int64`'ü 46,08 MS/s'de 200 s'de taşırır (hesap: 2⁶³ / 10⁹ / 46,08·10⁶). Çeviriyi `SampleRatio` yapar, kurucuda sadeleştirilen oranla: ns = ⌊t · p / q⌋, p/q = 10⁹/fs = 3125/144 (46,08 MS/s) veya 3125/72 (23,04 MS/s). Ara çarpım 128 bittir (`slot_clock.cpp`'deki `__extension__ using int128 = __int128;`, `-Wpedantic` uyarısı vermez; başka kullanıcısı yoktur, bu yüzden `arch.h`'de değildir); böylece hiçbir `fs`'de ve çalışma süresinde taşma olmaz. Bölme negatif t'de de aşağı yuvarlar. Ters yön t = ⌊ns · q / p⌋'dur. `slot_start_ns(s) = mono_at(s · slot_samples)`.
-- `stepped` kipte `now_ns()` örnek zamanından gelir; `Notifier::wait_until` bu kipte kullanılmaz, sıra adımlı sürücüyle ilerler (3.3).
+- `stepped` kipte `now_ns()` örnek zamanından gelir; `Notifier::wait_until` bu kipte kullanılmaz (mutlak süre duvar saatidir, çağrı hemen döner), sıra adımlı sürücüyle ve `L1::step` ile ilerler (3.3).
 - `TimerWheel` hiyerarşiktir: 4 düzey, düzey başına 64 yuva; başlatma, iptal ve bitiş O(1). `next_expiry_ns()`, sıradaki zamanlayıcı içinde bulunulan 64 tiklik bölümdeyse O(1), değilse onun yuvasındaki zamanlayıcı sayısıyla doğrusaldır: hepsi aynı üst yuvadayken 160 zamanlayıcıda (32 UE · 5) 0,45 µs, 1000'de 2,6 µs, 10 000'de 25 µs (ölçüm: `g++ -O3 -march=x86-64-v3`, 2001 çağrının ortancası). `max_ue` = 32 iken (`ran-protocols.md` 1) kabul edilir; RT yolunda çağrılmaz. `core-ctrl`'de `timerfd`, `ran-cp`'de `epoll` süresi, `ran-slot`'ta slot tiki ilerletir. Her thread'in kendi çarkı vardır.
 - **`TimerWheel` saat okumaz; gecikme son `advance()`'ten sayılır.** Uyuyup uyanan thread bu yüzden zamanlayıcı kurabilecek olayları işlemeden önce `advance(now)` çağırır; çağırmazsa zamanlayıcı uyku süresi kadar erken biter. `delay_ns ≤ 0` sonraki tikte biter. Zamanlayıcı bu başlangıca göre erken bitmez; en çok bir tik ve sonraki `advance()`'e kadar geç kalır. Geri çağrı içinden `start` ve `cancel` serbesttir, `advance` yasaktır.
 
@@ -1466,6 +1612,7 @@ const LdpcKernels& ldpc_kernels() noexcept;   // scalar | avx2 | avxvnni | neon
 | `native` | Yalnız taban çekirdeği (`_avx2`); ek uzantı kullanılmaz | `_neon`; ek uzantı kullanılmaz |
 | `auto` (varsayılan) | Makinenin desteklediği ek uzantılı çekirdek varsa o, yoksa `_avx2` | `_armce` varsa o, yoksa `_neon` |
 
+- Kripto bu tablonun dışındadır: `native`'de de donanım AES'ini kullanmayı sürdürür (`_aesni`, varsa `_vaes`; `_armce`). Skaler AES ve SNOW 3G tablo aramasıyla anahtarı önbellek üzerinden sızdırır; yalnızca `scalar` ile, test için seçilir. Donanım AES'i olmayan CPU'da `scalar` istenmemişse süreç `main()`'den önce durur (`src/common/crypto/kernels.cpp`).
 - NEON eşi yazılacak çekirdeklerin listesi `orin-nx.md` 5'tedir; listede olmayanlar aarch64'te skaler yolu kullanır.
 - Ortak yardımcılar (`simd/avx2.h`, `simd/neon.h`): karmaşık çarpma, eşlenik çarpma, yatay toplama, doygun paketleme. Genel amaçlı vektör sınıfı yazılmaz; çekirdekler intrinsics ile yazılır.
 - Tampon hizası 64 bayttır; çekirdekler hizasız girişi de kabul eder ve test edilir.
@@ -1508,6 +1655,10 @@ Seçim `l1_backend` anahtarıyladır; `ldpc_backend` yalnızca `CpuL1` içindir 
 | `-march=`, `-mtune=`, `-mcpu=`, `-m*` | `cmake/arch_*.cmake` |
 | `cuda*.h` ve `cuda*` işlevleri, `*.cu` | `src/phy/cuda/cuda_runtime.cu` |
 | `src/radio`, `src/phy`, `src/ran`, `src/core` arasında `#include`; `src/common`'dan dışarı `#include` | Yalnızca `api/` başlıkları; `src/common`'dan hiçbiri (3.5) |
+| `src/phy` modülleri arasında `#include` | `src/phy/CMakeLists.txt`'teki `GSTACK_PHY_DEPS_<modül>` yolları, `GSTACK_PHY_HIDDEN_<modül>` altındakiler hariç (`phy.md` 7) |
+| `src/core` modülleri arasında `#include` | `src/core/CMakeLists.txt`'teki `GSTACK_CORE_DEPS_<modül>` ve `GSTACK_CORE_CALLBACKS_<modül>` (`core-network.md` 8.2) |
+
+`#include` derleyicinin gördüğü gibi okunur: yorumlar silinir, `\` ile süren satırlar birleştirilir, `%:include` tanınır. Dosyanın yanında ve `src/` altında bulunmayan ad, modülün eklediği bir `-I` ile ulaşabileceği bütün `src/` başlıklarına göre denetlenir.
 
 ---
 
@@ -1529,6 +1680,7 @@ Seçim `l1_backend` anahtarıyladır; `ldpc_backend` yalnızca `CpuL1` içindir 
   Modül iki mimarinin dosyalarını da listeler. İşlev `_<sonek>.cpp`'ye bakar: `scalar` her zaman eklenir; sonek hedef mimarinin `GSTACK_ARCH_SUFFIXES` listesindeyse dosya o soneğin bayrağıyla eklenir ve hedefe `GSTACK_HAVE_<SONEK>=1` tanımlanır (tablo seçimi bununla yazılır); diğer mimarinin dosyası atlanır; tanınmayan sonek yapılandırma hatasıdır.
 - Yürütülebilirler: `gstack-gnb` (`src/gnb`), `gstack-core`, `gstack-subscriber`, `gstack-rt-probe` (uyanma gecikmesi), `gstack-radio-probe` (akış kaybı ve gecikme), `gstack-sim` (loopback'te gNB + test UE'si).
 - Modül bağımlılığı `target_link_libraries` ile yalnızca belgede izin verilen yönde kurulur; döngü CMake hatasıdır.
+- Bütün yürütülebilirler ve paylaşılan kütüphaneler `-Wl,-z,relro,-z,now` ile bağlanır (`cmake/options.cmake`, `add_link_options`; `gstack_options`'a bağlanmayan hedefler dahil). Tembel bağlamada bir işlevin ilk çağrısı yazmaçları, içlerinde kalan anahtar parçalarıyla birlikte yığına kaydeder. `link_test` her derlemede bütün bağlama komutlarını ve `readelf` ile `BIND_NOW`'ı denetler.
 
 ### 6.2 Presets
 
@@ -1548,6 +1700,7 @@ Seçim `l1_backend` anahtarıyladır; `ldpc_backend` yalnızca `CpuL1` içindir 
 - `aarch64-cross`: `aarch64-linux-gnu-g++` 11.4.0, kök `/usr/aarch64-linux-gnu`, `CMAKE_CROSSCOMPILING_EMULATOR = qemu-aarch64-static`; `ctest` testleri qemu ile koşar. Kapsam çekirdekler ve skaler eşleridir, UHD kapalıdır. qemu'da süre ve bellek sırası sınanmaz.
 - Diğer preset'ler mimariden bağımsızdır; mimari bayrakları `cmake/arch_<mimari>.cmake`'ten gelir (Bölüm 5).
 - Bu makinede GCC 11 TSan ikilisi doğrudan çalışınca "unexpected memory mapping" ile durur; `setarch -R` ile çalışır (ölçüm A.7). clang 14'ün ASan/bulandırma ikilisi de doğrudan çalışınca 100 koşunun 28'inde açılışta çöktü, `setarch -R` ile 100 koşunun hiçbirinde çökmedi (ölçüm A.14). `setarch -R` test preset'inde değildir: `tsan` ve `fuzz` derlemelerinde `gstack_add_test()` ve `gstack_add_fuzz()` (`cmake/testing.cmake`) test komutunun başına ekler.
+- `-z now` bütün preset'lerde aynıdır (6.1). Ubuntu'nun g++'ı bunu kendiliğinden verir, clang 14 vermez. `aarch64-cross` ikilileri durağan bağlanır; dinamik bağlayıcıları ve `BIND_NOW` kayıtları yoktur.
 - Uyarılar: `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast -Wuseless-cast -Wduplicated-cond -Wlogical-op -Wnull-dereference -Wdouble-promotion -Wformat=2`; dış başlıklar `SYSTEM`.
 - `-ffast-math` yasaktır; yalnızca `-fno-math-errno` ve çekirdek dosyalarında `-ffp-contract=fast`.
 - PGO: `GSTACK_PGO=generate|use`. Eğitim yükü `gstack-sim`'in 40 MHz tam yük senaryosudur; `-fprofile-update=atomic`. Kazanç ≥ %5 değilse `release`'te kapalı kalır.
@@ -1584,7 +1737,7 @@ Sürümler Ubuntu 22.04 amd64 deposu ve dizüstündeki kurulu durum: `apt-cache 
 | Kamailio | Dal 6.1, commit `45d57b250b00c33aa430fafda6908da32beabe41`; kaynaktan, `scripts/ims/build_kamailio.sh` | Hayır | IMS sunucusu; ayrı süreç, gStack'e bağlanmaz. 6.1.6 etiketi gereken dört düzeltmeyi içermez (`ims.md` 6.2) |
 | `libmnl-dev` | 1.0.4-3build2 | **Hayır** | Yalnızca Kamailio'nun derlemesi |
 
-ASN.1 derleyicisi mouse07410/asn1c'dir, commit `2483a0168f2c6854f7cd59f39fd18fd9f19a8487`'ye sabitlenir; v1.5.3 UTF8String kısıtını yanlış kodlar (`ran-protocols.md` 8.1). CMake `ExternalProject` ile derlenir. Derlemesi için `autoconf`, `automake`, `libtool`, `bison`, `flex` kuruludur. Boost doğrudan kullanılmaz. Diameter için genel kütüphane kullanılmaz; kodlaması `src/core/dia/`'dadır (`ims.md` 6.5).
+ASN.1 derleyicisi mouse07410/asn1c'dir, commit `2483a0168f2c6854f7cd59f39fd18fd9f19a8487`'ye sabitlenir; v1.5.3 UTF8String kısıtını yanlış kodlar (`ran-protocols.md` 8.1). CMake `ExternalProject` ile derlenir; derlemeden önce `src/common/asn1/asn1c.patch` uygulanır. Derlemesi `autoconf`, `automake`, `libtool`, `bison`, `flex`, `make` ve `patch` (2.7.6) ister; hepsi kuruludur. Boost doğrudan kullanılmaz. Diameter için genel kütüphane kullanılmaz; kodlaması `src/core/dia/`'dadır (`ims.md` 6.5).
 
 ---
 
@@ -1667,11 +1820,16 @@ RT yolu = F öncelikli thread'lerde çalışan her işlev. Bu işlevler `GSTACK_
 
 - `new`, `malloc`, `std::vector` büyümesi, `std::string` oluşturma, `std::function`, `std::shared_ptr`
 - `std::mutex`, `condition_variable`, bloklayan `future`, `join`
-- Sistem çağrısı (`Notifier`'ın futex'i, `ran-slot`'un `sched_yield`'i ve `src/radio/uhd` içindeki UHD çağrıları dışında; `CudaL1`'in `l1-dl` ve `l1-ul`'unda `cudaGraphLaunch`, `cudaEventRecord`, `cudaStreamWaitEvent` serbesttir), dosya G/Ç, `printf`, biçimlendirme
+- Sistem çağrısı (`Notifier`'ın futex'i, `FdNotifier`'ın `eventfd` yazması (yalnız uyuyan `ran-up` veya `ran-cp` için; `ran-slot` ve `ran-up` yapar), `ran-slot`'un `sched_yield`'i ve `src/radio/uhd` içindeki UHD çağrıları dışında; `CudaL1`'in `l1-dl` ve `l1-ul`'unda `cudaGraphLaunch`, `cudaEventRecord`, `cudaStreamWaitEvent` serbesttir), dosya G/Ç, `printf`, biçimlendirme
 - İstisna atma, `dynamic_cast`, sınırsız döngü, girdiye bağlı özyineleme
 - `rand()`, `std::chrono::system_clock`
 
-Denetim: `rt` testleri, RT thread'lerinde `malloc` ve bloklayan `pthread` çağrılarını yakalayan `LD_PRELOAD` kancası (`rt_guard`) ile koşar; ihlal testi düşürür.
+Denetim: `rt_guard` kancası (`tests/common/rt_guard/`), `RtScope` içindeki thread'de `malloc` ailesini (`free` dahil) ve bloklayan `pthread`/`sem` çağrılarını yakalar; ihlal, çağrı yolunu yazıp süreci düşürür. Diğer yasaklar (başka sistem çağrıları, dosya G/Ç, biçimlendirme) incelemede aranır.
+
+- Kanca `dev`, `release` ve `coverage`'da bütün gtest programlarına bağlanır; hazır programa `LD_PRELOAD` ile verilir. `asan` ve `tsan`'da (aynı işlevleri kendileri değiştirir) ve statik bağlanan `aarch64-cross`'ta yoktur.
+- **Denetim yalnızca `RtScope` içindedir** (`common/rt/guard.h`): birim testi, denetlenecek çağrıyı bu bloğa alır; FIFO `rt::Thread`'in girişi kendiliğinden içindedir (4.9). `src/radio/uhd` gibi izinli çağrılar `RtExemption` ile sarılır.
+- "İhlal 0" kanıtı olan test programı `GSTACK_REQUIRE_RT_GUARD();` yazar (`tests/common/rt_guard/require.h`): kanca bağlı değilse veya hiç `RtScope` açılmadıysa program düşer.
+- `realtime: off` koşusu kanıt sayılmaz: o kipte FIFO thread yoktur, `RtScope` açılmaz.
 
 ### 8.3 Kod inceleme ölçütleri
 
@@ -1746,7 +1904,9 @@ Denetim: `rt` testleri, RT thread'lerinde `malloc` ve bloklayan `pthread` çağr
 │   └── sim/                  kanal ve UE senaryoları
 └── scripts/
     ├── fetch_asn1.py         ran-protocols.md 8.2
-    ├── host/                 rt.sh, net.sh (check|apply|revert), grub ve extlinux girdileri, systemd/
+    ├── host/                 rt.sh, net.sh (check|apply|revert), systemd/,
+    │                         boot/ (read_plan.py, grub_entry.sh, grub_menu.py, extlinux_entry.py,
+    │                         replace_file.py; rt.sh kullanır)
     ├── ims/                  build_kamailio.sh, gen_site.py, patches/ (ims.md 6.2, 6.3), test betikleri
     ├── test/                 soak.sh, hw_loopback.sh, bench_compare.py
     └── dev/                  format.sh, tidy.sh, check_arch.py, trace2perfetto.py
@@ -1758,9 +1918,9 @@ systemd birimleri (`scripts/host/systemd/`):
 
 | Birim | İçerik |
 |---|---|
-| `gstack-rt.service` | `Type=oneshot`, `RemainAfterExit=yes`; `rt.sh apply` / `revert` (2.8) |
+| `gstack-rt.service` | `Type=oneshot`, `RemainAfterExit=yes`; `rt.sh apply --runtime` / `revert --runtime` (2.8), plan `GSTACK_HOST_PLAN` ile verilir; ikisi de root'a ait `/opt/gstack` altındadır (2.8). `[Install]` yoktur: `gstack-gnb.service` başlatır, normal önyükleme değişmez. `StopWhenUnneeded=yes`: hücre durunca ayarlar geri alınır, `Restart=` ile yeniden başlarken alınmaz; elle başlatılırsa hemen durur. `irqbalance.service` ile sıra (`After=`) kurulmaz: `revert` onu yeniden başlatır ve sıra, durdurma işini kilitler. Önyükleme girdisi bir kez elle kurulur (`rt.sh apply <plan>`) |
 | `gstack-net.service` | `core-network.md` 6.7 |
-| `gstack-core.service` | `core-network.md` 6.7; ek olarak `LimitRTPRIO=10`, `LimitNICE=-10` (`core-upf` F10, `core-ctrl` nice −10) |
+| `gstack-core.service` | `core-network.md` 6.7; ek olarak `LimitRTPRIO=10`, `LimitNICE=-10` (`core-upf` F10, `core-ctrl` nice −10), `LimitMEMLOCK=1G` (Orin NX'te `2G`; `mlockall`, 4.9) |
 | `gstack-gnb.service` | `Requires=` ve `After=gstack-rt.service`, `After=gstack-core.service`; `User=` root olmayan kullanıcı; `LimitRTPRIO=99`, `LimitMEMLOCK=1G` (Orin NX'te `2G`), `LimitNICE=-10`; `Restart=on-failure`. Orin NX'te CUDA ortam değişkenleri `orin-nx.md` 2.6'dadır |
 | `gstack-ims-pcscf.service`, `gstack-ims-icscf.service`, `gstack-ims-scscf.service` | `ims.md` 6.6. OTHER, `CPUAffinity=8 9` (Orin NX: `0 1`); `CAP_NET_ADMIN` yalnızca P-CSCF'dedir |
 | `gstack-core.service.d/ims.conf` | `ims.md` 6.6; yalnızca IMS kuruluysa |
@@ -1791,6 +1951,7 @@ systemd birimleri (`scripts/host/systemd/`):
 - Doğrulanamadı: TX yolunun (DUC + AD9361) dijital gecikmesi; `tx_tail` = 9,98 µs'nin yettiği 3.4 ölçümüyle doğrulanacak.
 - Doğrulanamadı: UHD taşma yolunun gerçek süresi ve taşmadan sonra yapılan STOP/START'ın bu aygıtta hizayı koruduğu; kaynak kodundan çıkarıldı.
 - Doğrulanamadı: 2.8 ayarlarının gecikmeye etkisi ve 2.7 kabul ölçütünün tuttuğu; ayarlar root gerektirdiği için uygulanmadı. 2.3'teki tüm ölçümler yalıtımsızdır, C-state'siz olanlar `pause` döngüsüyle dolaylıdır.
+- Doğrulanamadı: 2.8 ayarlarının pil süresine, boşta ısıya, sese ve uyku/uyanmaya etkisi; ayarlar uygulanmadı. Menünün elektrik kesintisinde bütün kaldığı gerçek diskte denenmedi, GRUB ve çekirdek kaynak kodundan çıkarıldı.
 - Doğrulanamadı: sabit frekansta uyanma gecikmesi; 2.3, 2.4 ve 2.6'daki uyanma ölçümleri serbest frekanstadır (E ≤ 3,7 GHz).
 - Doğrulanamadı: 1,5 / 2,1 GHz'te tam hücre yükünün 17 W içinde kaldığı; değerler 12 CPU'nun AVX2 yükünden alınmıştır (2.2).
 - Doğrulanamadı: denetim koşusunda CPU 4'te görülen 3594 µs'nin kaynağı.
@@ -1821,6 +1982,8 @@ systemd birimleri (`scripts/host/systemd/`):
 | KPARAM | Linux 6.8 `Documentation/admin-guide/kernel-parameters.txt`: https://github.com/torvalds/linux/blob/v6.8/Documentation/admin-guide/kernel-parameters.txt |
 | RTGRP | Linux "Real-Time group scheduling": https://docs.kernel.org/scheduler/sched-rt-group.html |
 | ABI-PM | Linux 6.8 `Documentation/ABI/testing/sysfs-devices-power`: https://github.com/torvalds/linux/blob/v6.8/Documentation/ABI/testing/sysfs-devices-power |
+| GRUB-EXT2 | GRUB 2.06 `grub-core/fs/ext2.c`, `EXT2_DRIVER_IGNORED_INCOMPAT` (`needs_recovery` yok sayılır, günlük işletilmez): https://github.com/rhboot/grub2/blob/grub-2.06/grub-core/fs/ext2.c |
+| LNX-SYNC | Linux 6.8 `fs/sync.c`, `sync_filesystem()`: https://github.com/torvalds/linux/blob/v6.8/fs/sync.c |
 | LNX-XHCI | Linux 6.8 `drivers/usb/host/xhci-pci.c`, satır 540: https://github.com/torvalds/linux/blob/v6.8/drivers/usb/host/xhci-pci.c |
 | LIBUSB | libusb 1.0.25 `libusb/io.c`: https://github.com/libusb/libusb/blob/v1.0.25/libusb/io.c |
 | IRQB | irqbalance 1.8.0 kılavuzu: https://github.com/Irqbalance/irqbalance/blob/v1.8.0/irqbalance.1 |

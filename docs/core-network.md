@@ -189,6 +189,7 @@ Hata sınıfları doğrudan [24.501 §7] davranışına eşlenir:
 | `PtiReserved` (255) | Mesaj yok sayılır | §7.3.1 d; [24.007 §11.2.3.1a] |
 | `PtiUnassigned` (0): establishment, modification veya release REQUEST | 5GSM STATUS #81 | §7.3.1 c |
 | `PtiMismatch`: MODIFICATION COMPLETE, RELEASE COMPLETE veya MODIFICATION COMMAND REJECT'te kullanımda olmayan PTI | 5GSM STATUS #47 | §7.3.1 a |
+| `InvalidPduSessionId`: 5GSM başlığında PDU session ID 0 veya 15'ten büyük | MODIFICATION REQUEST'te MODIFICATION REJECT #43, RELEASE REQUEST'te RELEASE REJECT #43; diğer mesajlar yok sayılır | §7.3.2 a, b, d |
 | `UnknownMessageType` | STATUS #97 | §7.4 |
 | `MandatoryIeError` | STATUS #96; PDU session ESTABLISHMENT, MODIFICATION ve RELEASE REQUEST'te ilgili REJECT, #96 | §7.5.1, §7.5.3 |
 | `ComprehensionRequired`: bilinmeyen veya sırası bozuk IE, "comprehension required" kodlu | `MandatoryIeError` ile aynı | §7.5.1, §7.5.3 |
@@ -196,6 +197,11 @@ Hata sınıfları doğrudan [24.501 §7] davranışına eşlenir:
 | `OptionalIeSyntaxError` | IE yok sayılır | §7.7.1 |
 | `ConditionalIeError` | Mesaj yok sayılır, STATUS #100 | §7.7.2 |
 | `SemanticError` | Yordama özgü; tanım yoksa yok say | §7.8 |
+| MODIFICATION REQUEST'te Requested QoS rules veya QoS flow descriptions içeriği hatalı: `operation_error`, `filter_error` | MODIFICATION REJECT; `operation_error`'da #84, `filter_error`'da #45. IE "yok" sayılmaz | §6.4.2.4.1; sınıflama §6.3.2.4 b, d |
+
+Geçerli ama oturumu olmayan PDU session ID'de SMF aynı iki REJECT'i #43 ile verir [24.501 §6.4.2.6 b, §6.4.3.6 a]. UL NAS TRANSPORT'un PDU session ID IE'sindeki geçersiz kimlikte (0 veya 15'ten büyük) AMF, DL NAS TRANSPORT #90 gönderir [24.501 §7.3.2 c].
+
+QoS içeriğinde iki hata türü birden varsa standart ağ için sıra yazmaz; **karar:** önce #84.
 
 "Comprehension required" kodlaması: TLV'de IEI bit 8–5 = 0 (0x00–0x0F); TLV-E'de 0x7E ve 0x7F [24.007 §11.2.5]. §7.5.1 ağa mesajı yine de işleme seçeneği tanır; **karar:** mesaj işlenmez, #96 döner.
 
@@ -213,16 +219,18 @@ SMF, PDU oturumu başına ağ tarafı 5GSM durumları [24.501 §6.1.3.3]: `INACT
 |---|---|
 | ABBA uzunluğu 2, değeri 0x0000 | [33.501 §A.7.1] |
 | Yeni ngKSI, UE'nin bildirdiği ngKSI'dan farklı seçilir; #71 (ngKSI already in use) alınırsa yeni ngKSI ile tekrar | [24.501 §5.4.1.3] |
-| #20 (MAC failure), #26 (non-5G authentication unacceptable): Identity Request ile SUCI alınır; GUTI–SUPI eşlemesi yanlışsa yeni vektörle AUTHENTICATION REQUEST, doğruysa AUTHENTICATION REJECT (telefondaki etkisi: 2.5) | [24.501 §5.4.1.3.7] |
-| #21 (synch failure): AUTS ve ilgili RAND ile UDM'de yeniden eşzamanlama, yeni vektör | [33.501 §6.1.3.3.2], [33.102 §6.3.5] |
+| #20 (MAC failure), #26 (non-5G authentication unacceptable): **karar:** ilkinde Identity Request ile SUCI alınır ve SUCI ile yeni kimlik doğrulama yapılır; aynı yordamda ikincisinde AUTHENTICATION REJECT (telefondaki etkisi: 2.5). GUTI–SUPI eşlemesi karşılaştırılmaz: AMF, SUCI'nin hangi SUPI'ye ait olduğunu doğrulama bitmeden öğrenemez [33.501 §6.1.3.2.0]; eşleme yanlışsa SUCI ile yapılan doğrulama zaten başarılı olur. Standart kimlik istemeyi ve sonlandırmayı ağa bırakır | [24.501 §5.4.1.3.7 c, d] |
+| #21 (synch failure): eski bağlam bırakılır, AUTS ve ilgili RAND ile UDM'de yeniden eşzamanlama, yeni vektör | [33.501 §6.1.3.3.2], [33.102 §6.3.5], [24.501 §5.4.1.3.7 f] |
 | RES* yanlış ve UE 5G-GUTI kullandıysa: SUCI iste, yeniden doğrula; SUCI kullandıysa AUTHENTICATION REJECT | [24.501 §5.4.1.3.5] |
 | SMC: bütünlük korumalı, şifresiz, başlık tipi "integrity protected with new 5G NAS security context", UE güvenlik yetenekleri aynen geri gönderilir | [24.501 §5.4.2.2] |
 | AKA ile oluşan yeni bağlam kullanıma alınırken **DL ve UL NAS COUNT birlikte sıfırlanır**: DL, SMC gönderilirken; UL, SMC ile bağlam UE'de etkinleşince. SECURITY MODE COMPLETE'ten başlayarak UL NAS COUNT 0'dan sayılır | [24.501 §5.4.2.2, §5.4.2.3] |
 | İlk mesaj bütünlük kontrolünden geçmediyse SMC'de RINMR biti ile tam mesaj istenir | [24.501 §4.4.4.3, §5.4.2.2] |
-| Bütünlük korumalı REGISTRATION REQUEST veya SERVICE REQUEST'te NAS message container varsa: MAC doğrulanır, kapsayıcının değeri geçerli bağlamla çözülür ve **içindeki mesaj** yordamı başlatan ilk mesaj sayılır; dıştaki mesaj yalnızca açık IE'leri taşır | [24.501 §4.4.6], [33.501 §6.4.6] |
+| Bütünlük korumalı REGISTRATION REQUEST veya SERVICE REQUEST'te NAS message container varsa: MAC doğrulanır, kapsayıcının değeri geçerli bağlamla ve dıştaki mesajın UL NAS COUNT'uyla çözülür (`decipher_container`, 8.2) ve **içindeki mesaj** yordamı başlatan ilk mesaj sayılır; dıştaki mesaj yalnızca açık IE'leri taşır | [24.501 §4.4.6], [33.501 §6.4.6] |
 | UE, bağlamı yokken yalnızca açık IE'lerle REGISTRATION REQUEST gönderir; tam mesaj SECURITY MODE COMPLETE içindeki kapsayıcıdan alınır | [24.501 §4.4.6] |
 | DEREGISTRATION REQUEST ilk mesaj olduğunda şifresiz gelir | [24.501 §4.4.6] |
 | Güvenli alışveriş kurulduktan sonra bütünlüğü doğrulanmayan mesaj atılır | [24.501 §4.4.4.3] |
+| 5G-GUTI, korumalı mesajın içindedir; bağlam ancak mesaj okununca bulunur. Başlık önce bağlamsız açılır (`open_unverified`, 8.2), bağlam bulununca aynı mesaj `unprotect` ile doğrulanır. Bağlam yoksa yalnızca aşağıda sayılan mesajlar kabul edilir | [24.501 §4.4.4.3, §4.4.6] |
+| Zamanlayıcı dolunca yeniden gönderilen DL mesajı yeniden kurulur ve yeni NAS COUNT ile korunur | [24.501 §4.4.3.1] |
 
 Bütünlük koruması olmadan kabul edilen mesajlar: REGISTRATION REQUEST, IDENTITY RESPONSE (istenen kimlik SUCI ise), AUTHENTICATION RESPONSE, AUTHENTICATION FAILURE, SECURITY MODE REJECT, DEREGISTRATION REQUEST, DEREGISTRATION ACCEPT; SERVICE REQUEST'te kontrol başarısızsa bağlam değiştirilmeden SERVICE REJECT #9 gönderilir [24.501 §4.4.4.3].
 
@@ -274,7 +282,7 @@ Sayaç kalıcı bellektedir, SIM çıkarılınca sıfırlanır [24.501 §5.3.20.
 Sonuç: SIM ile veritabanındaki K/OPc uyuşmazsa akış `MAC failure` → AUTHENTICATION REJECT olur ve tek TAI'li hücremiz telefon için 30–60 dk yasaklanır. **Karar:**
 
 - SMC tamamlanmadan yalnızca #9, #22 ve gerektiğinde AUTHENTICATION REJECT gönderilir; #3 ve #62 SMC'den sonra, bütünlük korumalı gönderilir.
-- SUCI ile gelen UE'de `MAC failure`, "K/OPc/AMF alanı uyuşmuyor" açıklaması ve SUPI ile `error` seviyesinde loglanır.
+- SUCI ile gelen UE'de `MAC failure`, "K/OPc/AMF alanı uyuşmuyor" açıklaması ve SUPI ile `error` seviyesinde loglanır. Logu AUSF yazar (`abandon`, neden `mac_failure`; 8.2): AMF bu anda SUPI'yi bilmez.
 - Test yordamı (9.4): anahtar düzeltildikten sonra telefon kapatılıp açılır; T3247 beklenmez. Bu yolla art arda ret alan SIM çıkarılıp takılarak sayaç sıfırlanır.
 
 ### 2.6 PDU oturumu
@@ -336,11 +344,13 @@ Yeniden gönderim: ilk 4 zaman aşımında tekrar, 5.'de yordam iptal [24.501 §
 | T3555 | 6 s | Configuration update |
 | T3560 | 6 s | Authentication, SMC |
 | T3570 | 6 s | Identity |
-| T3512 | Varsayılan 54 dk; UE'ye bildirilir | Periyodik kayıt |
-| Mobile reachable | T3512 + 4 dk | UE erişilemez işaretleme |
-| Implicit deregistration | Varsayılan T3512 + 4 dk | Bağlam silme |
+| T3512 | Varsayılan 50 dk (3000 s, kodu 0x05); UE'ye bildirilir | Periyodik kayıt |
+| Mobile reachable | T3512 + 4 dk; varsayılan 54 dk | UE erişilemez işaretleme |
+| Implicit deregistration | T3512 + 4 dk; varsayılan 54 dk | Bağlam silme |
 | T3591 | 16 s | PDU session modification (ses akışı dahil) |
 | T3592 | 16 s | PDU session release |
+
+**Karar:** T3512 varsayılanı 50 dk'dır. Standardın varsayılanı olan 54 dk [24.501 Tablo 10.2.1] GPRS timer 3 ile kodlanamaz: değer en çok 31 birimdir, 1 dk'lık birimden sonraki 10 dk'dır [24.008 Tablo 10.5.163a]. Yapılandırılan süre, onu aşmayan en büyük kodlanabilir değere iner; mobile reachable ve implicit deregistration süreleri yapılandırılandan değil kodlanan değerden hesaplanır. `timers.t3512_s` < 2 yapılandırmada reddedilir: 0 kodlanırsa UE periyodik kayıt yapmaz [24.501 §5.3.7].
 
 Mobile reachable ve implicit deregistration: [24.501 §5.3.7]. Tüm değerler yapılandırma dosyasından değiştirilebilir. **Karar:** Tek `timerfd` üzerinde hiyerarşik zamanlayıcı çarkı; UE başına işletim sistemi zamanlayıcısı açılmaz.
 
@@ -373,12 +383,12 @@ K_SEAF ──FC 0x6D (IMSI rakamları, ABBA)─> K_AMF         [A.7]
 K_AMF  ──FC 0x69 (0x01, alg)────────────> K_NASenc      (düşük 128 bit) [A.8]
 K_AMF  ──FC 0x69 (0x02, alg)────────────> K_NASint      (düşük 128 bit) [A.8]
 K_AMF  ──FC 0x6E (UL NAS COUNT, 0x01)───> K_gNB         [A.9]
-K_AMF  ──FC 0x6F (K_gNB veya NH)────────> NH            [A.10]
+K_AMF  ──FC 0x6F (K_gNB veya NH)────────> NH            [A.10]; handover yok, türetilmez
 ```
 
 - SNN = `5G:mnc<3 hane>.mcc<3 hane>.3gppnetwork.org`; 2 haneli MNC başına 0 eklenir [24.501 §9.12.1].
 - AUTN'deki AMF alanında ayırma biti (bit 0) 1 olmalıdır [33.501 §6.1.3.2.0]; varsayılan `8000` [33.102 Ek H].
-- K_gNB, NAS SMC çalıştıysa son SECURITY MODE COMPLETE'in, çalışmadıysa CM-IDLE→CONNECTED geçişini başlatan NAS mesajının UL NAS COUNT değeriyle türetilir [33.501 §6.8.1.2.2].
+- K_gNB, NAS SMC çalıştıysa son SECURITY MODE COMPLETE'in, çalışmadıysa CM-IDLE→CONNECTED geçişini başlatan NAS mesajının UL NAS COUNT değeriyle türetilir [33.501 §6.8.1.2.2, §6.9.4.4].
 - `K_AMF` türetmesinin P0'ı SUPI IMSI ise yalnızca IMSI rakamlarıdır [33.501 §A.7.0].
 
 ### 3.3 SQN yönetimi
@@ -551,7 +561,8 @@ Bu abonelerde çekirdek IMS VoPS bitini 0 gönderir ve P-CSCF adresi vermez; tel
 Paket: `libsqlite3-dev 3.37.2-2ubuntu0.10` (kurulu; `dpkg-query -W libsqlite3-dev`). STRICT tablolar 3.37.2'de çalışıyor (yerel deneme).
 
 ```sql
-CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;            -- schema_version
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+INSERT INTO meta VALUES('schema_version', '1');                                -- bu dosyanın sürümü
 CREATE TABLE home_key(                                                         -- ev ağı SUCI anahtarları
   key_id INTEGER PRIMARY KEY CHECK(key_id BETWEEN 1 AND 255),
   scheme INTEGER NOT NULL CHECK(scheme IN (1, 2)),                             -- 1: Profil A, 2: Profil B
@@ -612,7 +623,8 @@ CREATE UNIQUE INDEX ims_default_impu ON ims_public_identity(supi) WHERE is_defau
 - SQLite'ta UNIQUE, NULL değerleri birbirinden farklı sayar [SQLITE-NULL]; bu yüzden "SD yok" NULL ile değil 23.003'ün ayrılmış değeri 0xFFFFFF ile saklanır [23.003 §28.4.2]. NGAP ve NAS'ta bu değer SD alanı olmadan kodlanır.
 - Tekillik: abone başına S-NSSAI, S-NSSAI başına DNN, S-NSSAI başına bir varsayılan DNN, tüm veritabanında bir sabit IPv4, bir IMPI, bir IMPU; abone başına bir varsayılan IMPU. DNN karşılaştırması büyük/küçük harf ayırmaz [23.003 §9.1]. Abonede olmayan dilime oturum yazılamaz. Kısıtlar SQLite 3.37.2'de denendi (`python3 -I u.py`, bellek içi veritabanı).
 - Değer kısıtlarının dayanağı: `amf_field` ayırma biti 5G vektöründe 1'dir [33.501 §6.1.3.2], IMS'te üretim sırasında silinir (3.3); `res_len` MILENAGE'de 64 bit [35.206 §2.4], TUAK'ta 4, 8 veya 16 oktet [35.231 §5.1], [33.102 §6.3.7]; `tuak_iterations` ≥ 1, 8 bit [35.231 §7.2, Ek B]; `five_qi` varsayılan akış için standart non-GBR değer [23.501 §5.7.2.7, Tablo 5.7.4-1]; `pdu_type` NAS kodu [24.501 §9.11.4.11], ilk sürüm yalnızca IPv4; AMBR üst sınırı NGAP Bit Rate [38.413 §9.3.1.4], alt sınırı NAS'ın en küçük birimi 1 kbit/s [24.501 §9.11.4.14]. `static_ipv4`'ün havuzda olduğu açılışta denetlenir (7.5).
-- Şema sürümü `meta.schema_version` ile izlenir; geçişler sıralı, tek işlemde uygulanır.
+- Şema sürümü `meta.schema_version`'dadır; ilk değeri `schema.sql` yazar. Geçişler sıralı, tek işlemde uygulanır ve sürümü aynı işlemde yükseltir. Veritabanının sürümü koddakinden yeniyse süreç başlamaz, `gstack-subscriber` çalışmaz.
+- **Geçiş sırası:** `PRAGMA foreign_keys = OFF`, `BEGIN IMMEDIATE`, tablo değişiklikleri, `PRAGMA foreign_key_check` (satır dönerse `ROLLBACK`), `COMMIT`, `PRAGMA foreign_keys = ON` [SQLITE-ALTER]. `foreign_keys` işlem içinde değiştirilemez [SQLITE-PRAGMA]; açık kalırsa tabloyu yeniden kurarken `DROP TABLE subscriber` bağlı satırları da siler. Ölçüm (3.37.2): `OFF`, `BEGIN`'den önceyken dört bağlı satır kaldı, sonrayken dördü de silindi ve `foreign_key_check` bunu bildirmedi (`tests/core/fakes/schema_test.cpp`).
 - `k`, `opc` ve ev ağı özel anahtarı açık yazılmaz. Uzun süreli anahtarlar ve SUCI özel anahtarı UDM'de korunmalıdır [33.501 §5.8.1, §5.8.2]. **Karar:** AES-256-GCM. Alan biçimi: `nonce (12 oktet, rastgele) || şifreli metin || etiket (16 oktet)`. AAD, şifreli değeri satırına ve sütununa bağlar; başka satıra kopyalanan değer çözülmez:
 
 | Sütun | AAD (oktet dizisi) |
@@ -700,7 +712,7 @@ Doyum hızı boş makinede 40 MHz DL tepe hızının 5460 / 226,9 ≈ 24 katıd�
                                                 hedef aynı DNN'de bir UE ise    └─> DL yolu (UE IP tablosu)
 ```
 
-- **N3 yerel adresi:** gNB ve UPF aynı makinededir ve ikisi de UDP 2152 dinler; G-PDU, Echo Request ve Error Indication hedef portu 2152'dir [29.281 §4.4.2.1, §4.4.2.3, §4.4.2.4]. **Karar:** her uç kendi adresine bağlanır: UPF `n3.address` = 127.0.0.1, gNB 127.0.0.2; `127.0.0.0/8` `lo` üzerinde olduğundan adres eklemek gerekmez. `INADDR_ANY` (0.0.0.0) yapılandırma denetiminde reddedilir; bu makinede iki ayrı adrese bağlanma başarılı, ardından 0.0.0.0'a bağlanma `EADDRINUSE` verdi (`python3 -I`, `socket.bind`). Soket `SO_REUSEADDR`/`SO_REUSEPORT` ile açılmaz; açılırsa çakışma gizlenir. UL TNL bilgisindeki adres `n3.address`'tir.
+- **N3 yerel adresi:** gNB ve UPF aynı makinededir ve ikisi de UDP 2152 dinler; G-PDU, Echo Request ve Error Indication hedef portu 2152'dir [29.281 §4.4.2.1, §4.4.2.3, §4.4.2.4]. **Karar:** her uç kendi adresine bağlanır: UPF `n3.address` = 127.0.0.1, gNB 127.0.0.2; `127.0.0.0/8` `lo` üzerinde olduğundan adres eklemek gerekmez. `INADDR_ANY` (0.0.0.0) yapılandırma denetiminde reddedilir; bu makinede iki ayrı adrese bağlanma başarılı, ardından 0.0.0.0'a bağlanma `EADDRINUSE` verdi (`python3 -I`, `socket.bind`). Soket `SO_REUSEADDR`/`SO_REUSEPORT` ile açılmaz; açılırsa çakışma gizlenir. UL TNL bilgisindeki adres `n3.address`'tir. UERANSIM'in hazır yapılandırmasında `gtpIp` 127.0.0.1'dir (`config/custom-gnb.yaml`, `config/open5gs-gnb.yaml`) ve UPF ile çakışır; birlikte çalışma testi (I1) onu 127.0.0.2 yapar.
 - `core-upf` tek thread'dir ve oturum tablosunun tek sahibidir; kontrol thread'i kuralları halka tamponla gönderir. Veri yolunda kilit, atomik okuma dışında paylaşım ve heap ayırma yoktur.
 - TEID tablosu: TEID'nin alt bitleri doğrudan dizin, üst bitler nesil sayacı; bırakılan TEID hemen yeniden kullanılmaz. UE IP tablosu: DNN başına, havuz içi doğrudan dizin.
 - DNN başına bir TUN vardır (`internet`: `gstun0`, `ims`: `gstun1`); hepsini aynı `core-upf` thread'i okur.
@@ -710,7 +722,8 @@ Doyum hızı boş makinede 40 MHz DL tepe hızının 5460 / 226,9 ≈ 24 katıd�
 - DL GTP-U: PDU Session Container, PDU type 0 (QFI) [38.415 §5.5.2.1]; UL: PDU type 1'den QFI okunur [38.415 §5.5.2.2].
 - UL iç kaynak IP'si oturumun IP'si değilse paket atılır ve sayılır.
 - **UE'ler arası anahtarlama (karar):** UL PDR ve QER'den geçen paketin hedef IP'si aynı DNN'in UE IP tablosunda bulunursa paket TUN'a yazılmaz, hedef oturumun DL PDR'sine girer; QFI, DL MFBR, tampon ve paging kuralları hedef oturumunkidir. İki telefon arasındaki RTP böylece çekirdek yığınına uğramaz. `ims`'te UE'den UE'ye yalnızca iki oturumun da ses PDR'sine uyan paket geçer. Hedef adres havuzda ama oturumsuzsa paket atılır. P-CSCF adresi (`10.46.0.1`) bir UE adresi değildir; SIP ve ESP `gstun1`'e gider. Tablo DNN başına olduğundan `internet` ile `ims` arasında geçiş yoktur.
-- Echo Request'e yanıt [29.281 §7.2.1, §7.2.2]; bilinmeyen TEID'de Error Indication [29.281 §7.3.1], [23.527 §5.2.1], yeniden başlatmadan sonra yapılandırılabilir süre boyunca gönderilmez [23.527 §4.3.2].
+- Echo Request'e yanıt [29.281 §7.2.1, §7.2.2]; bilinmeyen TEID'de Error Indication [29.281 §7.3.1], [23.527 §5.2.1], yeniden başlatmadan sonra yapılandırılabilir süre boyunca gönderilmez [23.527 §4.3.2]. TEID'si 0 olan G-PDU atılır ve yanıtlanmaz [29.281 §7.3.1].
+- Length alanı datagramın boyuna uymayan GTP-U paketi atılır ve sayılır, yanıtlanmaz [29.281 §9.1] (`ran-protocols.md` 7.3).
 - **Uzantı başlıkları:** tanınmayan ve anlaşılması zorunlu (tip oktetinin 8. biti 1) uzantı taşıyan G-PDU veya istek atılır, loglanır ve gönderene Supported Extension Headers Notification döner: liste yalnızca 0x85 (PDU Session Container), S = 1, hedef port 2152 [29.281 §5.1, §5.2.1, §7.2.3, §4.4.2.5]. Zorunlu olmayan bilinmeyen uzantı atlanır, paket işlenir. Bu mesaj alınırsa sayılır ve `error` loglanır, yanıt verilmez; UPF'nin gönderdiği tek uzantı 0x85'tir ve N3'te zorunlu olduğundan [29.281 §5.2.2.7] onsuz gönderim denenmez. İki durumda da log saniyede en çok bir satırdır (karar).
 - GBR akış bırakılınca akışın PDR ve QER'leri silinir, tünel değişmez.
 - Bırakmada End Marker [29.281 §7.3.2.3] yalnızca gNB tarafı TEID değiştiğinde gönderilir.
@@ -764,7 +777,7 @@ TUN MTU'sunu root ile çalışan betik yazar (6.7); `gstack-core` yalnızca okur
 | Birim | İçerik |
 |---|---|
 | `gstack-net.service` | `Type=oneshot`, `RemainAfterExit=yes`, `Wants=network-online.target`, `After=network-online.target nftables.service ufw.service docker.service`, `WantedBy=multi-user.target`; `ExecStart=net.sh apply`, `ExecStop=net.sh revert` |
-| `gstack-core.service` | `Requires=` ve `After=gstack-net.service`; `User=` root olmayan kullanıcı; `ExecStartPre=+net.sh apply`; `Restart=on-failure` |
+| `gstack-core.service` | `Requires=` ve `After=gstack-net.service`; `User=` root olmayan kullanıcı; `ExecStartPre=+net.sh apply`; `LimitMEMLOCK=1G` (Orin NX'te `2G`): `realtime: strict` kipinde `mlockall` zorunludur (`platform.md` 4.9), systemd'nin varsayılan sınırı 8 MB'tır (`systemctl show -p DefaultLimitMEMLOCK`); `Restart=on-failure` |
 | `gstack-ims-pcscf.service` | `BindsTo=` ve `After=` `gstack-core.service gstack-ims-icscf.service gstack-ims-scscf.service`; `AmbientCapabilities=CAP_NET_ADMIN`, `CapabilityBoundingSet=CAP_NET_ADMIN` (IPsec ilişkilerini kurmak için) |
 | `gstack-ims-icscf.service` | `BindsTo=gstack-core.service gstack-ims-pcscf.service`, `After=gstack-core.service gstack-ims-scscf.service`; `CapabilityBoundingSet=` boş |
 | `gstack-ims-scscf.service` | `BindsTo=gstack-core.service gstack-ims-pcscf.service`, `After=gstack-core.service`; `CapabilityBoundingSet=` boş |
@@ -836,13 +849,17 @@ Kontrol düzlemi tek thread'dir; bu yüzden NF modüllerinde kilit yoktur ve ça
 Başlatma sırası (bir adım başarısızsa süreç hata koduyla çıkar):
 
 1. Yapılandırma okunur ve şemayla doğrulanır (7.5).
-2. Kripto öz sınaması: MILENAGE, TUAK, NIA1/2, NEA1/2, Profil A/B için birer bilinen yanıt.
+2. `zero_openssl_memory()` OpenSSL'in ilk çağrısından önce kurulur (OpenSSL'in bıraktığı bellek silinir). Ardından kripto öz sınaması: MILENAGE, TUAK, NIA1/2, NEA1/2, Profil A/B için birer bilinen yanıt.
 3. Veritabanı açılır, `quick_check`, şema geçişi.
 4. Her DNN'in TUN'una bağlanılır, adresi ve MTU'su yapılandırmayla karşılaştırılır (6.6), N3 soketi `n3.address`'e bağlanır, `core-upf` başlar.
 5. SCTP dinlemeye geçilir, hazır bildirimi loglanır.
 6. `ims.enabled` açıksa `ims.diameter.address`:`ims.diameter.port` (TCP) dinlenir. Çekirdek CSCF'leri beklemez; üçü de bağlanana kadar IMS durumu `down`'dır.
 
-SCTP: gNB başına tek ilişki, `SCTP_NODELAY`, PPID 60; akış 0 UE'ye bağlı olmayan sinyalleşmeye, diğer akışlar UE'ye bağlı sinyalleşmeye ayrılır [38.412 §7].
+SCTP: gNB başına tek ilişki, `SCTP_NODELAY`, PPID 60; akış 0 UE'ye bağlı olmayan sinyalleşmeye, diğer akışlar UE'ye bağlı sinyalleşmeye ayrılır [38.412 §7]. Akış sayısı (33), mesaj sınırı (256 KiB) ve sessiz gNB'nin algılanma süresi iki uçta aynıdır: `ran-protocols.md` 7.1.
+
+- `on_connected()` 2'den az akış bildirirse veya ilişki açıkken `send()` `false` dönerse AMF ilişkiyi kapatır (karar, `ran-protocols.md` 7.1).
+- **gNB'nin ilişkiyi yeniden başlatması** (aynı uçta ikinci `on_connected()`) kopma sayılır: o gNB'nin UE'leri yerel olarak CM-IDLE yapılır, DL FAR=buffer (7.4), gNB'nin yapılandırması silinir ve NG SETUP REQUEST beklenir [38.413 §8.7.1].
+- **Dinleyen soket `SO_REUSEADDR` ile açılır (karar):** önceki sürecin ilişkisi, yanıt vermeyen bir gNB'nin kapanış onayını beklerken portu tutar ve yeniden başlayan çekirdek `EADDRINUSE` alırdı. Çakışma gizlenmez: SCTP'de aynı adrese ikinci dinleyici yine reddedilir (`tests/common/sctp`). GTP-U soketindeki yasak (6.4) sürer.
 
 Kapatma (SIGTERM): yeni kayıt kabul edilmez; CM-CONNECTED UE'lere "re-registration required" ile DEREGISTRATION REQUEST gönderilir, en çok 2 s beklenir, UE bağlamları bırakılır, SCTP kapatılır, veritabanı checkpoint'lenir.
 
@@ -875,11 +892,12 @@ Kapatma (SIGTERM): yeni kayıt kabul edilmez; CM-CONNECTED UE'lere "re-registrat
 | NAS zamanlayıcısı 5. kez doldu | Yordam iptal, UE bağlamı bırakılır | Bölüm 2.7 |
 | Aynı UE'den ikinci kayıt | Yeni bağlantı doğrulanınca eski NG bağlantısı bırakılır | [23.502 §4.2.6] |
 | Veritabanı yazma hatası | Kimlik doğrulama başlatılmaz, kayıt #22 ile reddedilir; mevcut oturumlar sürer | Karar |
+| gNB, kurulmakta olan oturumun kaynaklarını kuramadı | PDU SESSION ESTABLISHMENT ACCEPT UE'ye iletilmemiştir: SMF #26 ile REJECT gönderir; bağlam, IP adresi ve UPF oturumu silinir. Kurulmuş oturumun kullanıcı düzlemi yeniden açılırken aynı hata gelirse oturum kalır, kullanıcı düzlemi kapalıdır | [24.501 §6.4.1.7 e] |
 | gNB ses akışını reddetti | Yeni akışta UL PDR'si silinir, PCF'ye `FAILED_RESOURCES_ALLOCATION`; `dia` ASR gönderir, P-CSCF aramayı bitirir. EPS fallback yoktur. Süren aramanın değişikliğinde eski kural etkin kalır (1.3) | [38.413 §8.2.3.2], [24.501 §6.3.2.5], [29.214 §4.4.6.2] |
 | gNB ses akışını bıraktı (Notify, `QoS Flow Released List`) | Akış UPF'den silinir, PCF'ye kayıp bildirilir ve ASR gider, UE'ye akışı silen MODIFICATION COMMAND gönderilir | [38.413 §8.2.4], [23.502 §4.3.3.2] |
 | gNB oturumun tüm kaynaklarını bıraktı (Notify, `PDU Session Resource Released List`); örn. UPF'den Error Indication aldığında | **Karar:** oturum kapatılmaz (standart seçimi SMF'ye bırakır). Kullanıcı düzlemi kapalı sayılır: gNB TEID'i silinir, DL FAR=buffer, UPF oturumu yeni UL TEID ile yeniden yazılır; GBR akışlar silinir ve PCF'ye kayıp bildirilir. DL verisi veya UE'nin SERVICE REQUEST'i kaynakları yeniden kurar | [38.413 §8.2.4.2], [23.502 §4.3.4.2 adım 1d], [23.527 §5.3.3.1] |
 | Arama sırasında N2 bağlantısı bırakıldı; GBR akışın **korunduğu** nedenler: `user-inactivity`, `redirection`, UE'nin yeni bağlantıdan SERVICE REQUEST veya REGISTRATION REQUEST göndermesi | AMF nedeni `update_sm_context` ile SMF'ye verir. Akış, PCC kuralı ve arama sürer; DL ses tamponlanır, UE'nin yeni bağlantısında akış PDU Session Resource Setup'ın akış listesinde yeniden kurulur. Radyo kaybından gNB'nin bekleme süresi içinde dönen telefon bu satırdadır (`ran-protocols.md` 2.12) | [23.502 §4.2.6 adım 2, 5, 6a] |
-| Arama sırasında N2 bağlantısı başka nedenle bırakıldı (örn. `radio-connection-with-ue-lost`, SCTP kopması) | Akış silinir, PCF'ye kayıp bildirilir ve ASR gider; arama biter. **Karar:** silme için telefon paging'e çağrılmaz; akış "UE ile eşitlenecek" işaretlenir ve UE bağlanınca MODIFICATION COMMAND ile silinir | [23.502 §4.2.6 adım 6a, §4.3.3.2], [23.228 §Y.2.4.0] |
+| Arama sırasında N2 bağlantısı başka nedenle bırakıldı (örn. `radio-connection-with-ue-lost`, SCTP kopması) | Akış silinir, PCF'ye kayıp bildirilir ve ASR gider; arama biter. **Karar:** silme için telefon paging'e çağrılmaz; akış "UE ile eşitlenecek" işaretlenir ve onu silen MODIFICATION COMMAND, AMF'ye `OnIdle::defer` ile verilir; AMF komutu saklar ve UE CM-CONNECTED olunca iletir (8.2) | [23.502 §4.2.6 adım 6a, §4.3.3.2 adım 3b], [23.228 §Y.2.4.0] |
 | Ses akışı için T3591 5. kez doldu | Yordam iptal, oturum sürer. Kurmada akış gNB ve UPF'den kaldırılır, `FAILED_RESOURCES_ALLOCATION` bildirilir; değiştirmede eski kurala dönülür (1.3); silmede akış silinmiş sayılır. Üçünde de akış "UE ile eşitlenecek" işaretlenir | [24.501 §6.3.2.5] |
 | `ims` oturumu kapandı veya UE kaydı silindi | Süren aramaların Rx oturumlarına ASR; SMF, `ImsDeregistration` ile S-CSCF'ye abonenin bütün IMPU'larını taşıyan RTR gönderir. P-CSCF aramayı kapatır, S-CSCF kaydı siler. 5G kaydı silinirken AMF her oturumu SMF'de bıraktığı için AMF ayrıca çağırmaz. P-CSCF'deki IPsec ilişkileri kayıt süresi dolunca silinir (en çok 3240 s, `ims.md` 2.5); havuz FIFO olduğundan (6.5) adres bu sürede başka UE'ye verilmez: 65 533 adreslik turun 3240 s'de dolması için saniyede 20'den çok yeni oturum gerekir. Sinyalleşme yolu aboneliği ve RAR kullanılmaz (`ims.md` 6.4) | [29.214 §4.4.6.1], [29.229 §6.1.9], [23.502 §4.2.2.3.2, §4.2.2.3.3], `ims.md` 2.6 |
 | CSCF süreçlerinden biri öldü veya Diameter bağı koptu | Bağın kopması karşı uçtaki durumun kaybı sayılır; dönem numarası yoktur, Kamailio `Origin-State-Id` göndermez (`ims.md` 2.6). Veri oturumları sürer. PCF tüm AF oturumlarını, HSS işlevi IMS kayıtlarını siler, 5QI 1 akışları kaldırılır; `ims` oturumları açık kalır. Süreç öldüyse üç CSCF birlikte yeniden başlar (6.7). Yalnızca bağ koptuysa süreçler, kayıtları ve aramaları yaşar: PCF her AF oturumu için `session_terminated` bildirir, `dia` ASR gönderir (P-CSCF'nin bağı kapalıysa bağ dönünce) ve P-CSCF aramayı kapatır (`ims.md` 2.6). `ims.down_hold_s` dolunca yeni kayıtlarda VoPS 0 | Karar |
@@ -960,19 +978,22 @@ gNB ile ortak olan ve başka belgede yeri belirlenen bileşenler: NGAP ASN.1 kod
 
 ### 8.2 İç arayüzler
 
-Aşağıdaki blok, modüller arası başlıkların tamamıdır; `// =====` satırı dosya adını verir. NAS mesaj türleri burada değildir: 2.1 ve 2.2'ye göre `nas/` içindedir, yalnızca `amf` ve `smf` kullanır. Her başlık tek başına, blok bütün olarak ve her arayüzün sahte gerçeklemesi uyarısız derlenir: `g++ -std=c++20 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wnon-virtual-dtor -Woverloaded-virtual -Werror -fsyntax-only` (g++ 11.4.0; `Result`, `Errc` ve `StaticVector`, `platform.md` 4'teki tanımlarıyla).
+Aşağıdaki blok, modüller arası başlıkların tamamıdır; `// =====` satırı dosya adını verir. NAS mesaj türleri burada değildir: 2.1 ve 2.2'ye göre `nas/` içindedir, yalnızca `amf` ve `smf` kullanır. Her başlık tek başına, blok bütün olarak ve her arayüzün sahte gerçeklemesi uyarısız derlenir: `g++ -std=c++20 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wnon-virtual-dtor -Woverloaded-virtual -Werror -fsyntax-only` (g++ 11.4.0; `Result`, `Errc` ve `StaticVector`, `platform.md` 4'teki tanımlarıyla; `Key128`, `Key256` ve `SecretBytes`, `src/common/crypto/secret.h`'den).
 
 ```cpp
 // ===== src/core/types.h
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
+#include "common/crypto/secret.h"
 #include "common/result.h"
 #include "common/types.h"
 
@@ -984,8 +1005,38 @@ template <class Tag, class T> struct Id {                      // karışmayan k
 };
 using Bytes     = std::vector<uint8_t>;                        // sahipli oktet dizisi; yalnızca kontrol düzleminde
 using BytesView = std::span<const uint8_t>;                    // yalnızca çağrı süresince geçerli
-using Key128    = std::array<uint8_t, 16>;
-using Key256    = std::array<uint8_t, 32>;
+using Key128    = crypto::Key128;                              // yok olurken silinir; == sabit zamanlı
+using Key256    = crypto::Key256;
+
+template <size_t N> class SecretBuffer {                       // en çok N oktetlik gizli değer (K, OPc, RES); Key128 gibi silinir
+ public:
+  [[nodiscard]] bool assign(BytesView octets) noexcept {       // false: N'den uzun, değer değişmez
+    if (octets.size() > N) { return false; }
+    std::copy(octets.begin(), octets.end(), octets_.data());
+    resize(octets.size());
+    return true;
+  }
+  void resize(size_t size) noexcept {                          // yeni oktetler 0
+    GSTACK_ASSERT(size <= N);
+    if (size < size_) { crypto::secure_zero(octets_.data() + size, size_ - size); }
+    size_ = size;
+  }
+  size_t size() const noexcept { return size_; }
+  std::span<uint8_t> bytes() noexcept { return {octets_.data(), size_}; }
+  BytesView bytes() const noexcept { return {octets_.data(), size_}; }
+  friend bool operator==(const SecretBuffer& a, const SecretBuffer& b) noexcept {
+    return crypto::ct_equal(a.bytes(), b.bytes());
+  }
+ private:
+  crypto::SecretBytes<N> octets_;
+  size_t size_ = 0;
+};
+
+class EventQueue {                                             // core-ctrl'in olay kuyruğu; sahibi app
+ public:
+  virtual ~EventQueue() = default;
+  virtual void post(std::function<void()> event) = 0;          // çağrı kuralları aşağıda; olay kullandığı her değerin sahibidir
+};
 
 struct Supi {                                                  // IMSI rakamları, 6–15 hane
   std::string imsi;
@@ -1063,9 +1114,9 @@ using Sqn      = uint64_t;                                     // 48 bit: SEQ ||
 using AmfField = uint16_t;                                     // bit 0 (en yüksek değerli): ayırma biti
 struct AkaVector {
   std::array<uint8_t, 8> mac_a{};
-  std::array<uint8_t, 6> ak{};
-  StaticVector<uint8_t, 16> res;                               // 4, 8 veya 16 oktet
-  Key128 ck{}, ik{};
+  crypto::SecretBytes<6> ak;
+  SecretBuffer<16> res;                                        // 4, 8 veya 16 oktet
+  Key128 ck, ik;
 };
 struct ResyncResult { Sqn sqn_ms = 0; bool mac_s_valid = false; };           // karar 3.3'te: aralık, sonra MAC-S
 
@@ -1078,13 +1129,13 @@ class AkaAlgorithm {                                           // Milenage, Tuak
 enum class AkaKind : uint8_t { milenage, tuak };
 struct AkaKeys {
   AkaKind kind = AkaKind::milenage;
-  Bytes   k, opc;                                              // K 16/32, OPc 16 veya TOPc 32 oktet
+  SecretBuffer<32> k, opc;                                     // K 16/32, OPc 16 veya TOPc 32 oktet
   uint8_t tuak_iterations = 1, res_len = 8;
 };
 Result<std::unique_ptr<AkaAlgorithm>> make_aka(const AkaKeys&);
 
-struct HomeNetworkKey { uint8_t key_id = 0, scheme = 0; Key256 private_key{}; };
-Result<Supi> deconceal(const Suci&, std::span<const HomeNetworkKey>);        // SIDF
+struct HomeNetworkKey { uint8_t key_id = 0, scheme = 0; Key256 private_key; };
+Result<Supi> deconceal(const Suci&, std::span<const HomeNetworkKey>);        // SIDF; hatalar: tablo
 
 // Anahtar ağacı (3.2); snn: "5G:mnc….mcc….3gppnetwork.org"
 Key256 derive_kausf(const Key128& ck, const Key128& ik, std::string_view snn, std::span<const uint8_t, 6> sqn_xor_ak);
@@ -1097,7 +1148,7 @@ enum class CipherAlg    : uint8_t { nea0 = 0, nea1 = 1, nea2 = 2 };          // 
 enum class IntegrityAlg : uint8_t { nia0 = 0, nia1 = 1, nia2 = 2 };
 enum class SecurityHeader : uint8_t { plain = 0, integrity = 1, integrity_ciphered = 2,
                                       integrity_new_context = 3, integrity_ciphered_new_context = 4 };
-struct NasPduBuffer {                                          // düz mesaj kHeadroom'dan başlar; protect başlığı öne yazar
+struct NasPduBuffer {                                          // düz mesaj kHeadroom'dan başlar; protect başlığı öne yazar; tek kullanımlık
   static constexpr size_t kHeadroom = 7;                       // EPD, başlık tipi, MAC, SQN
   Bytes data = Bytes(kHeadroom);
 };
@@ -1107,6 +1158,7 @@ struct UnprotectedNas {
   bool           integrity_verified = false;                   // false iken kabul edilen mesajlar: 2.4
   uint32_t       ul_count = 0;
 };
+Result<UnprotectedNas> open_unverified(std::span<uint8_t> pdu); // bağlamsız: yalnız başlık; şifreliyse plain şifreli kalır
 class NasSecurityContext {                                     // yalnız taşınır; sayaçlar 0'dan başlar (2.4)
  public:
   NasSecurityContext(uint8_t ngksi, const Key256& kamf, IntegrityAlg, CipherAlg);
@@ -1115,11 +1167,12 @@ class NasSecurityContext {                                     // yalnız taşı
   ~NasSecurityContext();
   Result<BytesView> protect(NasPduBuffer&, SecurityHeader);    // DL COUNT'u artırır
   Result<UnprotectedNas> unprotect(std::span<uint8_t> pdu);    // MAC, tekrar denetimi, yerinde çözme; Error: bozuk biçim
-  Key256 derive_kgnb(uint32_t ul_nas_count) const;
+  Bytes decipher_container(BytesView value, uint32_t ul_count) const;        // NAS message container (2.4); dıştaki mesajın COUNT'u
+  Key256 derive_kgnb(uint32_t ul_nas_count) const;             // son SECURITY MODE COMPLETE'in, yoksa bağlantıyı başlatan mesajın ul_count'u (3.2)
   uint8_t      ngksi() const noexcept;
   IntegrityAlg integrity() const noexcept;
   CipherAlg    ciphering() const noexcept;
-  uint32_t     last_ul_count() const noexcept;                 // kabul edilen son mesaj; K_gNB için
+  uint32_t     last_ul_count() const noexcept;                 // kabul edilen son mesaj; K_gNB için değil
   bool         needs_rekey() const noexcept;                   // sayaç taşmasına yakın
  private:
   struct State;                                                // K_AMF, K_NASenc, K_NASint, algoritmalar, UL/DL COUNT (24 bit)
@@ -1134,7 +1187,7 @@ class NasSecurityContext {                                     // yalnız taşı
 
 namespace gstack::core {
 
-struct HomeAuthVector { Supi supi; Rand rand; Autn autn; Key128 xres_star{}; Key256 kausf{}; };
+struct HomeAuthVector { Supi supi; Rand rand; Autn autn; Key128 xres_star; Key256 kausf; };
 struct SubscribedNssai { SNssai snssai; bool is_default = false; };
 struct AmSubscription {
   BitRates ue_ambr;
@@ -1155,7 +1208,7 @@ class Udm {                                                    // Nudm_UEAuthent
  public:
   virtual ~Udm() = default;
   virtual Result<HomeAuthVector> get_auth_vector(const SuciOrSupi&, std::string_view snn,
-                                                 const std::optional<ResyncInfo>&) = 0;  // SQN kalıcı yazılmadan dönmez
+                                                 const std::optional<ResyncInfo>&) = 0;  // SQN kalıcı yazılmadan dönmez; hatalar: tablo
   virtual Result<AmSubscription> am_data(const Supi&) = 0;
   virtual Result<SmSubscription> sm_data(const Supi&, const SNssai&, std::string_view dnn) = 0;
                                                                // not_found: DNN yok (#27); unsupported: başka dilimde (#70)
@@ -1164,7 +1217,7 @@ class Udm {                                                    // Nudm_UEAuthent
 struct Impi { std::string value; friend bool operator==(const Impi&, const Impi&) = default; };
 struct Impu { std::string uri;   friend bool operator==(const Impu&, const Impu&) = default; };  // "sip:…" veya "tel:…"
 struct ScscfInfo { std::string name; bool registered = false; };             // name: ims.scscf_name; MAR'a kadar boş, yani atanmış S-CSCF yok
-struct ImsAuthVector { Rand rand; Autn autn; StaticVector<uint8_t, 16> xres; Key128 ck{}, ik{}; };  // ikili
+struct ImsAuthVector { Rand rand; Autn autn; SecretBuffer<16> xres; Key128 ck, ik; };  // ikili
 struct ImsPublicIdentity { Impu impu; bool barred = false; };                // barred: BarringIndication = 1
 struct ImsProfile {                                            // tek örtük kayıt kümesi
   Impi impi;
@@ -1176,12 +1229,12 @@ enum class ServerAssignment : uint8_t {                        // Server-Assignm
   authentication_failure = 9, authentication_timeout = 10
 };
 class ImsSubscriberData {                                      // Nhss_Ims*; HSS işlevi, çağıran: dia
- public:                                                       // not_found → 5001, invalid_argument (IMPI ≠ IMPU) → 5002
+ public:                                                       // hatalar: tablo
   virtual ~ImsSubscriberData() = default;
   virtual Result<ScscfInfo> authorize(const Impi&, const Impu&, std::string_view visited_network) = 0;      // UAR; name boş → 2001, dolu → 2002
   virtual Result<ImsAuthVector> auth_vector(const Impi&, const Impu&, const std::optional<ResyncInfo>&) = 0;  // MAR; S-CSCF adı burada atanır
   virtual Result<ImsProfile> assign_scscf(const Impi&, const Impu&, std::string_view scscf_name,
-                                          ServerAssignment) = 0;             // SAR; 4 ve 5'te kayıt ve ad silinir
+                                          ServerAssignment) = 0;             // SAR; 4, 5 ve 8'de kayıt ve ad silinir
   virtual Result<ScscfInfo> locate(const Impu&) = 0;                         // LIR; registered = false → 5003
   virtual std::optional<ImsProfile> withdraw(const Supi&) = 0;               // RTR için: kayıtlıysa profil, kayıt silinir
 };
@@ -1195,15 +1248,23 @@ class ImsSubscriberData {                                      // Nhss_Ims*; HSS
 namespace gstack::core {
 
 using AuthCtxId = Id<struct AuthCtxTag, uint32_t>;
-struct SeAuthVector  { AuthCtxId ctx; Rand rand; Autn autn; Key128 hxres_star{}; };
-struct AuthConfirmed { Supi supi; Key256 kseaf{}; };
+struct SeAuthVector  { AuthCtxId ctx; Rand rand; Autn autn; Key128 hxres_star; };
+struct AuthConfirmed { Supi supi; Key256 kseaf; };
+enum class AbandonReason : uint8_t {
+  mac_failure,                                                 // #20; SUPI'yi AUSF loglar, AMF henüz bilmez (2.5)
+  non_5g_authentication,                                       // #26
+  synch_failure,                                               // #21
+  wrong_response,                                              // HRES* ≠ HXRES*
+  timeout,                                                     // T3560
+  connection_lost
+};
 class Ausf {                                                   // Nausf_UEAuthentication
  public:
   virtual ~Ausf() = default;
   virtual Result<SeAuthVector> authenticate(const SuciOrSupi&, std::string_view snn,
                                             const std::optional<ResyncInfo>&) = 0;
-  virtual Result<AuthConfirmed> confirm(AuthCtxId, const Key128& res_star) = 0;   // permission_denied: RES* yanlış
-  virtual void abandon(AuthCtxId) = 0;                         // zaman aşımı, bağlantı kaybı
+  virtual Result<AuthConfirmed> confirm(AuthCtxId, const Key128& res_star) = 0;   // bağlam her sonuçta biter
+  virtual void abandon(AuthCtxId, AbandonReason) = 0;          // bilinmeyen bağlam yok sayılır
 };
 
 }  // namespace gstack::core
@@ -1216,18 +1277,21 @@ namespace gstack::core {
 
 struct NgapCause { uint8_t group = 0, value = 0; };            // [38.413 §9.3.1.2]; group: CHOICE sırası
 struct FailedFlow { Qfi qfi = 0; NgapCause cause; };
-using FlowList   = StaticVector<Qfi, 8>;
+using FlowList   = StaticVector<Qfi, 8>;                       // gNB'den gelir: try_push_back ile doldurulur, sığmayan ileti reddedilir
 using FailedList = StaticVector<FailedFlow, 8>;
+
+enum class MaxIntegrityRate : uint8_t { kbps_64, max_ue_rate };              // [38.413 §9.3.1.103]
+struct IntegrityRates { MaxIntegrityRate ul = MaxIntegrityRate::kbps_64, dl = MaxIntegrityRate::kbps_64; };
 
 // N2 SM bilgisi: ASN.1 değil; NGAP kodlaması yalnızca amf/ngap'tedir
 struct N2SetupRequest   { GtpTunnel ul; SNssai snssai; PduSessionType type = PduSessionType::ipv4; BitRates session_ambr;
-                          UpSecurity security; BitRates max_integrity_rate; std::vector<QosFlow> flows; };
+                          UpSecurity security; IntegrityRates max_integrity; std::vector<QosFlow> flows; };
 struct N2ModifyRequest  { std::optional<BitRates> session_ambr; std::vector<QosFlow> add_or_modify; FailedList release; };
 struct N2ReleaseCommand { NgapCause cause; };
 using N2SmRequest = std::variant<N2SetupRequest, N2ModifyRequest, N2ReleaseCommand>;             // SMF → gNB
 
 struct N2SetupResponse   { GtpTunnel dl; FlowList accepted; FailedList failed; };
-struct N2SetupFailure    { NgapCause cause; };
+struct N2SetupFailure    { NgapCause cause; };                 // kurulurken: yanıt REJECT (#26) ve released [24.501 §6.4.1.7 e]
 struct N2ModifyResponse  { std::optional<GtpTunnel> dl; FlowList accepted; FailedList failed; };
 struct N2ModifyFailure   { NgapCause cause; };                 // NAS komutu UE'ye iletilmedi (1.3)
 struct N2ReleaseResponse {};
@@ -1258,7 +1322,7 @@ struct UpdateSmContext {                                       // yalnızca dolu
 };
 struct SmResponse {                                            // AMF gönderir; servis isteğinde oturumları birleştirir
   std::optional<Bytes> n1;
-  std::optional<N2SmRequest> n2;
+  std::optional<N2SmRequest> n2;                               // activate sonrası boş: kullanıcı düzlemi açılmaz
   bool released = false;                                       // bağlam silindi, SmContextRef geçersiz
 };
 struct CreateSmResponse { std::optional<SmContextRef> ref; SmResponse response; };   // ref yok: response.n1 = REJECT
@@ -1279,19 +1343,19 @@ class Smf {                                                    // Nsmf_PDUSessio
 
 namespace gstack::core {
 
-enum class OnIdle : uint8_t { page, skip };                    // skip: ses akışını silerken (7.4)
-enum class N1N2Status : uint8_t { sent, paging, not_reachable };
+enum class OnIdle : uint8_t { page, defer };                   // defer: N1, UE bağlanınca iletilir; ses akışını silerken (7.4)
+enum class N1N2Status : uint8_t { sent, paging, deferred, not_reachable };
 struct N1N2Message {
   PduSessionKey key;
-  std::optional<Bytes> n1;                                     // 5GSM mesajı
-  std::optional<N2SmRequest> n2;                               // paging sonrası SMF'den yeniden istenir (update, activate)
+  std::optional<Bytes> n1;                                     // 5GSM mesajı; boştaki UE için AMF saklar
+  std::optional<N2SmRequest> n2;                               // saklanmaz, UE bağlanınca SMF'den yeniden istenir (update, activate)
   OnIdle on_idle = OnIdle::page;
 };
 class AmfN1N2 {                                                // Namf_Communication; çağıran: SMF
  public:
   virtual ~AmfN1N2() = default;
   virtual N1N2Status n1n2_transfer(N1N2Message) = 0;
-  virtual void sm_context_released(const PduSessionKey&) = 0;  // SMF'nin kendi bıraktığı oturum (SMContextStatusNotify)
+  virtual void sm_context_released(SmContextRef) = 0;          // SMF'nin kendi bıraktığı oturum (SMContextStatusNotify)
 };
 
 }  // namespace gstack::core
@@ -1303,7 +1367,8 @@ class AmfN1N2 {                                                // Namf_Communica
 namespace gstack::core {
 
 using AppSessionId = Id<struct AppSessionTag, uint32_t>;       // dia, Diameter Session-Id ile eşler
-enum class MediaType : uint8_t { audio, video, data, application, control, text, message, other };
+enum class MediaType : uint8_t { audio = 0, video = 1, data = 2, application = 3, control = 4, text = 5, message = 6,
+                                 other = 7 };                  // Media-Type AVP kodu [29.214 §5.3.19]; yalnız other orada 0xFFFFFFFF'tir
 struct CodecData {                                             // [29.214 §5.3.7]; hız, yön ve RTCP bundan türetilir (6.8)
   bool from_ue = false;                                        // yalnız etiket ("uplink"); PCF kullanmaz, SDP'nin sahibini porttan bulur (6.8)
   bool is_answer = false;
@@ -1414,10 +1479,10 @@ struct Pdr {
   Direction direction = Direction::ul;
   Qfi       qfi = 0;                                           // UL: beklenen, DL: işaretlenen
   SdfFilter filter;                                            // tümü 0: eşleşir
-  uint16_t  qer_id = 0;
+  uint16_t  qer_id = 0;                                        // zorunlu; 0: atanmamış, hata
 };
 struct Qer {
-  uint16_t id = 0;
+  uint16_t id = 0;                                             // 1'den başlar
   bool     session_ambr = false;                               // non-GBR: oturum kovası
   std::optional<BitRates> mbr;                                 // SDF, iki yön
   std::optional<uint64_t> mfbr_dl;                             // aynı QFI'li QER'lerde ortak kova
@@ -1466,11 +1531,47 @@ class UserPlane {                                              // N4 oturum mode
 **Çağrı kuralları:**
 
 - Bütün arayüzler `core-ctrl`'de, eşzamanlı ve kilitsiz çağrılır. `BytesView` ve `std::span` girdileri yalnızca çağrı süresince geçerlidir.
-- **Karar:** Sonuç taşıyan bildirimler çağıranın yığınında çalışmaz, `core-ctrl` olay kuyruğundan sırayla verilir: `on_af_event`, `rule_report`, `on_ims_state`, `n1n2_failed`, `sm_context_released`, `deregister`, `on_downlink_data`, `on_error_indication`. Aksi durumda, örneğin `create` dönmeden aynı oturumun `allocation_failed` olayı gelebilirdi. Diğer çağrılar doğrudandır.
+- **Karar (olay kuyruğu):** Sonuç taşıyan sekiz bildirim çağıranın yığınında çalışmaz. Bildirimi **üreten** taraf, çağrıyı `EventQueue::post` ile kuyruğa koyar: PCF `on_af_event`; SMF `rule_report`, `sm_context_released`, `deregister`; AMF `n1n2_failed`; `dia` `on_ims_state`; UPF'nin `core-ctrl` tarafı `on_downlink_data`, `on_error_indication`. Aksi durumda, örneğin `create` dönmeden aynı oturumun `allocation_failed` olayı gelebilirdi. Diğer çağrılar doğrudandır.
+  - Olaylar, süren çağrı döndükten sonra, konuldukları sırayla ve sonraki `epoll` olayından önce çalışır; olayların koyduğu olaylar da aynı boşaltmada çalışır.
+  - Olay, kullandığı değerlerin kopyasını taşır; `BytesView` ve başvuru taşımaz.
+  - Olay beklerken nesne silinmiş olabilir: alan taraf tanımadığı kimliği yok sayar.
+  - Kuyruğu `app` gerçekler ve modüllerin kurucularına verir.
+- Gizli değerler `Key128`, `Key256`, `SecretBuffer` türündedir: yok olurken silinir, sabit zamanda karşılaştırılır. `Bytes`'a, `std::string`'e ve loga kopyalanmaz.
+- `AUSF` bağlamı: bir NAS bağlantısında en çok bir bağlam açıktır. AMF yeni `authenticate`'ten önce, `ResyncInfo`'lu olan dahil, eskisini nedeniyle birlikte `abandon` ile bırakır. #71'de aynı sınama yeni ngKSI ile gönderilir [24.501 §5.4.1.3.7 e], bağlam kalır. `confirm` bağlamı her sonuçta bitirir.
+- `NasPduBuffer` tek `protect` içindir: şifreleme yerindedir ve yeniden gönderilen mesaj yeni COUNT alır. `open_unverified`'da `integrity_verified` = `false`, `ul_count` = 0'dır.
 - SMF'nin `n1` ve `n2` yanıtlarını AMF gönderir. Servis isteğinde AMF birden çok oturumun `N2SetupRequest`'ini tek Initial Context Setup Request'te birleştirir [23.502 §4.2.3.2].
+- `activate` yanıtında `n2` boşsa SMF kullanıcı düzlemini açmıyordur: AMF kaynak kurmaz; oturumu UE istediyse `PDU session reactivation result`'ta biti 1 yapar [24.501 §9.11.3.42]. `released` da doğruysa oturum bitmiştir.
+- Aynı `PduSessionKey` için ikinci `create_sm_context`'ten önce AMF eski bağlamı `release_sm_context(replaced)` ile bırakır; oturum, UE'nin yeni isteğiyle yerel olarak bırakılmış olur [24.501 §6.4.1.7 c]. `sm_context_released` bu yüzden anahtar değil `SmContextRef` taşır: olay kuyruktayken UE aynı oturum kimliğini yeniden kurmuş olabilir.
+- **`n1n2_transfer`, UE CM-IDLE** [23.502 §4.2.3.3 adım 3b, §4.3.3.2 adım 3b]:
+
+| `on_idle` | AMF | Yanıt |
+|---|---|---|
+| `page` | N1'i oturumun kuyruğunun sonuna ekler, N2'yi saklamaz, N2 istendiğini işaretler; paging sürmüyorsa başlatır | `paging`; UE'ye paging yapılamıyorsa `not_reachable`, hiçbir şey saklanmaz |
+| `defer` | N1'i aynı kuyruğa ekler, paging yapmaz. N2 verilmez | `deferred` |
+
+  UE CM-CONNECTED olunca AMF, yalnızca N2 istenmiş oturumlarda `update_sm_context(activate)` çağırır; saklı N1'leri sırayla gönderir: ilki, yanıtta `n2` varsa o oturumun kaynak kurma isteğindeki `PDU Session NAS-PDU`'da [38.413 §9.2.1.1, §9.2.2.1], diğerleri DL NAS TRANSPORT ile. Yalnız N1'i olan oturumun kullanıcı düzlemi açılmaz. Yanıt `released` ise oturumun N1'leri atılır. Paging başarısızsa `page` ile gelen N1'ler atılır, `n1n2_failed` bildirilir, `defer` olanlar kalır. Oturum bitince hepsi atılır. UE CM-CONNECTED iken `page` ile `defer` aynıdır: `sent`.
+- **"UE ile eşitlenecek" işareti** (1.3, 7.4): UE CM-IDLE ise SMF komutu hemen `defer` ile verir ve T3591'i başlatmaz, çünkü komutun ne zaman gönderileceğini bilmez; işaret COMPLETE gelince kalkar. Bu durumda SMF `ACTIVE` kalır, yeni PCC değişikliğini bekletmez ve işaretliyken gelen COMPLETE'i kabul eder. `MODIFICATION_PENDING`'e geçseydi, COMPLETE gelmediğinde sonraki PCC değişiklikleri oturum boyunca bekler ve ses kurulamazdı. T3591 5. kez dolduysa SMF komutu oturumun sonraki değiştirmesinde veya sonraki `activate`'inde yeniden gönderir [23.502 §4.3.3.2 adım 1d].
+- gNB'den gelen listeler (`FlowList`, `FailedList`) `try_push_back` ile doldurulur; sığmayan liste iletiyi geçersiz kılar. `push_back` süreci durdurur ve ağ girdisinde kullanılmaz (7.4).
 - N2 SM bilgisi SMF'de C++ türüdür; ASN.1'e yalnızca AMF'nin NGAP katmanı çevirir. SMF, ASN.1'e bağlı değildir.
 - Akış kaybı `UpReportSink` ile gelmez: UPF tek bir QoS akışının kaybını göremez, yalnızca DL verisi, kullanım ve tünel hatası bildirir [29.244 §7.5.8.1]. gNB kaybı N2'den bildirir; SMF bunu `update_sm_context` ile alıp `rule_report` ile PCF'ye verir.
 - SMF her oturumu `session_established` ile PCF'ye bildirir; kural yalnızca AF isteği gelince `apply_rules` ile döner.
+
+**Hata kodları:**
+
+| Çağrı | `Errc` | Anlamı ve sonucu |
+|---|---|---|
+| `deconceal`, `get_auth_vector`, `authenticate` | `not_found` | Abone yok; SUCI'nin `key_id` ve profiline uyan anahtar yok → #9 (2.5) |
+| | `permission_denied`, `parse_error` | SUCI'nin MAC'i yanlış; SUCI bozuk → #9 |
+| | `io_error` ve diğerleri | SQN yazılamadı; iç hata → #22 (2.5) |
+| `confirm` | `permission_denied` | RES* yanlış (2.4) |
+| | `invalid_state` ve diğerleri | Bağlam yok; iç hata → #22 |
+| `sm_data` | `not_found`, `unsupported` | #27, #70 (2.6) |
+| `ImsSubscriberData` | `not_found`, `invalid_argument` | 5001; 5002 (IMPI ≠ IMPU) |
+| | `invalid_state` | 5005: başka S-CSCF atanmış; yanıttaki ad `locate`'ten alınır |
+| | `io_error` ve diğerleri | 5012. SAR tür 0'da ad uymazsa `permission_denied` döner, yani 5012 [29.228 §6.1.2.1, §8.1.2] |
+| `PolicyAuthorization` | `not_found`, `permission_denied`, `parse_error` | 5065, 5063, 5061 |
+
+`locate`'te `registered` = `false` hata değildir, `dia` 5003 gönderir.
 
 **`dia`: Rx ve Cx bağdaştırıcısı.** Diameter mesajını iç çağrıya çevirir, iş kuralı içermez. Kodlama, bütün Cx ve Rx mesajlarının zorunlu ortak AVP'leri, komutların AVP'leri ve hata kodları `ims.md` 6.5'tedir.
 
@@ -1478,13 +1579,13 @@ class UserPlane {                                              // N4 oturum mode
 |---|---|
 | `PolicyAuthorization` | AAR: yeni Session-Id'de `create`, bilinende `update`; STR: `remove` [29.214 §5.6]. AAA, gNB beklenmeden gönderilir |
 | `AfEventSink` | `allocation_failed`, `resources_lost`, `session_terminated` → ASR [29.214 §4.4.6.1, §4.4.6.2]. `resources_allocated` ve `modification_failed` için mesaj yok. RAR hiç gönderilmez. P-CSCF'nin bağı kapalıysa `dia` Session-Id'yi saklar ve ASR'yi yeni CER/CEA'dan hemen sonra gönderir (`ims.md` 2.6) |
-| `ImsSubscriberData` | UAR `authorize`, MAR `auth_vector`, SAR `assign_scscf`, LIR `locate` [29.229 §6.1]. MAA, isteğin User-Name ve Public-Identity'sini geri taşır; RAND‖AUTN, XRES, CK ve IK ikilidir. LIR, IMPU'yu `sip:` veya `tel:` biçimiyle sorar; ikisi de ayrı satırdır (4.4). S-CSCF adı MAR'da atanır; SAR'da tür 4 ve 5, RTR (`withdraw`) ve `link_lost` onu siler. UAR'da ad boşsa atanmış S-CSCF yoktur (`ims.md` 6.5). SAA'nın User-Data'sı `ImsProfile::identities` sırasını korur: S-CSCF, kümedeki yasaklı olmayan ilk kimliği varsayılan IMPU sayar [29.228 §6.5.1.1]. `barred` kimlik `BarringIndication` = 1 taşır ve yalnızca kayıtta kullanılabilir [29.228 Ek B.2.1] |
+| `ImsSubscriberData` | UAR `authorize`, MAR `auth_vector`, SAR `assign_scscf`, LIR `locate` [29.229 §6.1]. MAA, isteğin User-Name ve Public-Identity'sini geri taşır; RAND‖AUTN, XRES, CK ve IK ikilidir. LIR, IMPU'yu `sip:` veya `tel:` biçimiyle sorar; ikisi de ayrı satırdır (4.4). S-CSCF adı MAR'da atanır; SAR'da tür 4, 5 ve 8, RTR (`withdraw`) ve `link_lost` kaydı ve adı siler; tür 9 ve 10, kayıt yoksa adı siler [29.228 §6.1.2.1]. UAR'da ad boşsa atanmış S-CSCF yoktur (`ims.md` 6.5). SAA'nın User-Data'sı `ImsProfile::identities` sırasını korur: S-CSCF, kümedeki yasaklı olmayan ilk kimliği varsayılan IMPU sayar [29.228 §6.5.1.1]. `barred` kimlik `BarringIndication` = 1 taşır ve yalnızca kayıtta kullanılabilir [29.228 Ek B.2.1] |
 | `ImsDeregistration` | `withdraw` profil döndürürse tek RTR: User-Name ve bütün Public-Identity'ler [29.229 §6.1.9]. Tek çağıran SMF'dir: 5G kaydı UE, ağ veya zaman aşımıyla silinince AMF her oturumu SMF'de bırakır [23.502 §4.2.2.3.2 adım 2, §4.2.2.3.3 adım 4]; `ims` oturumu olmayan UE'nin IMS kaydı da yoktur |
 | `ImsStateSink` | `up`: üç eşin CER/CEA'sı tamam. `link_lost`: birinin bağı koptu. `down`: `link_lost`'tan `ims.down_hold_s` sonra |
 
 `ImsStateSink`'i uygulayanlar: PCF (`link_lost`: bütün AF oturumlarını ve kurallarını siler, sildiği **her** AF oturumu için `session_terminated` bildirir; sonradan gelen `remove` yok sayılır), HSS işlevi (`link_lost`: IMS kayıtlarını siler), SMF (`up`: P-CSCF kurtarması), AMF (`up`, `down`: VoPS).
 
-Bağımlılık yönü: `amf → {ausf, smf, udm, nas, security}`, `smf → {udm, pcf, upf, nas}`, `ausf → {udm, security}`, `udm → {security}`, `dia → {pcf, udm}`. `nas`, `security`, `pcf` ve `upf` diğer çekirdek modüllerine bağlı değildir. Ters yöndeki çağrılar (`AmfN1N2`, `SmPolicySink`, `ImsDeregistration`, `ImsStateSink`) yalnızca `api.h` başlığını görür; nesneleri `app` bağlar. Testte sahte (fake) gerçekleme takılır.
+Bağımlılık yönü: `amf → {ausf, smf, udm, nas, security}`, `smf → {udm, pcf, upf, nas}`, `ausf → {udm, security}`, `udm → {security}`, `dia → {pcf, udm}`. `nas`, `security`, `pcf` ve `upf` diğer çekirdek modüllerine bağlı değildir. Ters yöndeki çağrılar (`AmfN1N2`, `SmPolicySink`, `ImsDeregistration`, `ImsStateSink`) yalnızca `api.h` başlığını görür; nesneleri `app` bağlar. Testte sahte (fake) gerçekleme takılır. Bir modülün `api.h`'si yalnızca `core/types.h`'yi ve başka `api.h`'leri içerir. Yön, `src/core/CMakeLists.txt`'teki `GSTACK_CORE_DEPS_*` ve `GSTACK_CORE_CALLBACKS_*` listelerindedir: bağlamayı CMake, `#include`'u `check_arch.py` aynı listelerle denetler.
 
 ### 8.3 Geliştirme sırası
 
@@ -1662,6 +1763,8 @@ Kapanan kararlar: K1 — tüm NF'ler gStack'indir, SBI ve PFCP yazılmaz (0.1). 
 | PYSIM | https://downloads.osmocom.org/docs/pysim/master/html/suci-tutorial.html |
 | SQLITE-WAL | https://sqlite.org/wal.html |
 | SQLITE-NULL | https://sqlite.org/lang_createtable.html#unique_constraints |
+| SQLITE-ALTER | https://sqlite.org/lang_altertable.html#otheralter |
+| SQLITE-PRAGMA | https://sqlite.org/pragma.html#pragma_foreign_keys |
 | NFT | nft(8), nftables 1.0.2, "Verdict statement" (yerel kılavuz sayfası): https://www.netfilter.org/projects/nftables/manpage.html |
 | DOCKER | https://docs.docker.com/engine/network/packet-filtering-firewalls/ ve https://docs.docker.com/engine/network/firewall-iptables/ |
 | UFW | ufw(8), 0.36.1 (yerel kılavuz sayfası) |

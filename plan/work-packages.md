@@ -68,9 +68,9 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | 2a | A1, A2, F1, T1, T4, R14, K22, K23 | 8 |
 | 2b | A3 | 1 |
 | 3 | P1, P2, P3, P4, T2, T3, F2, F5, F3, F4, R1, R2, R3, R4, R5, R6, R7, K1, K2, K3, K4, K5, K16, J1 | 24 |
-| 4 | P5, P6, P7, P8, P9, R8, R9, R10, R16, K6, K7, K8, K9, K12, V1, S1 | 16 |
-| 5 | P10, P11, P12, P13, R11, R12, K10, K19, K11, K13, K15, S2, S3, S4, S6, V3, P18, J2, J8 | 19 |
-| 6 | S8, S9, P14, P16, R13, V2, K14, J3, J5, J7 | 10 |
+| 4 | P5, P6, P7, P8, P9, R8, R9, R10, R16, K6, K8, K9, K12, V1, S1 | 15 |
+| 5 | P10, P11, P12, P13, R11, R12, K7, K10, K19, K11, K13, S2, S3, S4, S6, V3, P18, J2, J8 | 19 |
+| 6 | S8, S9, P14, P16, R13, V2, K14, K15, J3, J5, J7 | 11 |
 | 7 | S7, P15, R17, K20, K18, R15, J4 | 7 |
 | 8 | V5, K21, G1, I1, K17, P17, J6, J11 | 8 |
 | 9 | G2 | 1 |
@@ -227,7 +227,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 |---|---|
 | Amaç | L1–L2 arayüzünü tek seferde dondurmak; bütün PHY paketleri yalnızca buna bağlanır. |
 | Yazar | `src/phy/CMakeLists.txt`, `src/phy/api/`, `src/phy/common/`, `src/phy/ldpc/decoder.h`, `src/phy/ldpc/ul_plan.h`, `src/phy/processor/queues.h`, `tests/phy/api/`, `tests/phy/ul_plan/` |
-| Bağımlı | C1, C2 |
+| Bağımlı | C1, C2; yalnız `ldpc/decoder.h` için C5 (`Task`, `Executor`) |
 | Belge | `phy.md` 1.3, 4.1, 6, 7 |
 | Arayüz | `phy/api` (6.1 halkaları, 6.3 türleri, 6.5 `L1`, `L1Ports`, `L1Options`), `LdpcDecoder` arayüzü (4.1), ortak yineleme planı `plan_ul` ve `raise_ul` (4.1), kaynak ızgarası, `CpuL1` içi halka türleri |
 | Test, bağımsız referans | `static_assert` boyut ve kopyalanabilirlik denetimleri; frekans bağıntıları `phy.md` 1.3 örnek tablosuyla (6 satır) sınanır. Plan işlevi: testte ayrı yazılmış iki süre ölçütü (en erken bitene atama; sıralı GPU) ve (4…8)² taramasıyla, `phy.md` 8.2'deki ölçütle. |
@@ -435,9 +435,9 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Yazar | `src/radio/uhd/`, `src/tools/radio_probe/`, `configs/radio/b206mini.yaml`, `tests/radio/uhd/`, `tests/hw/radio/` |
 | Bağımlı | F1, C4 |
 | Belge | `platform.md` 1.2, 1.3, 1.4, 2.4, 3.4, 4.10 |
-| Arayüz | `uhd` sürücüsü, `sc12_avx2.cpp`, `gstack-radio-probe`; `configs/radio/b206mini.yaml`'da `fs` başına `delivery_delay_ns` anahtarı ve onu ölçen kip (`platform.md` 4.10: L_min / 2, en az 19 200 ns; bölüştürme hatasını da yazar) |
+| Arayüz | `uhd` sürücüsü, `sc12_avx2.cpp`, `gstack-radio-probe`; `configs/radio/b206mini.yaml`'da `fs` başına `delivery_delay_ns` anahtarı ve onu ölçen kip (`platform.md` 4.10: L_min / 2, en az 19 200 ns; bölüştürme hatasını da yazar). `transmit` burst içinde `late` dönerken T(n) damgalı, `end_of_burst` taşıyan tek örneklik sıfır paketi gönderir: `late` yalnız slot n'i kaybettirir (`platform.md` 1.3) |
 | Test, bağımsız referans | Dönüştürücü, UHD'nin kendi çekirdeğiyle rastgele örneklerde bit bit karşılaştırılır; olay işleme sahte UHD akışıyla sınanır. `delivery_delay_ns` ölçümü, gecikmesi bilinen sahte akışta 5 µs adım içinde doğru L_min'i bulur. Donanım testi H5'tedir. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. Sahte akışta taşma, geç paket ve sıra hatası `platform.md` 1.3 tablosundaki gibi sonuçlanır |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. Sahte akışta taşma, geç paket ve sıra hatası `platform.md` 1.3 tablosundaki gibi sonuçlanır; geç slottan sonraki slot, sonlandırma paketi `UNDERRUN`'dan önce ve sonra varınca ilk örneğinden yayınlanır |
 
 #### F4 · Radyo ön ucu ve slot tiki
 
@@ -446,8 +446,8 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Amaç | `radio-rx`, `radio-tx`, `radio-evt` gövdeleri; hücrenin zaman tabanı ve radyo durum makinesi. |
 | Yazar | `src/gnb/CMakeLists.txt`, `src/gnb/front_end/`, `tests/gnb/front_end/` |
 | Bağımlı | F1, A1, C4 |
-| Belge | `platform.md` 1.3, 2.5, 2.6, 3.5; `phy.md` 6.1, 6.4, 6.5 |
-| Arayüz | Örnek halkaları, `ind_slot` üreticisi (tikin tek yeri), yayın kesim noktası ve `ind_tx` (`SlotMissed`), `radio_state`; `start(first_rx)` döndükten sonra, `radio-*` thread'leri başlamadan önce bir kez `clock.observe(first_rx + spp)` (`platform.md` 3.5), aygıt yeniden açılınca yinelenir |
+| Belge | `platform.md` 1.3, 2.5, 2.6, 3.3, 3.5; `phy.md` 6.1, 6.4, 6.5 |
+| Arayüz | Örnek halkaları, `ind_slot` üreticisi (tikin tek yeri), yayın kesim noktası ve `ind_tx` (`SlotMissed`), `radio_state`; `start(first_rx)` döndükten sonra, `radio-*` thread'leri başlamadan önce bir kez `clock.observe(first_rx + spp)` (`platform.md` 3.5), aygıt yeniden açılınca yinelenir. Yeniden açma aynı `Radio` nesnesinde `stop`, `open`, `start`'tır. Adımlı kip (`platform.md` 3.3): yayını olmayan slot da `transmit`'e verilir; ilk tikin hedefinden önceki slotlar beklemeden sessiz gönderilir, yoksa açılış kilitlenir; olaylar döngüde `wait_event(…, 0)` ile çekilir; kapanışta bekleyen `receive`'i `stop` bitirir |
 | Test, bağımsız referans | Sahte sürücüyle geç veri, taşma ve 6 slotluk gecikme; beklenen tik dizisi testte elle yazılır. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. Tik atlanmaz ve yinelenmez; ilk `observe`'dan önce ve veri gelmeden tik üretilmez; `tx_cutoff_us` aşılınca sıfır slot gönderilir ve `SlotMissed` tam bir kez yazılır; `platform.md` 3.5'teki olay dizileri sanal zamanla yinelenir |
 
@@ -475,15 +475,15 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Test, bağımsız referans | Alan sırası ve bitler, TS 38.212 7.3.1'den elle kurulmuş örneklerle (biçim başına en az iki, 20 ve 40 MHz) karşılaştırılır; boylar 7.3.1.0 adımlarıyla testte ayrı hesaplanır; karma işlevi TS 38.213 10.1 formülüyle. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 20 ve 40 MHz'te C-RNTI için en çok 3 boy; kesilen frekans alanında yalnızca kodlanabilen RIV |
 
-#### R3 · RLC TM ve AM
+#### R3 · RLC AM
 
 | | |
 |---|---|
-| Amaç | Slot bağlamında çalışan RLC AM ve TM varlıkları. |
+| Amaç | Slot bağlamında çalışan RLC AM varlığı. TM yazılmaz (`ran-protocols.md` 3.1). |
 | Yazar | `src/ran/rlc/`, `tests/ran/rlc/`, `tests/fuzz/rlc/` |
 | Bağımlı | A3 |
 | Belge | `ran-protocols.md` 3, 9.4, 10.4 |
-| Arayüz | `IRlcEntity` (tm, am), `reestablish()` |
+| Arayüz | `IRlcFactory`, `IRlcEntity` (am), `reestablish()`; `IRlcSink::on_sdu` = `false` iken onaylamama |
 | Test, bağımsız referans | Kayıp, sıra bozulması ve yineleme altında veri bütünlüğü; durum değişkenleri TS 38.322'den yazılmış ayrı bir denetçiyle her adımda karşılaştırılır. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 10⁶ SDU'da kayıp ve yineleme 0; bulandırma 60 s |
 
@@ -531,7 +531,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Yazar | `src/ran/ngap/codec/`, `tests/ran/ngap_codec/`, `tests/vectors/ngap/` |
 | Bağımlı | A3, C7 |
 | Belge | `ran-protocols.md` 7.2, 8.3 |
-| Arayüz | 7.2'deki yordamların iç yapıları, `CriticalityDiagnostics`; anlaşılmayan yordam için `read_ngap_envelope()` (8.3) |
+| Arayüz | 7.2'deki yordamların iç yapıları, `CriticalityDiagnostics`; anlaşılmayan yordam için `read_ngap_envelope()` (8.3). `decode_aper`'a `UnknownValues` listesi hep verilir, `kRejectUnknown` kullanılmaz; listedeki değer kritiklikle işlenir, aralık ve uzunluk kullanmadan önce denetlenir |
 | Test, bağımsız referans | pycrate ile kurulmuş mesajlar; eksik ve bilinmeyen IE, kök dışı değer ve bilinmeyen yordam için kritiklik tablosu. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. 7.2'deki her mesaj iki yönde testli |
 
@@ -603,8 +603,8 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Yazar | `configs/kamailio/`, `scripts/ims/`, `scripts/host/systemd/gstack-ims-pcscf.service`, `scripts/host/systemd/gstack-ims-icscf.service`, `scripts/host/systemd/gstack-ims-scscf.service`, `scripts/host/systemd/gstack-core.service.d/ims.conf`, `tests/ims/alg_select/`, `tests/ims/cscf/` |
 | Bağımlı | K22, K23 |
 | Belge | `ims.md` 2.3, 2.4, 2.5, 2.6, 3.2, 6; `platform.md` 6.3, 9; `core-network.md` 6.7 |
-| Arayüz | `build_kamailio.sh` (commit `45d57b250b` + `scripts/ims/patches/`'teki algoritma seçimi yaması); P-, I-, S-CSCF yapılandırması; `configs/kamailio/site.yaml`; `scripts/ims/gen_site.py`: `core.yaml` ve `site.yaml`'dan `/run/gstack-ims/`'i üretir, `--check` farkı yazar |
-| Test, bağımsız referans | `ims.md` 6.7'deki deneylerin tümü `ims_client` (K22) ve sahte Rx/Cx ucuyla (K23) yinelenir. Yama ayrıca sınanır: UE'nin sunduğu her algoritma sırası için P-CSCF'nin seçtiği birleşim denetlenir; yamasız derlemede aynı test başarısız olur. SIPp'in `register.xml` ve `caller.xml` senaryoları (K23), `ims.require_ipsec` kapalıyken Kamailio'ya karşı koşar; kayıt ve arama tamamlanır. |
+| Arayüz | `build_kamailio.sh` (commit `45d57b250b` + `scripts/ims/patches/`'teki algoritma seçimi yaması); P-, I-, S-CSCF yapılandırması; `configs/kamailio/site.yaml`; `scripts/ims/gen_site.py`: `core.yaml` ve `site.yaml`'dan `/run/gstack-ims/`'i üretir, `--check` farkı yazar. P-CSCF, telefondan gelen ilk isteklere (SUBSCRIBE dahil) P-Asserted-Identity ekler: S-CSCF'nin `can_subscribe_to_reg`'i onsuz aboneliği reddeder. Açık: P-CSCF'nin kendi 100'ü ve `port_pc` taşıyan Via ile Record-Route (`ims.md` 6.4). Denenmiş başlangıç yapılandırması: `.work/scratch/ims/k22-lab/smoke` Rx kuralları (`ims.md` 6.4): `Rx_AAR` yalnızca SDP'li yanıtta (`has_body("application/sdp")`) çağrılır, oturum yenileyen SDP'siz UPDATE'in yanıtında çağrılmaz; PCF her AAR'ı tam liste sayar ve eksik bileşenin kurallarını siler. `c=0.0.0.0` ile bekletmede (RFC 3264 §8.4) de `Rx_AAR` çağrılır, SDP değiştirilmez ve istek reddedilmez: PCF 2001 döner ve o bileşenin kurallarını olduğu gibi tutar. |
+| Test, bağımsız referans | `ims.md` 6.7'deki deneylerin tümü `ims_client` (K22) ve sahte Rx/Cx ucuyla (K23) yinelenir. `ims_client`, `sip.tolerate`'te 6.4'teki beş sapmayla koşar; giderilen her sapma listeden çıkarılır ve deney katı kipte geçer. Yama ayrıca sınanır: UE'nin sunduğu her algoritma sırası için P-CSCF'nin seçtiği birleşim denetlenir; yamasız derlemede aynı test başarısız olur. SIPp'in `register.xml` ve `caller.xml` senaryoları (K23), `ims.require_ipsec` kapalıyken Kamailio'ya karşı koşar; kayıt ve arama tamamlanır. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. `/opt/gstack` için H1'i bekler; `libmnl-dev` ve `sip-tester` geliştirmede kullanıcı dizinine açılır, gerçek kurulumları H1'dedir; commit veya yama uymuyorsa betik durur; birimler `systemd-analyze verify`'dan geçer; `gen_site.py` bozuk `site.yaml`'da çıktıyı siler ve 1 döner; günlükte `ck`, `ik` ve nonce yok |
 
 #### J1 · `CudaL1` temeli: tanımlayıcı, çizge, konak yürütücüsü
@@ -654,8 +654,8 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Bağımlı | P2, T1, T3 |
 | Belge | `phy.md` 2.1, 2.2, 3.4, 4.2 |
 | Arayüz | Kodlayıcı (I_IL, n_PC), CRC yardımlı SCL (L = 8), (32, K) blok kodu |
-| Test, bağımsız referans | T1 ve Sionna Polar vektörleri; çözücü T3'ün SC çözücüsüyle. Kazanç, SC eğrileri `tests/vectors/decoders/polar_bler.vec`'te duran altı UCI kodunda ölçülür (K = 18, 25, 33, 51, 111, 311; E = 64–1000; AWGN, QPSK). SC'nin BLER = 10⁻² noktaları bu eğrilerden sırayla 0,98, −0,91, −3,46, 1,64, −1,09, 0,16 dB'dir (log BLER'de doğrusal ara değer). Eşiğin gerekçesi: bu noktada SC eğrisinin eğimi 0,64–1,65 onluk/dB'dir, 0,3 dB aşağıda SC'nin BLER'i 1,6–3,1 katına çıkar; 100 hatayla ölçülen noktanın belirsizliği ise 1/(√100 · ln 10 · eğim) = 0,03–0,07 dB'dir. Ön ölçüm (kayan noktalı min-sum SCL, L = 8, CRC yardımlı): altı kodda 1,1–2,1 dB kazanç; eşik hepsinde uygulanır. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. Tüm K ve E uçlarında kodlayıcı bit eşit; SCL (L = 8), altı kodun her birinde BLER = 10⁻²'de SC'den en az 0,3 dB iyi: SC'nin 10⁻² noktasının 0,3 dB altındaki SNR'de BLER ≤ 10⁻² |
+| Test, bağımsız referans | T1 ve Sionna Polar vektörleri; çözücü T3'ün SC çözücüsüyle. Kazanç, SC eğrileri `tests/vectors/decoders/polar_bler.vec`'te duran altı UCI kodunda ölçülür (K = 18, 25, 33, 51, 111, 311; E = 64–1000; AWGN, QPSK). Kod başına ön ölçüm ve sınır `phy.md` 8.2'de, "SCL kazancı"ndadır. |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. Tüm K ve E uçlarında kodlayıcı bit eşit; SCL (L = 8) altı kodun her birinde `phy.md` 8.2'deki sınırı tutar: BLER = 10⁻²'de SC'ye kazancı, kayan noktalı SCL L = 8 ön ölçümünün en çok 0,2 dB altındadır; L = 2'ye düşürülmüş çözücü bu testten kalır |
 
 #### P8 · Kanal kestirimi ve eşitleme
 
@@ -700,10 +700,10 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Amaç | Bağlantı kurma, güvenlik, yetenek, yeniden yapılandırma, bırakma, yeniden kurma. |
 | Yazar | `src/ran/rrc/ue/`, `tests/ran/rrc_ue/` |
 | Bağımlı | R6, R4 |
-| Belge | `ran-protocols.md` 6.2, 6.3, 6.4, 6.5, 6.6, 6.7 |
+| Belge | `ran-protocols.md` 2.6, 2.12, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 10.2 |
 | Arayüz | `IRrc`, CellGroupConfig ve RadioBearerConfig üretici, SRB PDCP kullanımı |
 | Test, bağımsız referans | Durum × mesaj taraması; üretilen mesajlar pycrate ile çözülüp alan alan karşılaştırılır. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. Tanımsız geçiş 0; 6.3'teki 23 adım sahte NGAP ve MAC ile baştan sona koşar |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. Tanımsız geçiş 0; 6.3'teki 23 adım sahte NGAP ve MAC ile baştan sona koşar; bağlantı kopması her durumda bayraktır: 1 s'lik koruma süresi durur (toplam ≤ 10 s), yeni istek kuyruğa girer, `RadioLinkRecovered` ile yordam kaldığı yerden sürer (6.6) |
 
 #### R10 · NGAP yordamları
 
@@ -714,7 +714,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Bağımlı | R7, C8 |
 | Belge | `ran-protocols.md` 7.1, 7.2, 8.3 |
 | Arayüz | `INgap` |
-| Test, bağımsız referans | SCTP üzerinden, testte yazılmış basit bir AMF; kopma ve yeniden bağlanma aralıkları; bilinmeyen yordamda zarfın kritikliğine göre Error Indication veya yok sayma (`read_ngap_envelope()`). Bağımsız AMF'ler I2'dedir. |
+| Test, bağımsız referans | SCTP üzerinden, testte yazılmış basit bir AMF; kopma ve yeniden bağlanma aralıkları; ikinci `on_connected()` kopma sayılır; 2'den az akışta ve `send()` `false` dönünce ilişki kapanır; bilinmeyen yordamda zarfın kritikliğine göre Error Indication veya yok sayma (`read_ngap_envelope()`); NG SETUP REQUEST'e 10 s içinde yanıt gelmezse ilişki kapanır ve yeniden bağlanılır. `on_message()` içinde `close()` çağrılabilir; uç yalnız `on_closed()`'da veya `on_readable()` döndükten sonra yıkılır ya da yeniden kurulur, testi yazılır. Bağımsız AMF'ler I2'dedir. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. 7.2'deki her yordamın başarı ve başarısızlık yolu testli |
 
 #### R16 · `ran-up` döngüsü
@@ -747,7 +747,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 |---|---|
 | Amaç | IMS kimlikleri, IMS vektörü, servis profili, S-CSCF adı. |
 | Yazar | `src/core/udm/hss/`, `tests/core/hss/` |
-| Bağımlı | K1, K4 |
+| Bağımlı | K1, K4, K6 |
 | Belge | `core-network.md` 3.3, 4.4, 7.4, 8.2; `ims.md` 2.1, 2.4 |
 | Arayüz | `ImsSubscriberData`, `ImsStateSink` (HSS) |
 | Test, bağımsız referans | TS 35.208 setleri; `usim` ve `isim` sayaçları; ayırma biti. |
@@ -882,10 +882,10 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Amaç | Msg1–Msg4, SIB1, SI ve paging anları. |
 | Yazar | `src/ran/mac/ra/`, `src/ran/mac/sched/broadcast/`, `tests/ran/ra/`, `tests/ran/broadcast/` |
 | Bağımlı | R8 |
-| Belge | `ran-protocols.md` 2.5, 2.6, 9.5 |
-| Arayüz | RA durum makinesi, `PrachPdu`, SIB1/paging yerleşimi |
+| Belge | `ran-protocols.md` 2.5, 2.6, 2.10, 2.12, 9.5 |
+| Arayüz | RA durum makinesi, `PrachPdu`, SIB1/paging yerleşimi, 40 ms'de bir çekişmeli PDCCH emri (hücrede Msg3 beklenirken yazılmaz) |
 | Test, bağımsız referans | Zaman çizelgesi 2.6 ve TS 38.213 8.2–8.4 sınırlarıyla testte ayrı hesaplanır. SIB1, SI, RAR, çağrı ve Msg4, SSB slotuna denk gelince SSB'nin değdiği RB'leri almaz (`ran-protocols.md` 2.4). |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. Çekişme, Msg3 yeniden iletimi, C-RNTI CE ve kaynak yenileme yolları testli |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. Çekişme, Msg3 yeniden iletimi, C-RNTI CE ve kaynak yenileme yolları testli; kopmuş UE'nin Msg3'ü nedene göre yanıtlanır veya yanıtsız kalır, `RlcMaxRetx` ve `StopCell`'de ilk Msg3'ten sonra 1,2 s o C-RNTI'ye PDCCH 0; RA sürerken yazılan emir 0 |
 
 #### K10 · SMF: GBR akış ve ağdan değiştirme
 
@@ -930,9 +930,9 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Amaç | SCTP sunucusu, NGAP mesajları ↔ 5GMM/SMF. |
 | Yazar | `src/core/amf/ngap/`, `tests/core/amf_ngap/` |
 | Bağımlı | K9, C7, C8 |
-| Belge | `core-network.md` 1.2, 7.2, 7.4; `ran-protocols.md` 8.3 |
+| Belge | `core-network.md` 1.2, 7.2, 7.4; `ran-protocols.md` 7.1, 8.3 |
 | Arayüz | NGAP dağıtıcısı, UE NGAP bağlamı, paging, Overload |
-| Test, bağımsız referans | pycrate ile kurulmuş gNB mesajları; R7/R10 kodu kullanılmaz. Bağımsız gNB'ler I1'dedir. |
+| Test, bağımsız referans | pycrate ile kurulmuş gNB mesajları; R7/R10 kodu kullanılmaz. İkinci `on_connected()`: UE'ler CM-IDLE olur, NG SETUP beklenir; 2'den az akışta ve `send()` `false` dönünce ilişki kapanır. `on_message()` içinde `close()` çağrılabilir; uç yalnız `on_closed()`'da veya `on_readable()` döndükten sonra yıkılır ya da yeniden kurulur, testi yazılır. Bağımsız gNB'ler I1'dedir. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. 1.2'deki yordamların NGAP yanı testli; çözülemeyen mesaj ilişkiyi kapatmaz |
 
 #### K15 · Diameter: Cx ve Rx sunucusu
@@ -1100,10 +1100,10 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Amaç | SLOT bağlamının birleştirilmesi: bildirimler, RLC, çizelgeleme, L1 istekleri; MAC `pcap`. |
 | Yazar | `src/ran/mac/slot/`, `src/ran/mac/pcap/`, `tests/ran/mac_slot/` |
 | Bağımlı | R3, R11, R12 |
-| Belge | `ran-protocols.md` 2.1, 9, 10.2, 10.3, 11, 13.1, 13.3; `phy.md` 6.1, 6.4 |
-| Arayüz | `ran-slot` iş işlevi, `IPhyPort` kullanıcısı, Wireshark MAC-NR çerçevesi |
+| Belge | `ran-protocols.md` 2.1, 2.12, 9, 10.2, 10.3, 11, 13.1, 13.3; `phy.md` 6.1, 6.4 |
+| Arayüz | `ran-slot` iş işlevi, `IPhyPort` kullanıcısı, Wireshark MAC-NR çerçevesi. UL PDU'sunun `Error`'ı `Crc`'den (PUCCH'te `Uci`'den) önce gelir (`phy.md` 6.1) |
 | Test, bağımsız referans | 10⁶ slot: rastgele UE, HARQ hatası, SR/BSR, `LateRequest` ve `SlotMissed`; R8'in çakışma denetçisi. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 13.1'in zamanlayıcı ve HARQ satırları geçer; `SlotMissed` alan slotun `Dtx`'i OLLA, AL ve bağlantı hatası sayacına yazılmaz; slot işi ≤ 100 µs ortalama, ≤ 300 µs en kötü (hedef) ölçüldü |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 13.1'in zamanlayıcı, HARQ ve bağlantı kopması satırları geçer; `RadioLinkFailure` kopma başına bir kez, `RadioLinkRecovered` ilk `tb_ok` PUSCH'ta yazılır; `SlotMissed` alan slotun `Dtx`'i OLLA, AL ve bağlantı hatası sayacına yazılmaz; slot işi ≤ 100 µs ortalama, ≤ 300 µs en kötü (hedef) ölçüldü |
 
 #### V2 · Zamanlayıcı: GBR ve DRX
 
@@ -1125,7 +1125,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Yazar | `src/core/app/`, `configs/core/`, `tests/core/app/` |
 | Bağımlı | C3, C4, K3, K5, K6, K7, K8, K10, K11, K12, K13, K19, S6 |
 | Belge | `core-network.md` 7.1, 7.2, 7.3, 7.5, 8.2; `platform.md` 2.4 |
-| Arayüz | `gstack-core`, `--print-net`; IMS'siz çalışır, `dia` K18'de bağlanır |
+| Arayüz | `gstack-core`, `--print-net`; IMS'siz çalışır, `dia` K18'de bağlanır. `zero_openssl_memory()` (`security/openssl_memory.h`) açılışta, OpenSSL'den önce çağrılır; hata döndürürse süreç çıkar |
 | Test, bağımsız referans | Sahte gNB (S6) ile kayıt, iki oturum, veri, idle, paging; açılışın her adımında hata. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `core-upf` F10: soket, TUN ve `epoll` dışında `rt_guard` ihlali 0 · bağımsız denetim kapandı. SIGTERM yolu ve 7.5'in her denetimi testli; veri oturumu `unshare -Urn` içinde iki yönde geçer |
 

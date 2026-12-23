@@ -302,6 +302,13 @@ DMRS konumları, tip A, l0 = 2, slot sonuna kadar uzanan tahsis ([211] Tablo 7.4
   - `new_data = false`: yeniden hesaplanmaz. Ayrılmış MCS'te (tablo 1: 29–31, tablo 2: 28–31) TBS aynı TB'nin son geçerli DCI'sından ([214] 5.1.3.2), BG ilk iletimin R'sinden ([212] 7.2.2) gelir. L1 yalnızca bölütlemenin geçerliliğini denetler (BG ∈ {1, 2}, bölüt boyu tam sayı, C ≤ `kMaxCb`).
   - Aynı kural PUSCH için geçerlidir ([214] 6.1.4.2, [212] 6.2.2).
 
+  L1'in yeniden hesabında iki girdi PDU'nun öbür alanlarından çıkmaz:
+
+| Girdi | L1'in aldığı değer | L2 ve RRC için sonucu |
+|---|---|---|
+| N_oh (`xOverhead`) | 0 | RRC `xOverhead`'i ne `PDSCH-ServingCellConfig`'te ne `PUSCH-ServingCellConfig`'te yapılandırır (karar). Yapılandırılmamışsa ve SI-, RA-, P-RNTI'da değer zaten 0'dır ([214] 5.1.3.2) |
+| S (TB ölçeklemesi) | `PdschPdu.tb_scaling`: 0, 1, 2 → 1; 0,5; 0,25; N_info = S·N_RE·R·Q_m·υ | Alan, DCI 1_0'ın "TB scaling" alanıdır ([214] Tablo 5.1.3.2-2). Yalnız RA-RNTI ve P-RNTI'da 0'dan farklı olabilir; PUSCH'ta ölçekleme yoktur (S = 1) |
+
 ### 2.4 CSI-RS ve TRS
 
 | Sinyal | Yapılandırma | Kaynak |
@@ -584,7 +591,7 @@ MCS 27, 256QAM, tüm PRB'ler (hesap; satır / kenar):
 ```cpp
 inline constexpr size_t kMaxCb = 16, kMaxLdpcJobs = 32;      // src/phy/common/limits.h
 enum class CbStatus : uint8_t { Ok, CrcFail, NotDecoded };   // NotDecoded: süre sınırı, iptal veya arka uç hatası
-enum class CbCrc    : uint8_t { Crc24B, Crc24A, Crc16 };     // C > 1: Crc24B; C = 1: TB CRC'si
+enum class CbCrc    : uint8_t { Crc24B, Crc24A, Crc16 };     // src/phy/common/cb_crc.h (cuda da kullanır); C > 1: Crc24B; C = 1: TB CRC'si
 struct LdpcCodeBlock {
   const int8_t* llr;                 // HARQ tamponu, n_cb LLR; arka uç değiştirmez
   uint8_t*      bits;                // tb_ul blokunda out_bits/8 baytlık aralık
@@ -648,8 +655,9 @@ template <class Fits> void raise_ul(UlPlanSlot& running, uint8_t max_iterations,
 - **Sonuç** (`fits` tuttuğu sürece): TB'lerin tümü 4 yinelemeyle birlikte sığıyorsa hiçbiri süre sınırına düşmez; en düşük sınır olabilecek en yüksek değerdedir; artan pay öndeki slota gider. Tek TB'ye bakan kural ("bu TB'ye sığan en büyük sınır") öndeki slota fazlasını verip arkadakini düşürür.
 - u + 1 için kabul ve sınır geçicidir: yalnız u'nun ne kadar kullanabileceğini belirler. u + 1'in kendi planı, o slot gönderilirken kurulur.
 - **Yükseltme:** `raise_ul`, süren slot arka uçta **tek başına kaldığında** çağrılır: öndeki slotun son işi bitince veya u + 1 gönderilemeyince (kayıp örnek). Sınır yalnız yükselir. Sınırında durmuş CB yeniden başlamaz.
-- **Denetim sayısı** ≤ 31 (hesap: 5 ortak sınır + 2 slot · 8 TB + 5 + 5 yükseltme); yük sığıyorsa 1.
+- **Denetim sayısı** ≤ 31 (hesap: 5 ortak sınır + 2 slot · 8 TB + 5 + 5 yükseltme); yük sığıyorsa 1. Bunun koşulu, yineleme azalınca işin daha geç bitmemesidir. En erken bitene atama koşulu nadiren bozar; o zaman üst sınır 34'tür (hesap: 5 + 16 + 5 + 2 · 4 yükseltme).
 - Kanıt: 5 işçili CPU ölçütüyle, slot başına 1–5 TB'li 20 000 rastgele durumda (4…8)² sınırın tümü tarandı. İki slotun 4 yinelemeyle sığdığı 13 473 durumda düşen TB 0'dır; en düşük sınır bir durum dışında taramanınkine eşittir (o durumda en erken bitene atama, yineleme artınca daha kısa sürer). GPU ölçütüyle: `orin-nx.md` A.8.
+- Aynı nedenle iki slot 4 yinelemeyle sığmazken yalnız daha yüksek bir çift sığabilir; plan o durumda da TB düşürür. Kural değişmez (karar): slot başına 112 CB'ye kadar 100 000 rastgele durumda 6 kez görüldü, varsayılan `ul_max_cb_per_slot` = 14 ile 100 000 durumda düşen TB 0'dır (hesap).
 
 | Arka uç | Çekirdek | Yürütme |
 |---|---|---|
@@ -754,7 +762,7 @@ Tablo 5.3.1.2-1 V17.13.0'dan betikle ayrıştırıldı: 0…1023'ün permütasyo
 
 ### 4.3 CRC, karıştırma, modülasyon
 
-- **CRC** ([212] 5.1: 24A, 24B, 24C, 16, 11, 6): x86-64'te 256 bitlik `VPCLMULQDQ`, aarch64'te 128 bitlik polinom çarpımı (uzantı bayrağı `orin-nx.md`'de) ile katlama, ardından 128 bite indirgeme ve Barrett indirgeme; yöntem [CRC]. 64 bayttan kısa bloklarda tablo tabanlı yol. Katsayılar derleme anında (`constexpr`) polinomdan üretilir.
+- **CRC** ([212] 5.1: 24A, 24B, 24C, 16, 11, 6): x86-64'te 256 bitlik `VPCLMULQDQ`, aarch64'te 128 bitlik polinom çarpımı (uzantı bayrağı `orin-nx.md`'de) ile katlama, ardından 128 bite indirgeme ve Barrett indirgeme; yöntem [CRC]. Ayrı tablo yolu yoktur: tablo yalnız birkaç baytlık girdide ve birkaç nanosaniye hızlıdır (`phy_crc_bench`). Katsayılar derleme anında (`constexpr`) polinomdan üretilir.
 - **Gold dizisi** ([211] 5.2.1): x1 ve x2 durumu 1600 adım ileri `GF(2)` matris atlamasıyla kurulur; üretim 64 bitlik sözcüklerle. x1(1600…) herkes için ortak ve önceden hesaplıdır.
 - **Karıştırma:** DL'de paketli bitlerde XOR; UL'de LLR işaret çevirme.
 - **Modülasyon:** Q_m bitlik indeksle tablo; `cf32` çıkış, güç ölçeği tabloya gömülü.
@@ -1003,7 +1011,7 @@ n: slottaki PUCCH ile UCI'lı PUSCH sayısının toplamı. Bir UE'nin UCI'si PUS
 2. **Dağıtım:** işçi başına ayrı kuyruk, ölçülen hızla en erken bitirene atama (aşağıda). Plan, slotun ilk TB'si gönderilmeden kurulur (kural 4); kabul edilen TB'ler `UlTtiRequest.pusch` sırasıyla, ters RM'si biter bitmez gönderilir. Liste sırası L2'nin öncelik sırasıdır.
 3. **Yineleme:** üst sınır her TB'de `ldpc_max_iterations` = 8; CB CRC'si tutunca durur. Bir slotun bütün TB'leri aynı sınırla çözülür.
 4. **Aşırı yük, ortak plan:** t_son = T(`pusch_due`) − 180 µs (hesap: 30 bildirim + 150 uyanma); `LdpcJob.deadline_ns` budur (4.1). `l1-ul` her UL slotunda, PUSCH kestirimi ve UCI bitince (3.3, adım 10), `plan_ul`'u (4.1) o slot ve sonraki UL slotu için birlikte çağırır; planın sınırı t_son − 60 µs'dir. Kabul edilen TB'lerin sınırı plandan gelir, kabul edilmeyen TB yalnızca birleştirilir ve `deadline_hit` ile bildirilir. Son sınırı 8'in altında kalan her TB'de `ldpc_iter_capped` artar. 7 ve 6 yinelemenin bedeli 5.3'tedir: 37 ve 46 satırda ölçülen noktalarda 0; 28 satırda 1,5 dB'de BLER 0 → 0 / 0,040, 1,0 dB'de 0,405 → 0,848 / 0,995. Olağan işleyişte sınır 8 kaldığından bu bedel ödenmez.
-   - **60 µs plan payı** (karar) takvime yazılmayan üç şeyi karşılar: planın kendi süresi (yük sığarken ≤ 1,3 µs, en çok 41 µs; ilk TB'nin gönderilmesini geciktirir), önceki slotun TB CRC ve bildirimi (30 µs; CPU 0'daki işçiyi keser) ve çalmanın tahminden sapması. Üçünün toplamı 60 µs'yi aşabilir, ama ilk ikisi beş işçiden yalnız birini geciktirir. Hızın bilindiği 10 240 durumda 60 µs ile hiçbir CB 4 yinelemenin altında kalmaz, 50 µs ile 9 TB'de kalır (yukarıda).
+   - **60 µs plan payı** (karar) takvime yazılmayan üç şeyi karşılar: planın kendi süresi (yük sığarken ≤ 1,3 µs, en çok 45 µs; ilk TB'nin gönderilmesini geciktirir), önceki slotun TB CRC ve bildirimi (30 µs; CPU 0'daki işçiyi keser) ve çalmanın tahminden sapması. Üçünün toplamı 60 µs'yi aşabilir, ama ilk ikisi beş işçiden yalnız birini geciktirir. Hızın bilindiği 10 240 durumda 60 µs ile hiçbir CB 4 yinelemenin altında kalmaz, 50 µs ile 9 TB'de kalır (yukarıda).
 5. **Süre sınırı çözmenin bitişini kapsar.** Kararı, CB'yi alan işçide çalışan görev verir; havuz CB durumu yazmaz:
    - *Başlatma:* CB, güncel `iteration_limit` ile t_son'a yetişiyorsa başlar. Yetişmiyorsa ama 4 yinelemeyle yetişiyorsa yine başlar. 4 yinelemeyle de yetişmiyorsa görev onu `NotDecoded` yazar ve tamamlar. İşçi bu CB'yi almadan önce, onu yetiştirebilecek başka işçiye bırakır (işçi döngüsü, adım 1).
    - *Süren CB:* bir sonraki yineleme t_son'dan sonra bitecekse CB yineleme sınırında bırakılır, CRC'si tutmamışsa `NotDecoded` olur. Sonraki yinelemenin süresi iki değerin büyüğüdür: modeldeki yineleme süresi · r_i ([çevrim(8) − çevrim(4)]/4) ve bu CB'nin şimdiye kadarki en kısa yinelemesi. En kısası alınır, çünkü kesinti yalnız denk geldiği yinelemeyi uzatır.
@@ -1035,7 +1043,7 @@ Gönderimde her CB için, sırayla:
 | Yükseltmeden sonra kuyruk | Yayımlanmış iş değişmez: çevrimleri ve b, gönderimdeki sınırındır. Bundan sonra yalnız çalma kararında kullanılırlar; görev gerçek sınırı `iteration_limit`'ten okur. Yükseltilen slot havuzda tek olduğundan sonraki planın son_i'si etkilenmez (sonraki UL slotu en erken 2,5 ms sonradır) |
 
 **Hesap maliyeti** (ölçüm, CPU 0, 2,1 GHz; ortanca; CPU 6'nın takviminde 19 pencere): sığma denetimi başına slotta 1 TB / 14 CB ile 0,5 µs, 8 TB / 16 CB ile 1,3 µs, 8 TB / 128 CB ile 4,3 µs (`g++ -O2 cost.cpp`; taslak depoda değildir).
-- Yük sığarken tek denetim yapılır: ≤ 1,3 µs. Taranan aşırı yüklerde iki slotun planı birlikte en çok 14 denetimdir (7 µs). Üst sınır 31 denetim, varsayılan `ul_max_cb_per_slot` = 14 ile 41 µs'dir (hesap: 31 · 1,3); buna yalnızca TB düşürülürken yaklaşılır.
+- Yük sığarken tek denetim yapılır: ≤ 1,3 µs. Taranan aşırı yüklerde iki slotun planı birlikte en çok 14 denetimdir (7 µs). Üst sınır 34 denetim (4.1), varsayılan `ul_max_cb_per_slot` = 14 ile 45 µs'dir (hesap: 34 · 1,3); buna yalnızca TB düşürülürken yaklaşılır.
 - **Taşma:** `kMaxPlanTb`, `kMaxPusch`'a eşittir ve grup sayısı ≤ 16'dır; taşma olmaz. Plan kabul ettiği halde `submit` yer bulamazsa TB `false` yoluyla kapanır (aşağıda, derinlik 128).
 
 **Sonraki slotun isteği `l1-ul`'a nasıl ulaşır.** `l1-rx`, slot u'nun işini yazarken T(u + 1) geçmiştir. u + 1 UL slotuysa onun geç istek denetimini (6.4) o anda yapar ve isteğin kopyasını `UlSlotJob.next`'e koyar (6.1).
@@ -1173,32 +1181,37 @@ Halkalar (`SpscRing`, her birinin tek üreticisi ve tek tüketicisi vardır):
 | `ind_ul` | `l1-ul` → `ran-slot` | `PhyIndication`: Crc, RxData, Uci, Error | 512 |
 | `ind_dl` | `l1-dl` → `ran-slot` | `PhyIndication`: Control, Error | 64 |
 | `ind_tx` | `radio-tx` → `ran-slot` | `PhyIndication`: Error (`SlotMissed`, 6.4) | 16 |
-| `l1_ctl` (L1 içi) | `l1-dl` → `l1-rx` | Config, Start, Stop (6.4) | 4 |
+| `l1_ctl` (L1 içi) | `l1-dl` → `l1-rx` | `L1Control`: Config, Start, Stop (6.4), Step (6.5) | 4 |
 | `ul_job` (L1 içi) | `l1-rx` → `l1-ul` | `UlSlotJob` (aşağıda) | 8 |
 | `grid_free` (L1 içi) | `l1-ul` → `l1-rx` | Boşalan ızgaranın numarası, `uint8_t` | 8 |
-| `l1_ack` (L1 içi) | `l1-ul` → `l1-dl` | Kontrol işleminin bittiği | 4 |
+| `l1_ack` (L1 içi) | `l1-ul` → `l1-dl` | Biten kontrol işlemi, `L1Control::Type` | 4 |
+| `l1_step` (L1 içi) | `L1::step`'i çağıran → `l1-dl` | `dl_due`, `SlotPoint`; yalnız adımlı kip (6.5) | 1 |
 
 - DL, UL DCI ve TB başvuruları tek `DlSlotRequest` elemanıyla yazılır; L1 yarım slot görmez.
 - **`UlTtiRequest`'in yolu:** `l1-rx` PRACH'i işler ve isteğin tamamını, `harq_release` dahil, `ul_job` ile slot sırasıyla `l1-ul`'a geçirir. `l1-ul` her işte önce `harq_release`'i, sonra PUCCH'i, sonra PUSCH'u işler (5.4).
 - **Slot tikini yalnızca `radio-rx` üretir:** slot n − 1'in son örneğini alınca `Slot` elemanını `ind_slot`'a yazar (`platform.md` 2.6). `radio-rx`'in gövdesi ve tik üretimi `src/gnb`'dedir; L1, tikin kaynağını bilmez. `l1-rx` seçilmedi: o anda son sembolün FFT'si veya PRACH ile (≤ 150 µs) meşgul olabilir ve gecikme doğrudan DL payından düşer. Tik örnek sayacından türetilir; kayıp örnekte de gelir.
 - LDPC arka ucu halkaya yazmaz; sonuç tamamlanma işiyle `l1-ul`'a döner (4.1).
-- Aynı PUSCH'ta `RxData`, `Crc`'den hemen sonra gelir ve aynı `handle`'ı taşır.
+- Aynı PUSCH'ta `RxData`, `Crc`'den hemen sonra gelir ve aynı `handle`'ı taşır. Bir UL PDU'sunun `Error`'ı (`InvalidPdu`, `PoolExhausted`) o PDU'nun kapanış elemanından **önce** yazılır: PUSCH'ta `Crc`'den, PUCCH'te `Uci`'den. Sonra yazılsaydı `Crc`'yi alıp halkayı boş gören L2 `PoolExhausted`'ı kaçırır, sonucu OLLA'ya yanlış yazardı.
 - `ran-slot`'u iki olay uyandırır: `ind_slot`'a yazılan tik ve `ind_dl`'ye yazılan `Control` (Start öncesi ve Stop sonrası tik yoktur). Hücre dururken L2'nin kendi komut halkasına (`l2_cmd`) yazılması da uyandırır (`ran-protocols.md` 10.2). Diğer bildirimler uyandırmaz; tik işlenmeden önce sırayla `ind_ul`, `ind_dl`, `ind_tx` ve `ind_rx` boşaltılır.
 - `l1-rx`'i UL örnek bildirimi, `l1_ctl` ve **`phy_ul`'a yazılan her istek** uyandırır (geç istek denetimi, 6.4). `l1-dl`'yi `phy_ctl`, `phy_dl`, `l1_ack` ve kendi zamanlayıcısı uyandırır (6.4).
 
-**`UlSlotJob` ve UL ızgaraları** (`CpuL1` içi, `src/phy/processor/ul_slot_job.h`):
+**`UlSlotJob` ve UL ızgaraları** (`CpuL1` içi, `src/phy/processor/queues.h`):
 
 ```cpp
 struct CellContext;                    // Config'te kurulan değişmez tablolar
 inline constexpr uint8_t kUlGrids = 4, kNoGrid = 0xFF;
 struct UlSlotJob {
-  enum class Type : uint8_t { Slot, Late, Config, Start, Stop } type;
+  enum class Type : uint8_t { Slot, Late, Config, Start, Stop, Step } type;
   uint8_t  grid;                       // 0 … kUlGrids − 1; yalnız Slot, diğerlerinde kNoGrid
   uint32_t lost_samples;               // slottaki eksik örnek; > 0 ise her PDU NotProcessed
   bool     has_next;                   // yalnız Slot: slot + 1 UL slotudur ve isteği geldi
   const CellContext* context;          // yalnız Config
   UlTtiRequest request;                // Slot ve Late; kopyası taşınır
   UlTtiRequest next;                   // has_next ise slot + 1'in isteği: yalnız ortak yineleme planı için (5.4), işlenmez
+};
+struct L1Control {                     // l1_ctl
+  enum class Type : uint8_t { Config, Start, Stop, Step } type;
+  const CellContext* context;          // yalnız Config
 };
 ```
 
@@ -1225,7 +1238,7 @@ struct UlSlotJob {
 - Thread içinde `BufferPtr` (RAII), halkada `BufferRef` taşınır. Her `BufferRef` tam bir başvuru hakkıdır. Gönderen onu `share()` (sayaç + 1) veya `release()` (kendi hakkını verir) ile üretir; alan `BufferPtr::adopt()` ile üstlenir.
 - Halkadan alınan her `BufferRef` tam bir kez üstlenilir; mesaj geç, geçersiz veya atlanmış olsa da.
 - TB baytları yayımlandıktan sonra değişmez. Yeni TB her zaman yeni bloka yazılır; HARQ süreci eski bloku üzerine yazarak kullanmaz.
-- Bir havuzdan yalnızca sahip thread blok alır: `tb_dl` → `ran-slot`, `tb_ul` → L1'in `ind_ul`'a yazan thread'i (`CpuL1`'de `l1-ul`). Sayacı sıfırlayan thread bloku havuzun tek atomik iade yığınına koyar; sahip oradan alır (`platform.md` 4.1). İade halkası yoktur.
+- Bir havuzdan yalnızca sahip thread blok alır: `tb_dl` → `ran-slot`, `tb_ul` → L1'in `ind_ul`'a yazan thread'i (`CpuL1`'de `l1-ul`). Sayacı sıfırlayan thread bloku havuzun tek atomik iade yığınına koyar; sahip oradan alır. Sahip thread bunun istisnasıdır: kendi bıraktığı son hakta bloku atomik işlem yapmadan yerel serbest listesine koyar (`platform.md` 4.1). İade halkası yoktur.
 
 | Adım | Sayacı tutanlar |
 |---|---|
@@ -1299,12 +1312,12 @@ inline constexpr size_t kMaxPdcch = 3, kMaxDci = 16, kMaxPdsch = 8, kMaxCsiRs = 
                         kMaxPusch = 8, kMaxPucch = 32, kMaxPrach = 4, kMaxPeriodicCsiRs = 8,
                         kMaxHarqRelease = 32, kMaxUciBytes = 32;   // karar; kMaxCb api'de değildir (4.1)
 
-struct FreqAlloc  { uint8_t type; uint16_t start_rb, n_rb; std::array<uint8_t, 14> rbg_bitmap; };  // type 0: bitmap, 1: start/n
-struct ReservedRe { uint16_t start_rb, n_rb, symbol_mask, re_mask; };          // start_rb: CRB; re_mask: RB içi 12 bit
+struct FreqAlloc  { uint8_t type; uint16_t start_vrb, n_vrb; std::array<uint8_t, 14> vrb_bitmap; };  // type 0: bitmap, 1: start/n
+struct ReservedRe { uint16_t start_crb, n_rb, symbol_mask, re_mask; };         // re_mask: RB içi 12 bit
 
 // --- Yapılandırma -----------------------------------------------------------
 struct TddPattern { uint8_t period_slots, dl_slots, dl_symbols, ul_slots, ul_symbols; };
-struct CsiRsPdu   { uint16_t start_rb, n_rb; uint8_t type, row; uint16_t freq_bitmap;      // start_rb: CRB
+struct CsiRsPdu   { uint16_t start_crb, n_rb; uint8_t type, row; uint16_t freq_bitmap;
                     uint8_t l0, l1, cdm_type, density; uint16_t scrambling_id; float power_offset_db; };
 struct PeriodicCsiRs { CsiRsPdu pdu; uint16_t period_slots, offset_slots; };
 struct SsbConfig {
@@ -1315,7 +1328,7 @@ struct SsbConfig {
   float    pss_offset_db;
 };
 struct PrachConfig { uint8_t config_index, format, zcz_config, n_fdm, restricted_set, scs_mu;
-                     uint16_t root_sequence_index, freq_start_rb; };
+                     uint16_t root_sequence_index, freq_start_crb; };          // UL BWP başı + msg1-FrequencyStart
 
 struct ConfigRequest {
   uint16_t phys_cell_id;
@@ -1348,7 +1361,7 @@ struct DciPdu {
   uint16_t payload_bits; std::array<uint8_t, 18> payload;   // azami 140 bit = K_IL,max 164 − CRC 24, [212] 5.3.1.1
 };
 struct PdcchPdu {
-  uint16_t bwp_start, bwp_size;     // bwp_start: CRB
+  uint16_t bwp_start_crb, bwp_size;
   uint8_t  start_symbol, n_symbols;
   uint64_t freq_domain_bitmap;      // 6 RB; coreset0'da yok sayılır
   uint8_t  cce_reg_mapping, reg_bundle_size, interleaver_size; uint16_t shift_index;
@@ -1358,9 +1371,9 @@ struct PdcchPdu {
 };
 struct PdschPdu {
   uint16_t rnti, pdu_index; bool new_data;                  // yeniden iletimde TBS/BG yeniden hesaplanmaz
-  uint16_t bwp_start, bwp_size;                             // bwp_start: CRB
+  uint16_t bwp_start_crb, bwp_size;
   uint8_t  mcs_index, mcs_table, qam_order; uint16_t code_rate_x10240;
-  uint8_t  rv; uint32_t tb_size_bytes; uint8_t ldpc_base_graph;
+  uint8_t  rv; uint32_t tb_size_bytes; uint8_t tb_scaling, ldpc_base_graph;   // tb_scaling: 2.3
   uint32_t tbs_lbrm_bytes;                                  // L2 hesaplar (4.1); DL'de 0 geçersiz
   uint16_t data_scrambling_id; uint8_t n_layers;            // 1
   uint8_t  ref_point;               // crb0 | coreset0 (yalnız Type0-PDCCH CSS + SI-RNTI)
@@ -1369,7 +1382,7 @@ struct PdschPdu {
   FreqAlloc freq;
   bool     vrb_interleaved; uint8_t vrb_bundle_size;        // 2 | 4
   uint8_t  vrb_context;             // dedicated | css | type0_css
-  uint16_t coreset_start_rb;        // N_start^CORESET, BWP içi PRB (css, type0_css)
+  uint16_t coreset_start_prb;       // N_start^CORESET (css, type0_css)
   uint16_t n_bwp_init_rb;           // CORESET0 boyu; yoksa ilk DL BWP boyu (css, type0_css)
   uint8_t  start_symbol, n_symbols;
   bool     rate_match_ssb;
@@ -1397,7 +1410,7 @@ struct PuschUci {
 };
 struct PuschPdu {
   uint32_t handle; uint16_t rnti; uint8_t harq_id; bool new_data;
-  uint16_t bwp_start, bwp_size;
+  uint16_t bwp_start_crb, bwp_size;
   uint8_t  mcs_index, mcs_table, qam_order, rv; uint16_t code_rate_x10240;
   uint32_t tb_size_bytes; uint8_t ldpc_base_graph;
   uint32_t tbs_lbrm_bytes;                                  // L2 hesaplar (4.1); 0: LBRM kapalı
@@ -1405,15 +1418,15 @@ struct PuschPdu {
   uint16_t dmrs_symbol_mask; uint8_t dmrs_type; uint16_t dmrs_scrambling_id;
   uint8_t  n_scid, n_cdm_groups_no_data; uint16_t dmrs_ports;
   FreqAlloc freq; uint8_t start_symbol, n_symbols;
-  bool     freq_hopping; uint16_t second_hop_rb;
+  bool     freq_hopping; uint16_t second_hop_prb;
   PuschUci uci;
 };
 struct PucchPdu {
   uint32_t handle; uint16_t rnti; uint8_t format;
-  uint16_t bwp_start, bwp_size, start_rb;
+  uint16_t bwp_start_crb, bwp_size, start_prb;
   uint16_t n_rb;                    // F2: UE'nin kullandığı gerçek sayı, MAC hesaplar (3.4); F0/F1: 1
   uint8_t  start_symbol, n_symbols;
-  bool     freq_hopping; uint16_t second_hop_rb;
+  bool     freq_hopping; uint16_t second_hop_prb;
   uint8_t  group_hopping; uint16_t hopping_id; uint8_t initial_cyclic_shift, occ_index;
   uint16_t data_scrambling_id, dmrs_scrambling_id;
   uint8_t  sr_bits;                 // F0/F1: 0 | 1; F2: ⌈log2(K+1)⌉
@@ -1470,7 +1483,8 @@ struct UciEntry {
 };
 struct RachEntry { uint8_t start_symbol, fd_occasion, preamble_index;
                    uint16_t timing_advance; float snr_db, power_dbfs; };     // slot: öndizinin başladığı slot
-struct ErrorIndication { MessageId message; ErrorCode code; uint16_t rnti; uint32_t pdu; };   // pdu: handle | pdu_index | alan no
+enum class PduType : uint8_t { None, ConfigField, Ssb, Pdcch, Pdsch, CsiRs, Pusch, Pucch, Prach };
+struct ErrorIndication { MessageId message; ErrorCode code; PduType pdu_type; uint16_t rnti; uint32_t pdu; };   // aşağıda
 struct ControlResponse { MessageId message; ErrorCode code; };               // Config / Start / Stop yanıtı
 
 struct PhyIndication {
@@ -1490,18 +1504,77 @@ static_assert(std::is_trivially_copyable_v<PhyIndication> && sizeof(PhyIndicatio
 static_assert(std::is_trivially_copyable_v<DlSlotRequest> && std::is_trivially_copyable_v<UlTtiRequest>);
 ```
 
-**Bit sırası ve başlangıç noktaları:**
+**Bit sırası:**
 
 | Alan | Kural |
 |---|---|
 | `DciPdu.payload` | Bit dizisi, ilk bit en anlamlı: DCI'nin i. biti (a_i, [212] 7.3.1) bayt ⌊i / 8⌋'in 2^(7 − i mod 8) ağırlıklı bitidir. `payload_bits`'ten sonraki bitler 0 |
 | `symbol_mask`, `dmrs_symbol_mask`, `tx_active_mask` | Küme maskesi: bit l (ağırlığı 2^l) = slottaki OFDM sembolü l, 0–13; 1: sembol kümede |
 | `re_mask`, `CsiRsPdu.freq_bitmap` | Küme maskesi: bit k = RB içi alt taşıyıcı k, 0–11 (0 en düşük frekans). `freq_bitmap`'te bit i = b_i ([211] 7.4.1.5.3) |
-| `ReservedRe.start_rb`, `CsiRsPdu.start_rb` | **Ortak RB (CRB)**: Point A'dan sayılır, taşıyıcıdan veya BWP'den değil. CSI-RS'te RRC'nin `startingRB`'si ile aynıdır ([331] 6.3.2). Izgaradaki PRB = değer − `offset_to_carrier` |
-| `FreqAlloc.rbg_bitmap` | Bit dizisi, ilk bit en anlamlı: RBG r, bayt ⌊r / 8⌋'in 2^(7 − r mod 8) ağırlıklı bitidir. RBG 0 en düşük frekanstadır ve DCI alanının en anlamlı bitidir ([214] 5.1.2.2.1) |
-| `PdcchPdu.freq_domain_bitmap` | `coreset_type = other`: RRC'nin 45 bitlik `frequencyDomainResources` dizisinin tam sayı değeri: grup g (6 RB), 2^(44 − g) ağırlıklı bittir; bit 45–63 0. Grup 0'ın ilk RB'si CRB 6·⌈`bwp_start` / 6⌉'dır, gruplar artan PRB sırasındadır ([213] 10.1); ilk bitin en anlamlı olduğu [331] 6.3.2'dedir. `coreset_type = coreset0`: alan **yok sayılır** (karar); CORESET0, `bwp_start`'tan (CRB) başlayan `bwp_size` RB'nin tamamıdır, 6 RB'lik CRB ızgarasına hizalı olması gerekmez |
+| `dmrs_ports` | Küme maskesi: bit p = port 1000 + p (PDSCH) veya p (PUSCH); `n_layers` kadar bit 1'dir (ilk sürümde bir) |
+| `FreqAlloc.vrb_bitmap` | Bit dizisi, ilk bit en anlamlı: VRB n, bayt ⌊n / 8⌋'in 2^(7 − n mod 8) ağırlıklı bitidir; `bwp_size`'dan sonraki bitler 0. DCI'nin RBG bitmap'i **değildir**: RBG boyu (`rbg-Size`, [214] 5.1.2.2.1, 6.1.2.2.1) yalnız L2'de bilinir, L2 her RBG'nin bitini VRB'lerine açar. 14 bayt = 112 bit ≥ 106 VRB |
+| `SsbPdu.mib`, `SsbConfig.mib` | 24 bitlik dizinin tam sayı değeri: a_i ([212] 7.1.1), 2^(23 − i) ağırlıklı bittir; bit 24–31 0 |
+| `SsbConfig.position_bitmap` | `ssb-PositionsInBurst.inOneGroup` dizisinin tam sayı değeri: SSB i, 2^(7 − i) ağırlıklı bittir. Yalnız SSB 0: 0x80 |
+| `UciEntry.payload` | Bit dizisi, ilk bit en anlamlı: bit i, bayt ⌊i / 8⌋'in 2^(7 − i mod 8) ağırlıklı bitidir. Parçalar `bit_offset`'ten başlar |
+| TB baytları (`TxTb.tb`, `RxDataEntry.tb`) | Bit dizisi, ilk bit en anlamlı (4.1) |
+| `PdcchPdu.freq_domain_bitmap` | `coreset_type = other`: RRC'nin 45 bitlik `frequencyDomainResources` dizisinin tam sayı değeri: grup g (6 RB), 2^(44 − g) ağırlıklı bittir; bit 45–63 0. Grup 0'ın ilk RB'si CRB 6·⌈`bwp_start_crb` / 6⌉'dır, gruplar artan PRB sırasındadır ([213] 10.1); ilk bitin en anlamlı olduğu [331] 6.3.2'dedir. `coreset_type = coreset0`: alan **yok sayılır** (karar); CORESET0, `bwp_start_crb`'den başlayan `bwp_size` RB'nin tamamıdır, 6 RB'lik CRB ızgarasına hizalı olması gerekmez |
 
-Bu blok, 4.1, 5.4, 6.1 ve 6.5'teki bloklarla ve `platform.md` 4'ün bildirimleriyle birlikte g++ 11.4, `-std=c++20 -Wall -Wextra` ile derlenir (x86-64 ve aarch64). Boyutlar: `PhyIndication` 128, `DlSlotRequest` 4824, `UlTtiRequest` 2092, `UlSlotJob` 4208 bayt.
+**RB'lerin başlangıcı** (karar). Alanın adı, neye göre sayıldığını söyler; `n_*` alanları boydur. Izgaradaki PRB = CRB − `offset_to_carrier`.
+
+| Sonek | 0. RB | Alanlar |
+|---|---|---|
+| `_crb` | Point A (ortak RB) | `bwp_start_crb`; `ReservedRe.start_crb`; `CsiRsPdu.start_crb` (RRC `startingRB`, [331] 6.3.2); `PrachConfig.freq_start_crb` |
+| `_prb` | Aynı mesajın BWP'sinin ilk RB'si, `bwp_start_crb` | `coreset_start_prb`; `PuschPdu.second_hop_prb`; `PucchPdu.start_prb`, `second_hop_prb` (RRC `startingPRB`, `secondHopPRB`) |
+| `_vrb` | Aşağıda | `FreqAlloc.start_vrb`, `vrb_bitmap` |
+
+- **VRB 0** ([214] 5.1.2.2, 6.1.2.2): PUSCH'ta ve `vrb_context = dedicated` PDSCH'te BWP'nin ilk RB'sidir. `css` ve `type0_css` PDSCH'te DCI'nin geldiği CORESET'in ilk RB'sidir; `coreset_start_prb`'yi **L1 ekler** (2.3). L2 her durumda DCI'nin RIV'indeki RB_start'ı olduğu gibi yazar; RAR, SIB1, çağrı ve Msg4'te ofset eklerse tahsis iki kez kayar.
+- Tip 0 (`vrb_bitmap`) yalnız `dedicated`'dadır, `vrb_interleaved = false` ve `freq_hopping = false` iken; DCI 1_0 ve 0_0 her zaman tip 1'dir. Aksi `InvalidPdu`.
+- **PRACH:** `freq_start_crb` = UL BWP'nin ilk CRB'si + `msg1-FrequencyStart`. BWP başlangıcını L2 bir kez, yapılandırmayı kurarken ekler; `PrachPdu` BWP taşımaz. n_RA = `fd_occasion` anı, ızgaranın 12·(`freq_start_crb` + 12·n_RA − `offset_to_carrier`) + k̄ numaralı alt taşıyıcısından başlar (L_RA = 139, 30 kHz: 12 RB, k̄ = 2; [211] 5.3.2, Tablo 6.3.3.2-1). `/tests/vectors/uplink/prach.vec`'in bütün örnekleri, BWP'si taşıyıcının başında olmayan `a2_40mhz/fd1` dahil, bu formülle sınanır.
+- `second_hop_prb`, ikinci atlamanın ilk RB'sidir; PUSCH'ta (RB_start + RB_offset) mod `bwp_size` ([214] 6.3.1), hesabı L2 yapar. `freq_hopping = false` iken yok sayılır. Atlama slot içidir.
+
+**Kodlu alanlar** (karar). Sabitleri `src/phy/api/messages.h`'dedir; sayı yerine sabit kullanılır. Alan [FAPI-M]'de varsa sayısı oradandır.
+
+| Alan | Değerler | Kaynak |
+|---|---|---|
+| `FreqAlloc.type` | 0: bitmap, 1: başlangıç ve boy | [FAPI-M] `resourceAlloc` |
+| `CsiRsPdu.type` | 0: TRS, 1: NZP, 2: ZP | [FAPI-M] `CSIType` |
+| `cdm_type` | 0: yok, 1: fd-CDM2, 2: cdm4-FD2-TD2, 3: cdm8-FD2-TD4 | [FAPI-M] `CDMType`; sıra [331] 6.3.2 `cdm-Type` |
+| `density` | 0: 0,5 çift CRB; 1: 0,5 tek CRB; 2: 1; 3: 3 | [FAPI-M] `FreqDensity` |
+| `PrachConfig.format`, `PrachPdu.format` | 4: A1, 5: A2, 6: A3, 7: B1, 8: B4, 9: C0, 10: C2, 11: A1/B1, 12: A2/B2, 13: A3/B3 | [FAPI-M] `prachFormat` |
+| `restricted_set` | 0: yok, 1: A, 2: B | [FAPI-M] `restrictedSetConfig` |
+| `cce_reg_mapping` | 0: serpiştirmesiz, 1: serpiştirmeli | [FAPI-M] `CceRegMappingType` |
+| `coreset_type` | 0: `coreset0`, 1: `other` | [FAPI-M] `CoreSetType`; aşağıdaki not |
+| `precoder_granularity` | 0: REG demeti, 1: bitişik tüm RB'ler | [FAPI-M] `precoderGranularity` |
+| `mcs_table` | 0, 1, 2: [214] Tablo 5.1.3.1-1, -2, -3 | [FAPI-M] `mcsTable` |
+| `ref_point` | 0: `crb0`, 1: `coreset0` | [FAPI-M] `refPoint` |
+| `vrb_context` | 0: `dedicated`, 1: `css`, 2: `type0_css` | karar; `/tests/vectors/downlink` ile aynı |
+| `tb_scaling` | 0, 1, 2: S = 1; 0,5; 0,25 | [214] Tablo 5.1.3.2-2, DCI alanının değeri |
+| `dmrs_type` | 1, 2: yapılandırma tipi | [211] 7.4.1.1.2 (3GPP numarası; [FAPI-M] 0, 1 kullanır) |
+| `group_hopping` | 0: neither, 1: enable, 2: disable | [331] 6.3.2 `pucch-GroupHopping` sırası; `/tests/vectors/uplink` ile aynı |
+| `alpha_scaling` | 0–3: 0,5; 0,65; 0,8; 1 | [FAPI-M] `AlphaScaling` |
+
+- **`coreset_type` ve DMRS:** [FAPI-M]'in bu alandaki parantez içi DMRS açıklaması terstir (0'da CRB0, 1'de CORESET der) ve ona uyulmaz. Kural [211] 7.4.1.3.2'dedir: CORESET0'da CORESET'in ilk RB'si, diğerlerinde CRB0 (2.2).
+
+**Diğer alanlar:**
+
+| Alan | Kural |
+|---|---|
+| `TxTb.tb`, `RxDataEntry.tb` | `len` = o PDU'nun `tb_size_bytes`'ı; pencerede TB CRC'si yoktur, blokta pencerenin ardında olabilir |
+| `RxChunk` | `time`: `first_sample`'ın örnek zamanı. `first_sample`: slotun başından sayılan sıra (0 … slot boyu − 1); slotun başı, N_TA,offset kadar erken alınmış UL çerçevesine göredir (1.6). `count`: örnek sayısı; parça slot sınırını aşmaz. `lost`: bu `count` örnekten eksik olanlar; > 0 ise belleğe yazılmamıştır (`platform.md` 3.5) |
+| `TxSlot.time` | Slotun ilk örneğinin zamanı |
+| `ErrorIndication.rnti` | Hatalı PDU'nun veya DCI'nin RNTI'si; yoksa 0 |
+| `ErrorIndication.pdu` | `pdu_type`'a göre: aşağıdaki tablo |
+
+| `pdu_type` | `pdu` | Ne zaman |
+|---|---|---|
+| `None` | 0 | Hata mesajın tamamınındır: `LateRequest`, `SlotMissed`, `MsgSlotErr`, `SfnOutOfSync`, … |
+| `ConfigField` | Alanın `ConfigRequest`'teki bildirim sırası, 1'den; `tdd`, `ssb`, `prach` ve `periodic_csi_rs` birer alandır | `InvalidConfig`; `ControlResponse`'tan hemen önce `ind_dl`'ye yazılır |
+| `Pusch`, `Pucch` | `handle` | `InvalidPdu`, `PoolExhausted` |
+| `Pdsch` | `pdu_index` | `InvalidPdu` |
+| `Pdcch` | 256 · (`pdcch` listesindeki sıra) + (`dci` listesindeki sıra); liste `message`'a göre `DlTti` veya `UlDci`'dedir. CORESET geçersizse her DCI'si için bir tane | `InvalidPdu` |
+| `Ssb`, `CsiRs`, `Prach` | Listedeki sıra | `InvalidPdu` |
+
+Bu blok, 4.1, 5.4, 6.1 ve 6.5'teki bloklarla ve `platform.md` 4'ün bildirimleriyle birlikte g++ 11.4, `-std=c++20 -Wall -Wextra` ile derlenir (x86-64 ve aarch64). Boyutlar: `PhyIndication` 128, `DlSlotRequest` 4824, `UlTtiRequest` 2092, `UlSlotJob` 4208 bayt (`GSTACK_BUFFER_CHECK` = 0).
 
 **`DetState` ve L2'nin işlemi:**
 
@@ -1526,6 +1599,8 @@ Bu blok, 4.1, 5.4, 6.1 ve 6.5'teki bloklarla ve `platform.md` 4'ün bildirimleri
 | PUSCH | `harq`, `csi1`, `csi2` ayrı kodlanır ([212] 6.3.2) | parçaya göre | `Dtx`: PUSCH DTX veya parçanın korelasyonu eşik altında |
 
 ### 6.4 Zaman ve hata sözleşmesi
+
+Bu bölümün süreleri ve son anları `L1Options.realtime = true` içindir; adımlı kipte yerlerini `L1::step` alır (6.5). Hata kodları ve kapanış kuralları iki kipte aynıdır.
 
 - **DL teslim sınırı.** `DlSlotRequest`, slot n için en geç T(n) − (270 + B) µs'de gelmelidir (hesap: yayın kesimi 250 + `radio-tx` uyanması 20 + B). B, mesajdan `tx_slot`'a kadar geçen süredir, L1'in uyanması dahildir (`CpuL1` 20, `CudaL1` 37 µs). Değeri L1 arka ucu bildirir (`L1::dl_budget_us()`, 6.5); her arka ucun üst sınırı ayrıdır (`CpuL1` 220, `CudaL1` 280 µs):
 
@@ -1632,7 +1707,7 @@ Bu blok, 4.1, 5.4, 6.1 ve 6.5'teki bloklarla ve `platform.md` 4'ün bildirimleri
 |---|---|---|
 | `Ok` | MSG_OK | Mesaj geçerli |
 | `InvalidState` | MSG_INVALID_STATE | Mesaj bu durumda geçersiz |
-| `InvalidConfig` | MSG_INVALID_CONFIG | Yapılandırma geçersiz; `pdu` = alan numarası |
+| `InvalidConfig` | MSG_INVALID_CONFIG | Yapılandırma geçersiz; `ErrorIndication`'da `pdu_type = ConfigField` (6.3) |
 | `SfnOutOfSync` | SFN_OUT_OF_SYNC | `DlTtiRequest` beklenmeyen SFN/slot taşıyor |
 | `MsgSlotErr` | MSG_SLOT_ERR | `DlTtiRequest` / `UlTtiRequest` biçimi geçersiz; UL'de her PDU `NotProcessed` ile kapatılır |
 | `BchMissing` | MSG_BCH_MISSING | SSB slotunda `SsbPdu` yok; SSB saklanan MIB ile yine yayınlanır |
@@ -1664,6 +1739,7 @@ struct L1Options {                     // açılışta sabitlenir; bellek ve pla
   uint16_t max_fft_size;               // 1536
   uint32_t max_sample_rate_hz;         // 46 080 000
   uint8_t  max_n_tx, max_n_rx;         // 1, 1 (test: 2 RX)
+  bool     realtime;                   // RadioCaps::realtime; false: adımlı kip (aşağıda)
   const rt::ThreadPlan* threads;       // L1 kendi thread'lerini adıyla bulur (platform.md 4.9)
   std::string_view ldpc_backend;       // yalnız CpuL1: "avx2" | "neon"; boşsa mimariye göre (4.1)
 };
@@ -1693,6 +1769,7 @@ class L1 {
   virtual void close() noexcept = 0;                             // Stop'tan sonra
   virtual Notifier& dl_notifier() noexcept = 0;                  // phy_ctl, phy_dl yazan uyandırır
   virtual Notifier& ul_notifier() noexcept = 0;                  // phy_ul, rx_chunk yazan uyandırır
+  virtual void step(SlotPoint dl_due) noexcept = 0;              // yalnız adımlı kip (aşağıda); biriken işin tamamını bitirir
   [[nodiscard]] virtual uint32_t dl_budget_us() const noexcept = 0;   // B ≤ arka ucun üst sınırı (6.4); Config'ten sonra geçerli
 };
 Result<std::unique_ptr<L1>> make_l1(std::string_view backend, const L1Options&);   // "cpu" | "cuda"
@@ -1701,7 +1778,7 @@ Result<std::unique_ptr<L1>> make_l1(std::string_view backend, const L1Options&);
 **Açılış sırası** (`src/gnb`):
 1. `make_l1(l1_backend, seçenekler)`.
 2. Örnek halkaları, `tb_dl` ve `tb_ul` için bellek bölgeleri (`MappedRegion`, `platform.md` 4.1): sayfa hizalı, boyu sayfanın katı. Sahibi `src/gnb`'dir. Havuzlar bölgenin aralığı üzerinde kurulur (`BufferPool::create(…, memory)`); `BufferPool::memory()` aynı aralığı verir.
-3. `open(ports)`: L1 kendi belleğini, tabloları, FFT planlarını ve thread'leri kurar; dört bölgeyi aygıtına tanıtır; `CpuL1` maliyet modelini ölçer (5.4). Hata dönerse süreç başlamaz.
+3. `open(ports)`: L1 kendi belleğini, tabloları, FFT planlarını ve thread'leri kurar; dört bölgeyi aygıtına tanıtır; `CpuL1` maliyet modelini ölçer (5.4; adımlı kipte ölçmez). Hata dönerse süreç başlamaz.
 4. `Config`, `Start` … `Stop`.
 5. `close()`: aygıtta süren tüm işleri bekler, thread'leri bitirir, tanıtımları kaldırır. Bölgeler `open` ile `close` arasında taşınmaz ve bırakılmaz.
 
@@ -1716,7 +1793,29 @@ Result<std::unique_ptr<L1>> make_l1(std::string_view backend, const L1Options&);
 
 `ConfigRequest` bir üst sınırı aşarsa reddedilir: `ControlResponse{Config, InvalidConfig}`; önceki yapılandırma değişmez. Denetlenen çiftler: `max_ue` ↔ `max_ue`; `ul_harq_processes` ↔ `max_ul_harq`; `carrier_n_rb` ↔ `max_carrier_n_rb`; `fft_size` ↔ `max_fft_size`; `sample_rate_hz` ↔ `max_sample_rate_hz`; `n_tx`, `n_rx` ↔ `max_n_tx`, `max_n_rx`. Daha küçük değer kabul edilir: 40 MHz için açılmış L1, 20 MHz hücreyi yeniden açılmadan çalıştırır.
 
-Slot yolunda sanal çağrı yoktur: üreticiler iki `Notifier`'ı `open`'dan sonra bir kez alır.
+Slot yolunda sanal çağrı yoktur: üreticiler iki `Notifier`'ı `open`'dan sonra bir kez alır. (`step` slot başına bir sanal çağrıdır, ama yalnız adımlı kiptedir.)
+
+**Adımlı kip** (`L1Options.realtime = false`; `platform.md` 3.3). Sonuç makine hızına bağlı olamaz; iki kaynağı kaldırılır: duvar saatine bağlı son anlar ve sonuçların halkaya ne zaman düştüğü.
+
+| Konu | Kural |
+|---|---|
+| Halkalar | L1, `L1Ports` halkalarını **yalnız `step` içinde** okur ve yazar; `Notifier`'ların uyandırması iş başlatmaz |
+| `step(dl_due)` döndüğünde | Çağrıdan önce halkalara yazılmış her şey işlenmiş ve sonuçları halkalardadır: `dl_due` dahil her DL slotunun `TxSlot`'u, `rx_chunk`'taki UL slotlarının tüm `Rach`, `Uci`, `Crc`, `RxData` ve `Error`'ları, kontrol isteğinin `ControlResponse`'u (istisnası "Stop" satırında). L1 sonraki `step`'e kadar boştur |
+| Adım başına UL | En çok 4 UL/S slotu (`CpuL1`'de 4 ızgara, 6.1; `CudaL1`'de 4 GPU örneği, `orin-nx.md` 4.5). Aşılırsa sonuç makine hızına bağlı olur |
+| Stop | Saat `step` içinde durduğundan, çözme sürerken gelen Stop'ta `ControlResponse{Stop}` sonraki bir `step`'e kalabilir; sürücü bunu bekler: yanıt gelene kadar saati ilerletip `step` çağırır |
+| DL'nin son anı | `step` çağrısının kendisidir. `dl_due`'ya kadar mesajı gelmemiş DL slotları, sırayla, 6.4'teki gibi L1'in durumundan kurulur ve `LateRequest` yazılır; sonradan gelen mesajları işlenmez. `Notifier::wait_until` ve "T(n) − 270 µs geçmiş" denetimi kullanılmaz; L1 hiçbir slotu gecikmeden dolayı atlamaz |
+| UL | Geç istek denetimi (6.4) slot sırasına dayandığından aynen geçerlidir |
+| Süre | L1 süre ölçmez, zamanı yalnız `L1Ports.clock`'tan okur ve o, `step` sırasında ilerlemez. İş zaman almaz: işçi havuzu işçisizdir (`platform.md` 4.3), ortak plan her TB'yi kabul eder, yineleme sınırı `ldpc_max_iterations`'tır. `deadline_hit` yalnız çağıran saati `pusch_due`'nun sınırından ileri aldıysa oluşur. Tek istisna, `HostRuntime`'a testin verdiği süre tablosudur (`orin-nx.md` 7.3): sanal bitişi `clock.now_ns()`'ten sonra olan işi `step` beklemez, sonucunu saat oraya geldikten sonraki `step` yazar |
+| İlk slot | Start'ı işleyen `step`'in `dl_due`'sundan sonraki ilk DL slotudur |
+| Çağıran | Tek thread (`src/gnb`'nin adımlı sürücüsü veya test). Çağrı sürerken halkalara kimse yazmaz, `ind_*`'yi kimse okumaz (`tx_slot` okunabilir). `rx_chunk` yalnız tam slotlar taşır. `dl_due` geri gitmez. `realtime = true` iken çağrılması tasarım hatasıdır (`fatal`) |
+| Belirlenimcilik | Aynı girdi ve aynı `step` dizisi, halka içi sıra dahil aynı çıktıyı verir. İki arka ucun aynı sırayı vermesi istenmez |
+
+`step` içindeki sıra, `CpuL1`'de `Step` elemanının kontrol zinciriyle (6.4) aynı yoldan geçmesiyle sağlanır:
+1. Çağıran `dl_due`'yu `l1_step`'e yazar ve bekler.
+2. `l1-dl`: `phy_dl`'deki mesajlar ve `dl_due`'ya kadar eksik slotlar, sonra `phy_ctl`. Böylece Stop'tan önce yazılmış DL mesajları yayınlanır. Ardından `l1_ctl` ← Step.
+3. `l1-rx`: `l1_ctl`'den aldığı her elemandan önce `rx_chunk` ve `phy_ul`'u boşaltır. `ul_job` ← Step.
+4. `l1-ul`: `ul_job`'ları ve süren çözmeleri bitirir. `l1_ack` ← Step.
+5. `l1-dl`: kontrol isteği varsa `ControlResponse`'u yazar (adımın son elemanıdır), çağıranı uyandırır.
 
 **Ortak sözleşme:**
 
@@ -1727,7 +1826,8 @@ Slot yolunda sanal çağrı yoktur: üreticiler iki `Notifier`'ı `open`'dan son
 | Sınırdan geçen veri | Yalnızca mesajlar, `rx_samples`, `tx_samples` ve TB blokları. Hepsi CPU'dan okunur ve yazılır. L1 bu bölgeleri `open`'da kendi aygıtına tanıtır; tanıtamazsa `open` hata döner, kopyalı ikinci yol yoktur |
 | L1'in içi | Izgara, kanal kestirimi, LLR ve yumuşak tampon. Yeri, düzeni ve ömrü arayüzde görünmez; hiçbir mesaj bunlara işaretçi taşımaz |
 | Görünürlük | `RxData` yazıldığında TB bloku, `tx_slot` yazıldığında slotun örnekleri CPU'da tamdır; aygıttaki iş bitmiş ve bellek eşitlenmiştir |
-| Süre | DL: son mesajdan `tx_slot`'a, uyanma dahil, ≤ `dl_budget_us()`; üst sınırı `CpuL1`'de 220, `CudaL1`'de 280 µs (6.4); UCI hedef u + 2, kesin u + 3; PRACH u + 2; PUSCH `pusch_due`; Stop ≤ 4 slot |
+| Adımlı kip | Yukarıdaki `step` sözleşmesi |
+| Süre (`realtime = true`) | DL: son mesajdan `tx_slot`'a, uyanma dahil, ≤ `dl_budget_us()`; üst sınırı `CpuL1`'de 220, `CudaL1`'de 280 µs (6.4); UCI hedef u + 2, kesin u + 3; PRACH u + 2; PUSCH `pusch_due`; Stop ≤ 4 slot |
 | Zaman | `SampleTime`, `SlotPoint` ve `SlotClock` (`src/common/time`); L1 kendi saatini tutmaz |
 
 ---
@@ -1737,7 +1837,8 @@ Slot yolunda sanal çağrı yoktur: üreticiler iki `Notifier`'ı `open`'dan son
 ```
 /src/phy
   api/          L1–L2 mesaj türleri ve l1.h (Bölüm 6)
-  common/       kaynak ızgarası, L1 sabitleri (limits.h: kMaxCb, kMaxLdpcJobs, kMaxPlanTb)
+  common/       kaynak ızgarası (resource_grid.h), L1 sabitleri (limits.h: kMaxCb, kMaxLdpcJobs, kMaxPlanTb), CbCrc (cb_crc.h),
+                1.3'ün bağıntıları ve üç koşulu (frequency.h; L2 kendi hesabını ayrıca yapar)
   sequences/    Gold, PSS/SSS, düşük PAPR, Zadoff-Chu
   crc/          CRC
   ldpc/         kodlayıcı, bölütleme, rate matching, row_set.h, ul_plan.h, decoder.h (4.1)
@@ -1749,7 +1850,7 @@ Slot yolunda sanal çağrı yoktur: üreticiler iki `Notifier`'ı `open`'dan son
   ofdm/         FFTW sarmalayıcı, modülatör, demodülatör, faz telafisi
   downlink/     ssb, pdcch, pdsch, csi_rs
   uplink/       channel_estimator, equalizer, pusch, pucch, prach, harq_buffer
-  processor/    CpuL1: thread gövdeleri, DL/UL iş grafiği, arayüz uyarlayıcı
+  processor/    CpuL1: L1 içi halkalar (queues.h), thread gövdeleri, DL/UL iş grafiği, arayüz uyarlayıcı
   cuda/         CudaL1 (orin-nx.md 4.12)
   l1_factory.cpp  make_l1
 /tests/phy, /tests/vectors, /tests/reference, /tests/bench
@@ -1763,10 +1864,11 @@ Slot yolunda sanal çağrı yoktur: üreticiler iki `Notifier`'ı `open`'dan son
 | polar | common, crc |
 | downlink | sequences, crc, ldpc, polar, modulation, common, api |
 | uplink | sequences, crc, ldpc, polar, modulation, ofdm, common, api |
-| processor | downlink, uplink, ofdm, ldpc, api |
+| processor | downlink, uplink, ofdm, ldpc, common, api |
 | cuda | common, api, `ldpc/row_set.h`, `ldpc/ul_plan.h`; yalnız tabloları: ldpc, polar (güvenilirlik dizisi, serpiştirme), sequences, crc |
 
 Kurallar:
+- Bu tablonun makinece okunan hali `src/phy/CMakeLists.txt`'teki `GSTACK_PHY_DEPS_*` ve `GSTACK_PHY_HIDDEN_*` listeleridir; `#include` yönünü CMake yapılandırırken ve `scripts/dev/check_arch.py` denetler.
 - **Bağımlılık yönü:** `src/phy` yalnızca `src/common`'a bağlıdır; `src/radio`, `src/ran` ve `src/gnb`'yi tanımaz. `radio-rx` ve `radio-tx` gövdeleri, tik üretimi ve `L1Ports`'un kurulması `src/gnb`'dedir. `SampleTime`, `SlotPoint` ve `SlotClock` `src/common/time`'dadır.
 - `processor` ve `cuda` dışındaki modüller iş parçacığını bilmez. `processor`, platformun verdiği `Executor` arayüzüne iş gönderir (tanımı platform.md); `ldpc/cpu`, kendisine verilen `WorkerPool`'a. `uplink` çözücünün yalnızca `decoder.h`'sini görür.
 - `ldpc`, `api`'ye bağlanmaz: ortak sınırlar `phy/common/limits.h`'dedir.
@@ -1840,6 +1942,7 @@ Aynı aşamadaki işler ayrı dizinlere yazar.
 | PDCCH, PDSCH, CSI-RS | OAI nrUE; NR-TM (MathWorks varsa örnek düzeyinde) | nrUE'de CRC hatası yok (gürültüsüz) |
 | OFDM, faz telafisi | OAI nrUE; NR-TM üzerinde EVM | [104] Tablo 6.5.2.2-1 |
 | LDPC çözme | Sionna kod sözcükleri + AWGN; `/tests/reference` BP | BLER = 10⁻²'de, aynı yineleme sayısındaki BP'ye kayıp ≤ 0,3 dB; altı kodun her biri ayrı (aşağıda, "LDPC kaybı") |
+| Polar çözme | `/tests/reference` SC eğrileri | BLER = 10⁻²'de SC'ye kazanç, kayan noktalı SCL L = 8'inkinin en çok 0,2 dB altında; altı kodun her biri ayrı (aşağıda, "SCL kazancı") |
 | PUSCH alma | Sionna PUSCH vericisi; OAI nrUE | 8.4 |
 | PUCCH F0, F2 | OAI nrUE | 8.4 |
 | PUCCH F1 | Telefon; OAI `nr_pucchsim` | 8.4 |
@@ -1874,6 +1977,21 @@ Aynı aşamadaki işler ayrı dizinlere yazar.
 - Ön ölçüm: T3 denetiminin Python denemesi (betik depoda değil); `int8` katmanlı ofset min-sum, LLR ölçeği 4, β = 2 (0,5 LLR), 8 yineleme, SNR başına Z_c ≥ 200'de 400, altında 3000 blok. β = 1 altı kodun hepsinde daha kötüdür (0,13–0,52 dB).
 - Sabit ofset, BG2'nin düşük hızında (R < 0,25) sınırı aşabildiği için P6, ofseti ve LLR ölçeğini orana göre seçmeyi denemek zorundadır.
 - `a3_12` bununla da 0,3 dB'yi tutmazsa yalnız bu kod için ≤ 0,5 dB kabul edilir; koşulu, aynı kodu kullanan G-FR1-A3-12'nin [104] sınırının 8.4'teki payla (≥ 0,5 dB) tutmasıdır.
+
+`L1` satırları adımlı kipte koşar (6.5): test halkaları doldurur, `step` çağırır, çıktıyı okur. Geç DL mesajı `step`'ten sonra yazılan mesajdır; süre sınırı, saat `step`'ten önce ileri alınarak sınanır.
+
+**SCL kazancı** (karar). Kazanç = BLER 10⁻²'de SC referansının SNR'si − çözücümüzün SNR'si. SC eğrileri `tests/vectors/decoders/polar_bler.vec`'tedir (AWGN, QPSK, E_s/N_0). Sınır, her kod için ön ölçümün 0,2 dB altıdır; ortalama alınmaz. 10⁻² noktaları log BLER'de doğrusal ara değerdir.
+
+| Kod (`polar_bler.vec`) | K / E | N | SC, dB | SCL L = 8 ön ölçümü, dB | Kazanç, dB | En az kazanç, dB |
+|---|---|---|---|---|---|---|
+| `a12_e64` | 18 / 64 | 64 | 0,98 | −1,09 | 2,07 | 1,87 |
+| `a19_e128` | 25 / 128 | 128 | −0,91 | −2,91 | 2,00 | 1,80 |
+| `a22_e288` | 33 / 288 | 256 | −3,48 | −5,35 | 1,88 | 1,68 |
+| `a40_e160` | 51 / 160 | 256 | 1,63 | −0,38 | 2,02 | 1,82 |
+| `a100_e512` | 111 / 512 | 512 | −1,06 | −2,60 | 1,53 | 1,33 |
+| `a300_e1000` | 311 / 1000 | 1024 | 0,16 | −0,94 | 1,10 | 0,90 |
+
+- Ön ölçüm: kayan noktalı min-sum SCL, L = 8, CRC yardımlı, sıfır kod sözcüğü (program depoda değil); nokta başına en çok 40 000 blok, 300 hatada durur.
 
 `CudaL1` LDPC düzeyinde değil `L1` satırlarıyla sınanır; GPU çekirdeklerinin bit eşitliği `orin-nx.md` 7.3'tedir. Çözülemeyen CB'lerin bitleri ve yineleme sayıları arka uçlar arasında karşılaştırılmaz.
 

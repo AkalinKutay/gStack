@@ -165,7 +165,7 @@ Kapalıyken SIP'i yalnızca hava arayüzündeki UP şifrelemesi korur (1.3); ayn
 | Kip | ESP, transport | [33.203 §6.2, §6.3, Ek H] |
 | Algoritma | **Karar:** bütünlük `hmac-sha-1-96` (anahtar IK‖32 sıfır bit), şifreleme `null`. İkisi de Rel-17 listesinde geriye uyumluluk için durur ve seçilen yazılımda vardır. SIP'in gizliliğini hava arayüzündeki UP şifrelemesi sağlar (1.3); IPsec gizliliği P-CSCF politikasıdır | [33.203 §6.2, Ek H, Ek I] |
 | Sayı | İki çift = 4 tek yönlü SA: UE istemci portu ↔ P-CSCF sunucu portu, P-CSCF istemci portu ↔ UE sunucu portu | [33.203 §7.1] |
-| Taşıma | Aynı SA'lar TCP ve UDP için ortak; takım başına 8 XFRM politikası | [33.203 §7.1], [DENEY] |
+| Taşıma | Aynı SA'lar TCP ve UDP için ortak. Yazılım takım başına 8 XFRM politikası kurar: iki UE portu × iki P-CSCF portu × iki yön; protokole göre ayırmaz. SA yalnızca standardın dört yönü için vardır, `port_uc` ↔ `port_pc` ve `port_us` ↔ `port_ps` politikalarının SA'sı yoktur | [33.203 §7.1], [KAMAILIO], [DENEY] |
 | SPI | UE iki, P-CSCF iki SPI seçer; dördü farklı olmak zorundadır (yansıtma saldırısını önler). **Karar:** P-CSCF 2^30'dan başlayarak verir; yazılım UE'nin değerleriyle karşılaştırmaz (6.4). 1–255 ayrılmıştır | [33.203 §7.1, §7.2], [RFC4303 §2.1] |
 | Portlar | P-CSCF istemci portları 5100–5163, sunucu portları 6100–6163; 5060 ve 5061 olamaz. Bu portlarda korumasız mesaj alınmaz ve gönderilmez | [33.203 §7.1] |
 | Korumasız port, P-CSCF | Yalnızca REGISTER ve korumasız mesajlara ilişkin hata mesajları kabul edilir; betik diğer istekleri atar (acil servis kapsam dışıdır) | [33.203 §7.1] |
@@ -204,6 +204,7 @@ Kapalıyken SIP'i yalnızca hava arayüzündeki UP şifrelemesi korur (1.3); ayn
 | 4 | P-CSCF→UE 200 | Yeni | Yeni takım için ayrı kayıt oluşur; giden istekler yeni SA'yı kullanır |
 | 5 | UE'den yeni SA üzerinde ilk mesaj | Yeni | UE eski SA'larını siler [33.203 §7.4.1a]. P-CSCF eski takımı, onu kuran kaydın süresi dolunca siler |
 
+- 2. satırdaki 401'i eski SA'ya betik yöneltir: `ipsec_forward` çağrılmazsa yanıt `port_ps`'ten `port_us`'a gider, bu çiftin SA'sı olmadığı için ESP'siz çıkar ya da çekirdekte atılır; UE onu alamaz ve yenileme tamamlanmaz (6.3) [DENEY].
 - Her takımın P-CSCF portları ayrıdır, XFRM politikaları çakışmadan yan yana durur. Standartta `port_ps` yenilemede değişmez [33.203 §7.4.0]; yazılım onu da değiştirir (6.4). UE başına en çok iki takım bulunur: AKA'sız yenileme takımın ömrünü ilk kurulumdan 2640 + 3240 = 5880 s'ye uzatır, üçüncü takım en erken 2 × 5280 s'de kurulur. Telefon baştan kaydolursa önceki takımı da süresi dolana kadar durur.
 - P-CSCF port çiftlerini sırayla verir ve dolu olup olmadığına bakmaz; 64 takımda bir aynı çift döner. Aynı telefonun o çiftte hâlâ duran bir takımı varsa yeni kayıt başarısız olur (4 çiftlik havuzla ölçüldü) [DENEY]; farklı telefonlar IP adresleriyle ayrılır. **Karar:** 64 port çifti. Sınır, bir takımın ömrü içinde (en çok 5880 s, 98 dakika) tüm telefonlar için 64 yeni takımdır; iki telefonun yenilemeleri bu sürede en çok 4 takım üretir.
 - Bir sonraki 401'in temizlediği takımın SPI çifti havuza dönmez; yazılım onun yerine etkin bir kaydın çiftini bırakır [KAMAILIO], [DENEY]. **Karar:** `ipsec_spi_id_range` = 200 000, yani 100 000 çift. Böylece erken bırakılan çift, sahibi yaşarken yeniden verilmez ve kayıp ancak 100 000 kayıt silme veya yanıtsız yenilemede tükenir; süreç yeniden başlayınca sıfırlanır.
@@ -559,7 +560,7 @@ make -C <derleme> -j$(nproc) all && make -C <derleme> install
 
 - Betik, alınan ağacın commit değerini sabitle karşılaştırır, farklıysa durur. Kurulum dizininin adında commit ve yama özeti (SHA-256) bulunduğu için eski sürüm yanında durur; geri dönüş, birimlerdeki yolun değiştirilmesidir.
 - Ölçüm: 56 s (yapılandırma ve `make -j12 all`), 28 modül, 18 MB; `kamailio -v` → `kamailio 6.1.6 (x86_64/linux) 45d57b`. Ölçüm x86-64 dizüstündedir; arm64 paketleri `orin-nx.md` 2.2'dedir.
-- Derleme bağımlılığı: `libmnl-dev` (Ubuntu 22.04: 1.0.4-3build2) kurulu değildir, root ile kurulur. `bison`, `flex`, `libssl-dev`, `libxml2-dev` kuruludur.
+- Derleme bağımlılığı: `libmnl-dev` (Ubuntu 22.04: 1.0.4-3build2) sistemde kurulu değildir. Geliştirmede root gerekmez: imzalı paket kullanıcı dizinine açılır; sisteme kurulum (root) `plan/roadmap.md` H1'dedir. `bison`, `flex`, `libssl-dev`, `libxml2-dev` kuruludur.
 
 ### 6.3 Yapılandırma
 
@@ -625,8 +626,9 @@ Davranışı belirleyen parametreler:
 | `ims_qos` | `include_rtcp_fd` | 1 | RTCP portu `Flow-Description`'da yer alır |
 | Çekirdek | `children`, `tcp_children` | 1, 1 | Dinleme soketi başına süreç; P-CSCF 144 süreç, 69 MB PSS [DENEY] |
 
-- `ipsec_forward` bayrakları `0x183`'tür: gelen istek telefonun en yeni SA takımından gönderilir [DENEY].
-- `ipsec_create` bayrağı 1'dir (yanıtsız takımları sil). 0 ile yenilemenin 401'i telefona ulaşmadı ve yanıtsız takım silinmedi [DENEY].
+- `ipsec_forward`, telefona giden her istekte ve **korumalı isteğin her UDP yanıtında** çağrılır: REGISTER'ın 401, 200 ve 4xx'inde, SUBSCRIBE, INVITE ve diğer isteklerin yanıtlarında. Çağrılmayan yanıt telefona ulaşmaz (2.5). 401'de `ipsec_create`'ten önce veya sonra çağrılabilir. TCP yanıtı isteğin bağlantısından döndüğü için çağrı istemez [DENEY].
+- Bayraklar `0x183`'tür. Gelen istek telefonun en yeni SA takımından gönderilir; yanıtta takımı isteğin kaynak portu seçer: eski takımdan gelen INVITE'ın 180'i, yeni takım kurulmuşken de eskisinden gitti [DENEY].
+- `ipsec_create` bayrağı 1'dir: yanıtsız takımları siler, 0 ile silinmezler. 401'in telefona ulaşması bu bayrağa değil `ipsec_forward`'a bağlıdır; bayrak 0 iken de çağrılınca ulaştı [DENEY].
 
 ### 6.4 Standarttan sapmalar ve gerçek telefon
 
@@ -639,6 +641,10 @@ Seçilen yazılımın standarttan ayrıldığı yerler ([KAMAILIO] kaynağı ve 
 | Security-Server | P-CSCF'nin desteklediği **sabit listenin tamamı**; UE seçer ve listeyi Security-Verify'da geri gönderir [24.229 §5.2.2.2], [33.203 §7.2], [RFC3329 §2.3.1] | UE'nin önerisine göre seçilmiş tek birleşim; seçim 6.2'deki yamayla düzeltilir | UE tek seçeneği alır; liste yeterlidir |
 | Security-Verify | Gönderilen listeyle karşılaştırılır, farklıysa ret [33.203 §7.2] | Karşılaştırılmaz; SPI ve portlar başlıktan okunur | Etkisi yok. Algoritma düşürme saldırısı fark edilmez; sunulan tek birleşim olduğu için düşürülecek seçenek de yoktur |
 | `port_ps` | Yenilemede değişmez [33.203 §7.1, §7.4.0] | AKA'lı her yenilemede yeni `port_ps`; AKA'sız yenilemede değişmez | Telefon yeni Security-Server'daki portu kullanırsa sorun olmaz; kullanmazsa korumasız ilk kayda döner. Kanıtlı değildir; nonce yeniden kullanımı bu yolu yarıya indirir (2.5) |
+| Yenilemede 401 ile 200 arası | Yeni SA'lar yalnızca REGISTER taşır, UE başka mesajı atar [33.203 §7.4.1a] | Gelen istek yeni takımdan gider; yenilemenin `reg` NOTIFY'ı 200'den önce gelebilir [DENEY] | Standarda uyan telefon isteği atar ve ancak yinelenince alır |
+| Yenilemenin reddi | 403 eski SA'dan [33.203 §7.4.1a] | İsteğin geldiği yeni SA'dan [DENEY] | Standarda uyan telefon yanıtı atar ve F zamanlayıcısı (64 × T1 = 128 s) dolunca korumasız ilk kayda döner [24.229 §5.1.1.4.1]; kabul eden hemen döner |
+| Telefona giden isteğin Via'sı ve Record-Route'u | `port_ps` [24.229 §5.2.6.4.3] | İkisinde de `port_pc` [DENEY] | Telefon, UDP yanıtını ve aranan taraf olarak BYE, UPDATE ve re-INVITE'ını bu porta göndermek zorunda kalır; `port_uc` → `port_pc` için SA'sı yoktur. Gerçek telefonun ne yaptığı kanıtlı değildir |
+| P-CSCF'nin kendi ürettiği 100 | Korumalı portlardan korumasız mesaj çıkmaz [33.203 §7.1] | `ipsec_forward`'dan geçmez: `port_ps` → `port_us`, ESP'siz çıkar ya da çekirdekte atılır [DENEY] | 100'ü almaz; UDP ile gönderdiği INVITE'ı ilk korumalı yanıta kadar yineler. Çözümü K16'da açıktır |
 | Korumasız REGISTER | Her zaman AKA [33.203 §7.4.0] | Nonce yeniden kullanımı açıkken eski nonce'u kabul eder [DENEY] | Etkisi yok; betikteki `integrity-protected` kuralı kapatır (2.5) |
 | Yanıtsız takımların temizliği | – | Her 401'de, hiçbir kayda bağlı olmayan SA'lar silinir. Yenileme takımı, telefon yanıtlayana kadar kayda bağlı değildir | Bir telefon 401'i almış ama yanıtlamamışken başka bir telefona 401 giderse ilkinin yeni takımı silinir ve o yenileme başarısız olur. Kaynak koddan çıkarıldı, denenmedi |
 | SPI | P-CSCF'ninkiler UE'ninkinden farklı olmalı [33.203 §7.1] | Karşılaştırılmaz | 32 bitlik rastgele çakışma; o kayıt başarısız olur, UE yineler |
@@ -649,6 +655,9 @@ Seçilen yazılımın standarttan ayrıldığı yerler ([KAMAILIO] kaynağı ve 
 | Ağın başlattığı BYE | UE'nin SA'sından gider | Arayan UE'ye korumasız 5060'tan gider; UE onu kabul etmez (`master` 817e5f3e59 ile düzelmiş) | Radyosu kopan arayan için etkisi yok; bağlıyken yalnızca ses akışını kaybeden arayanda arama açık kalırdı. **Karar:** `event_route[tm:local-request]`, giden BYE'ın soketini UE'nin SA takımına çeker. Soketin değiştiği ölçüldü [DENEY]; SA ile birlikte sınanması Dalga 3'tedir |
 | Bant genişliği yönü | UL, UE'ye gönderilen SDP'den [29.513 Tablo 7.2.3-1] | İki UE için aynı | Etkisi yok; PCF `Codec-Data`'dan hesaplar (3.3) |
 | `Codec-Data`'da SDP'nin yönü | Gerçek yön [29.214 §5.3.7] | Aranan tarafın re-INVITE'ında ters [DENEY] | Etkisi yok; PCF sahibini porttan bulur (3.3) |
+| Kapatılan medya bileşeni | Gönderilmeyen `Media-Component-Description`'ın önceki bilgisi geçerli kalır, kaldırma `Flow-Status` `REMOVED` ile bildirilir [29.214 §5.3.16] | Teklifte veya yanıtta portu 0 olan bileşeni AAR'a hiç koymaz (`ims_qos/rx_aar.c`, `add_media_components`) [KAMAILIO], [DENEY] | Etkisi yok. **Karar:** standarttan bilinçli sapılır: PCF her AAR'ı oturumun tam listesi sayar ve AAR'da olmayan bileşenin kurallarını siler; standarda uyulsaydı kapatılan medyanın 5QI 1 akışı arama bitene kadar kalırdı. SDP'siz yanıtta `Rx_AAR` çağrılmaz: modül o AAR'ı SDP'den değil kendi akış kaydından kurar, kayıt boşsa AAR bileşensiz gider ve bütün kurallar silinirdi |
+
+`ims_client` (K22) bu sapmaların telefonu etkileyen beşini adıyla bilir: `traffic_on_new_sa`, `failure_on_new_sa`, `server_port_change`, `via_port`, `route`. Varsayılanı katıdır, yani yalnızca standardı bilen telefon gibi davranır; `sip.tolerate` listesinde adı geçen sapmayla sürdürür. İki durumda da gördüğü sapmayı `deviation` olayıyla yazar.
 
 `AKAv2`'de özetteki parola RES değil, base64(HMAC(RES‖IK‖CK, `http-digest-akav2-password`))'dır ve HMAC özet algoritmasının işleviyle kurulur [RFC4169 §2.1]. `AKAv2-MD5` standardın istediği algoritma olmadığı için açılmaz.
 
@@ -701,7 +710,7 @@ Kamailio'nun M bitiyle gönderdiği, gStack'in okumadığı AVP'ler [DENEY]: AAR
 |---|---|---|---|---|
 | UAR 300 | I→HSS | User-Name (IMPI), Public-Identity, Visited-Network-Identifier, User-Authorization-Type (yoksa 0) | Aşağıdaki tablo | `ImsSubscriberData::authorize` |
 | MAR 303 | S→HSS | User-Name, Public-Identity, Server-Name, SIP-Auth-Data-Item{SIP-Authentication-Scheme, eşitlemede SIP-Authorization = RAND (16 bayt)‖AUTS (14 bayt)} | Result-Code; **User-Name ve Public-Identity** (yoksa S-CSCF 403 verir); SIP-Number-Auth-Items 1; SIP-Auth-Data-Item{SIP-Item-Number, SIP-Authentication-Scheme `Digest-AKAv1-MD5`, SIP-Authenticate = RAND‖AUTN 32 bayt ikili, SIP-Authorization = XRES ikili, Confidentiality-Key, Integrity-Key} | `auth_vector`; S-CSCF adı bu anda atanır |
-| SAR 301 | S→HSS | User-Name, Public-Identity, Server-Name, Server-Assignment-Type (ilk kayıt 1, yenileme 2, kayıt silme 5), User-Data-Already-Available | Result-Code; User-Data: `IMSSubscription` XML'i (aşağıda). Tür 1 ve 2 kayıt durumundan bağımsız kabul edilir; tür 4 ve 5'te S-CSCF adı silinir | `assign_scscf` |
+| SAR 301 | S→HSS | User-Name, Public-Identity, Server-Name, Server-Assignment-Type (ilk kayıt 1, yenileme 2, kayıt silme 5), User-Data-Already-Available | Result-Code; User-Data: `IMSSubscription` XML'i (aşağıda). Tür 1 ve 2 kayıt durumundan bağımsız kabul edilir; tür 4, 5 ve 8 kaydı ve S-CSCF adını, tür 9 ve 10 kayıt yoksa adı siler [29.228 §6.1.2.1] | `assign_scscf` |
 | LIR 302 | I→HSS | Public-Identity: `sip:+…@<alan adı>` veya `tel:+…` | Result-Code ve Server-Name; hata kodları aşağıda | `locate` |
 | RTR 304 | HSS→S | – | Ortak AVP'lere ek: **tüm** Public-Identity'ler, Deregistration-Reason{Reason-Code 0, Reason-Info}. Yalnızca kayıtlı abone için gönderilir, RTA beklenir | `deregister` |
 
@@ -715,7 +724,7 @@ UAA'nın içeriği [29.228 §6.1.1.1]:
 | Kayıt silme, atanmış S-CSCF yok | Experimental-Result 5003 | Yok |
 | Yetenek sorgusu (tür 2) | Result-Code 2001 | Yok; betik bu türü kullanmaz |
 
-İlk satır ölçüldü: I-CSCF, ad gelmeyince `s_cscf` tablosundaki S-CSCF'yi seçti [DENEY]. `authorize` bu ayrımı `ScscfInfo` ile verir: `name` boşsa atanmış S-CSCF yoktur. S-CSCF adı MAR'da atanır, SAR tür 4–5'te, RTR'de ve `link_lost`'ta silinir; bellekte tutulur, veritabanında sütunu yoktur.
+İlk satır ölçüldü: I-CSCF, ad gelmeyince `s_cscf` tablosundaki S-CSCF'yi seçti [DENEY]. `authorize` bu ayrımı `ScscfInfo` ile verir: `name` boşsa atanmış S-CSCF yoktur. S-CSCF adı MAR'da atanır, SAR tür 4, 5 ve 8'de, RTR'de ve `link_lost`'ta silinir; bellekte tutulur, veritabanında sütunu yoktur.
 
 Hata kodları [29.228 §6.1, §6.3.1], [29.229 §6.2.2]; hepsi Experimental-Result'tır, 5012 Result-Code'dur. Son sütun telefona giden SIP yanıtıdır [KAMAILIO]:
 
@@ -724,9 +733,9 @@ Hata kodları [29.228 §6.1, §6.3.1], [29.229 §6.2.2]; hepsi Experimental-Resu
 | 5001 `USER_UNKNOWN` | IMPI veya IMPU yok | UAA, MAA, SAA, LIA | 403; LIA'da 604, SAA'da 500 |
 | 5002 `IDENTITIES_DONT_MATCH` | IMPU bu IMPI'nin değil | UAA, MAA, SAA | 403; SAA'da 500 |
 | 5003 `IDENTITY_NOT_REGISTERED` | Kayıt silmede atanmış S-CSCF yok; aranan kayıtlı değil | UAA, LIA | 403; LIA'da 480 |
-| 5005 `IDENTITY_ALREADY_REGISTERED` | SAR'daki Server-Name atanmış olandan farklı | SAA (atanmış adla) | 500 |
+| 5005 `IDENTITY_ALREADY_REGISTERED` | SAR'daki Server-Name atanmış olandan farklı, tür 0 değil [29.228 §8.1.2] | SAA (atanmış adla; `locate` verir) | 500 |
 | 5006 `AUTH_SCHEME_NOT_SUPPORTED` | İstenen yöntem `Digest-AKAv1-MD5` değil | MAA | 403 |
-| 5012 `UNABLE_TO_COMPLY` | Veritabanı veya vektör üretimi hatası | Hepsi | UAA ve LIA'da 500, MAA'da 403, SAA'da 500 |
+| 5012 `UNABLE_TO_COMPLY` | Veritabanı veya vektör üretimi hatası; SAR tür 0'da Server-Name atanmış olan değil [29.228 §8.1.2] | Hepsi | UAA ve LIA'da 500, MAA'da 403, SAA'da 500 |
 
 5004 (dolaşım) kullanılmaz: ziyaret edilen ağ her zaman ev ağıdır.
 
@@ -778,7 +787,7 @@ Hata kodları [29.228 §6.1, §6.3.1], [29.229 §6.2.2]; hepsi Experimental-Resu
 
 ### 6.7 Yerel deney
 
-[DENEY] işaretli ifadeler, 6.2'deki commit'in bu makinede derlenip ayrı ağ ad alanında (`unshare -Urnm`) çalıştırılmasıyla ölçüldü (2026-12-23). Karşı uçlar test betikleridir: Rx/Cx sunucusu, IPsec kuran bir UE ve IPsec'siz iki SIP ucu. Gerçek telefon ve gStack çekirdeği yoktur. Yama yalnızca "Algoritma seçimi" satırında uygulanmıştır; diğer deneylerde UE tek birleşim sunar ve yama sonucu değiştirmez.
+[DENEY] işaretli ifadeler, 6.2'deki commit'in bu makinede derlenip ayrı ağ ad alanında (`unshare -Urnm`) çalıştırılmasıyla ölçüldü (2026-12-23). Karşı uçlar test betikleridir: Rx/Cx sunucusu, IPsec kuran bir UE ve IPsec'siz iki SIP ucu; tablonun son altı satırında UE, `ims_client`'tır (K22). Gerçek telefon ve gStack çekirdeği yoktur. Yama yalnızca "Algoritma seçimi" satırında uygulanmıştır; diğer deneylerde UE tek birleşim sunar ve yama sonucu değiştirmez.
 
 | Deney | Sonuç |
 |---|---|
@@ -800,6 +809,14 @@ Hata kodları [29.228 §6.1, §6.3.1], [29.229 §6.2.2]; hepsi Experimental-Resu
 | Dört kez kayıt ve kayıt silme (64 port çifti, 100 000 SPI çifti) | Hepsi 200; her turda bir takım temizlendi, biri kaldı (süresi dolana kadar) |
 | Aynı deney, 4 port çifti | Üçüncü turda aynı port çifti geldi, kayıt başarısız oldu |
 | RTR | Tüm IMPU'larla RTA 2001 ve kayıt silindi; ardından yeni ilk kayıt başarılı |
+| Yenileme, `ipsec_forward` hiçbir yanıtta çağrılmadan | UDP: 401 ve SUBSCRIBE'ın 200'ü telefona ulaşmadı, yenileme tamamlanmadı. TCP: tamamlandı |
+| Yenileme; `ipsec_forward` 401'de `ipsec_create`'ten önce, sonra, `ipsec_create` 0 iken | Üçünde de tamamlandı |
+| 401 ile 200 arasında gelen istek; o sırada eski takımdan gönderilen INVITE; reddedilen yenileme | İstek ve 403 yeni takımdan, INVITE'ın 180'i eski takımdan |
+| UDP ile INVITE | P-CSCF'nin 100'ü telefona ulaşmadı: üç koşuda ESP'siz, üçünde çekirdekte atıldı (`XfrmOutNoStates`); 183 ve 180 ulaştı |
+| İki `ims_client` arasında arama, UDP ve TCP; beş sapma `sip.tolerate`'te | Kayıt, AKA'lı yenileme, ön koşullu arama, bekletme, arama sırasında yenileme, iki taraftan kapatma ve kayıt silme tamam; RTP kaybı 0, iki uçta SA kalmadı |
+| Aynısı, `sip.tolerate` boş | Yenileme yerine korumasız ilk kayıt; aranan taraf INVITE'a yanıt gönderemedi, arama kurulmadı |
+
+Betikteki yanıt kuralı: telefondan korumalı gelen REGISTER dışındaki her istek `t_on_reply("MO")` ile iletilir; `onreply_route[MO]` yalnızca `ipsec_forward("pcscf_location", 0x183)` çağırır. REGISTER'ın yanıt kuralı aynı çağrıyı her yanıt için `ipsec_create` veya `pcscf_save`'den sonra yapar.
 
 ---
 
@@ -953,7 +970,7 @@ I1 — IMS sunucusu Kamailio'dur, ayrı süreçlerde çalışır; Rx/Cx tarafın
 | I3 | SIM'de ISIM uygulaması var mı, ARA-M yazılabiliyor mu (kart modeli)? | sysmoISIM-SJA5 benzeri, ikisi de var |
 | I4 | SMS istenecek mi? | İlk sürümde hayır |
 | I5 | Acil arama (112) desteklenecek mi? | Hayır; ağ desteklediğini bildirmez |
-| I6 | `libmnl-dev` kurulacak mı (Kamailio derlemesi, root gerekir)? | Evet |
+| I6 | `libmnl-dev` sisteme kurulacak mı (Kamailio derlemesi; kurulum root ister, geliştirmede gerekmez: 6.2)? | Evet |
 
 ### Doğrulanamadı
 
