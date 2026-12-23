@@ -1,0 +1,329 @@
+Changes to asn1c 2483a0168f2c6854f7cd59f39fd18fd9f19a8487, applied to its source before it is
+built. Each one is needed by a test in tests/common/asn1.
+
+This file contains lines of asn1c, https://github.com/mouse07410/asn1c (BSD-2-Clause). Its LICENSE:
+
+Copyright (c) 2003-2017  Lev Walkin <vlm@lionet.info> and contributors.
+Copyright (c) 2022-2026  Mouse <mouse07410@users.noreply.github.com> and contributors.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+SUCH DAMAGE.
+
+The changes:
+
+Values of a later release (asn1c_constraint.c, constraints.[ch], constr_CHOICE.c,
+NativeEnumerated.c): a received message may hold them; one of them must not make the whole message
+fail. INTEGER and SIZE outside the extension root were rejected, ENUMERATED only passed with the
+strict runtime, and nothing told the receiver.
+
+Extension at the end of a message (asn1c_save.c, asn_application.c): the strict runtime demands
+zero bits behind the last field, where TS 38.331 V17.18.0 A.3.3 puts the extension of a later
+release. So the generator runs with --strict-mode, but the runtime does not, and the same rule
+holds for the contents of an OCTET STRING (CONTAINING ...). UTF8String.c keeps its strict check
+(RFC 3629, 3).
+
+Decoder errors: UPER SEQUENCE OF with more than 200 elements that are structures
+(constr_SET_OF_uper.c); APER INTEGER (0..18446744073709551615) (INTEGER_aper.c).
+
+C++ (asn_system.h): __STDC_VERSION__ is not defined there, and SIZE_MAX was redefined to half its
+value.
+
+--- a/libasn1compiler/asn1c_constraint.c
++++ b/libasn1compiler/asn1c_constraint.c
+@@ -236,6 +236,10 @@
+     OUT("/* Constraint check succeeded */\n");
+     OUT("return 0;\n");
+     INDENT(-1);
++    if(r_value->extensible) {
++        OUT("} else if(asn_accept_unknown_value(td, sptr, ctfailcb, app_key)) {\n");
++        OUT("\treturn 0;\n");
++    }
+     OUT("} else {\n");
+     INDENT(+1);
+     OUT("ASN__CTFAIL(app_key, td, sptr,\n");
+@@ -592,6 +596,19 @@
+ 		default:
+ 			OUT("/* Constraint check succeeded */\n");
+ 			OUT("return 0;\n");
++			/* The marker extends the size or the value, not the alphabet. */
++			if((r_size && r_size->extensible)
++			|| (r_value && r_value->extensible)) {
++				INDENT(-1);
++				OUT("} else if(");
++				if(alphabet_table_compiled)
++					OUT("!check_permitted_alphabet_%d(%s) && ",
++						arg->expr->_type_unique_index,
++						produce_st ? "st" : "sptr");
++				OUT("asn_accept_unknown_value(td, sptr, ctfailcb, app_key)) {\n");
++				INDENT(+1);
++				OUT("return 0;\n");
++			}
+ 		}
+ 		INDENT(-1);
+ 	OUT("} else {\n");
+--- a/libasn1compiler/asn1c_save.c
++++ b/libasn1compiler/asn1c_save.c
+@@ -69,10 +69,6 @@
+ 
+     safe_fprintf(mkf, "// Generated automatically. Don't edit manually!\n\n");
+ 
+-    /* Persist the standards policy for every generated runtime build. */
+-    if(arg->flags & A1C_STRICT_MODE)
+-        safe_fprintf(mkf, "#define ASN_STRICT_MODE 1\n");
+-
+     /* Persist the compatibility policy for every generated runtime build. */
+     if(arg->flags & A1C_TOLERANT_UTC_TIME)
+         safe_fprintf(mkf, "#define ASN_ENABLE_TOLERANT_UTCTIME 1\n");
+--- a/skeletons/asn_application.c
++++ b/skeletons/asn_application.c
+@@ -1229,6 +1229,10 @@
+         padding = st->size * 8 - bits;
+         if(bits == 0) {
+             if(st->size != 1 || st->buf[0] != 0) goto done;
++        } else if((syntax == ATS_UNALIGNED_BASIC_PER
++                   || syntax == ATS_UNALIGNED_CANONICAL_PER)
++                  && asn_check_constraints_is_decoding()) {
++            /* A later release may extend the contained value at its end. */
+         } else if(padding > 7
+                   || (padding && (st->buf[st->size - 1] & ((1u << padding) - 1)))) {
+             goto done;
+--- a/skeletons/asn_system.h
++++ b/skeletons/asn_system.h
+@@ -141,7 +141,7 @@
+ #endif /* __GNUC__ */
+ #endif	/* MIN */
+ 
+-#if __STDC_VERSION__ >= 199901L
++#if defined(__cplusplus) || __STDC_VERSION__ >= 199901L
+ #ifndef SIZE_MAX
+ #define SIZE_MAX   ((~((size_t)0)) >> 1)
+ #endif
+@@ -161,7 +161,7 @@
+ #define RSSIZE_MAX   ((ssize_t)(RSIZE_MAX >> 1))
+ #endif
+ 
+-#if __STDC_VERSION__ >= 199901L
++#if defined(__cplusplus) || __STDC_VERSION__ >= 199901L
+ #define ASN_PRI_SIZE "zu"
+ #define ASN_PRI_SSIZE "zd"
+ #define ASN_PRIuMAX PRIuMAX
+--- a/skeletons/constraints.c
++++ b/skeletons/constraints.c
+@@ -193,3 +193,30 @@
+     constraint_check_decoding = saved_decoding;
+     return result;
+ }
++
++const char asn_unknown_value_note[] = "value of a later release";
++
++int
++asn_accept_unknown_value(const asn_TYPE_descriptor_t *td, const void *sptr,
++                         asn_app_constraint_failed_f *cb, void *key) {
++    if(!constraint_check_decoding) return 0;
++    if(cb) cb(key, td, sptr, asn_unknown_value_note);
++    return 1;
++}
++
++int
++asn_check_received_constraints(const asn_TYPE_descriptor_t *td,
++                               const void *sptr, int syntax,
++                               asn_app_constraint_failed_f *cb, void *key) {
++    int saved_syntax = constraint_check_syntax;
++    int saved_decoding = constraint_check_decoding;
++    int ret;
++
++    constraint_check_syntax = syntax;
++    constraint_check_decoding = 1;
++    ret = td->encoding_constraints.general_constraints(td, sptr, cb, key);
++    constraint_check_decoding = saved_decoding;
++    constraint_check_syntax = saved_syntax;
++
++    return ret;
++}
+--- a/skeletons/constraints.h
++++ b/skeletons/constraints.h
+@@ -49,6 +49,26 @@
+     const struct asn_TYPE_descriptor_s *td, void **sptr, int syntax,
+     asn_dec_rval_t result);
+ int asn_check_constraints_current_syntax(void);
++
++/*
++ * Values that only a later release defines: an ENUMERATED value, a CHOICE
++ * alternative, or an INTEGER or a size outside the root of an extensible
++ * constraint. A receiver accepts them and has to learn about them; a sender
++ * must not produce them.
++ *
++ * asn_check_received_constraints() validates a decoded value. It calls cb with
++ * the format asn_unknown_value_note for every such value, and with a message
++ * for the violation that makes it return -1. Values inside CONTAINING are
++ * validated but not reported: they are freed before the function returns.
++ */
++extern const char asn_unknown_value_note[];
++int asn_check_received_constraints(
++    const struct asn_TYPE_descriptor_s *td, const void *sptr, int syntax,
++    asn_app_constraint_failed_f *cb, void *key);
++/* For constraint callbacks: nonzero if the value belongs to a received value. */
++int asn_accept_unknown_value(
++    const struct asn_TYPE_descriptor_s *td, const void *sptr,
++    asn_app_constraint_failed_f *cb, void *key);
+ /* Internal dynamic context; see constraints.c. Does not enable extension encoding. */
+ int asn_check_constraints_is_decoding(void);
+ /* Family predicates include canonical variants; see their contracts in constraints.c. */
+--- a/skeletons/constr_CHOICE.c
++++ b/skeletons/constr_CHOICE.c
+@@ -133,6 +133,7 @@
+      * This never permits encoding an unselected application CHOICE. */
+     if(present == 0 && specs->ext_start >= 0 && asn_check_constraints_is_decoding()
+        && (asn_check_constraints_is_per() || asn_check_constraints_is_oer())) {
++        asn_accept_unknown_value(td, sptr, ctfailcb, app_key);
+         return 0;
+     }
+ 
+--- a/skeletons/constr_SET_OF_uper.c
++++ b/skeletons/constr_SET_OF_uper.c
+@@ -78,6 +78,7 @@
+ 
+         for(i = 0; i < nelems; i++) {
+             void *ptr = 0;
++            size_t start = pd->moved;
+             ASN_DEBUG("SET OF %s decoding", elm->type->name);
+             rv = elm->type->op->uper_decoder(opt_codec_ctx, elm->type,
+                                              elm->encoding_constraints.per_constraints,
+@@ -86,7 +87,8 @@
+                       td->name, elm->type->name, rv.code, ptr);
+             if(rv.code == RC_OK) {
+                 if(ASN_SET_ADD(list, ptr) == 0) {
+-                    if(rv.consumed == 0 && nelems > 200) {
++                    /* Constructed types do not set rv.consumed. */
++                    if(pd->moved == start && nelems > 200) {
+                         /* Protect from SET OF NULL compression bombs. */
+                         ASN__DECODE_FAILED;
+                     }
+--- a/skeletons/INTEGER_aper.c
++++ b/skeletons/INTEGER_aper.c
+@@ -100,6 +100,15 @@
+     return buf;
+ }
+ 
++/* INTEGER (0..18446744073709551615) has no specifics that say "unsigned"; its
++ * upper bound turns negative in the signed metadata. */
++static int
++aper_integer_has_unsigned_bounds(const asn_per_constraint_t *ct,
++                                 const asn_INTEGER_specifics_t *specs) {
++    return (specs && specs->field_unsigned)
++        || ((ct->flags & APC_CONSTRAINED) && ct->upper_bound < ct->lower_bound);
++}
++
+ /*
+  * Purpose: prepare the INTEGER buffer for a PER offset or signed value.
+  * Original source: asn1c INTEGER PER codec, extracted during security fixes.
+@@ -192,7 +201,7 @@
+      * aper_integer_put_offset(), which compares the span with 255.
+      */
+     if(bits == 8) {
+-        int invalid = specs && specs->field_unsigned
++        int invalid = aper_integer_has_unsigned_bounds(ct, specs)
+             ? per_unsigned_range_rebase((uintmax_t)ct->upper_bound, (uintmax_t)ct->lower_bound,
+                                         (uintmax_t)ct->upper_bound, &span)
+             : per_imax_range_rebase(ct->upper_bound, ct->lower_bound, ct->upper_bound, &span);
+@@ -225,7 +234,7 @@
+     if(code != RC_OK) return code;
+ 
+     /* Native unsigned bounds occupy signed metadata slots as bit patterns. */
+-    if(specs && specs->field_unsigned) {
++    if(aper_integer_has_unsigned_bounds(ct, specs)) {
+         uintmax_t value;
+         if(per_unsigned_range_unrebase(offset, (uintmax_t)ct->lower_bound,
+                                        (uintmax_t)ct->upper_bound, &value)
+@@ -289,7 +298,7 @@
+      * NativeInteger_store_from_INTEGER() enforces native widths afterward. */
+     if(!ct || !(ct->flags & APC_SEMI_CONSTRAINED) || ct->lower_bound == 0) return 0;
+     if(asn_INTEGER2umax(st, &offset)) return -1;
+-    if(specs && specs->field_unsigned) {
++    if(aper_integer_has_unsigned_bounds(ct, specs)) {
+         uintmax_t value;
+         if(per_umax_range_unrebase(offset, ct->lower_bound, &value)) return -1;
+         return asn_umax2INTEGER(st, value);
+@@ -391,7 +400,7 @@
+ aper_integer_in_extension(const INTEGER_t *st, const asn_per_constraint_t *ct,
+                             const asn_INTEGER_specifics_t *specs) {
+     /* Check each representation before deciding whether extension encoding is needed. */
+-    if(specs && specs->field_unsigned) {
++    if(aper_integer_has_unsigned_bounds(ct, specs)) {
+         uintmax_t value;
+         if(asn_INTEGER2umax(st, &value)) return -1;
+         if(ct->flags & APC_SEMI_CONSTRAINED) return value < (uintmax_t)ct->lower_bound;
+@@ -518,7 +527,7 @@
+     uintmax_t offset;
+     uintmax_t span;
+     /* Each helper validates bounds before performing a possibly full-width subtraction. */
+-    if(specs && specs->field_unsigned) {
++    if(aper_integer_has_unsigned_bounds(ct, specs)) {
+         uintmax_t value;
+         if(asn_INTEGER2umax(st, &value)
+            || per_unsigned_range_rebase(value, (uintmax_t)ct->lower_bound,
+@@ -574,7 +583,7 @@
+     int ret;
+ 
+     /* Convert to a checked non-negative offset before allocating its representation. */
+-    if(specs && specs->field_unsigned) {
++    if(aper_integer_has_unsigned_bounds(ct, specs)) {
+         uintmax_t value;
+         if(asn_INTEGER2umax(st, &value)
+            || per_umax_range_rebase(value, ct->lower_bound, &offset)) return -1;
+--- a/skeletons/NativeEnumerated.c
++++ b/skeletons/NativeEnumerated.c
+@@ -118,7 +118,6 @@
+         return -1;
+     }
+ 
+-#ifdef ASN_STRICT_MODE
+     /* Preserve bounded, lossless PER relay of explicit unknown-addition markers.
+      * The ordinal must follow every locally known addition; otherwise a marker
+      * would decode back as a different, known value. Other syntaxes cannot
+@@ -126,9 +125,10 @@
+     if(specs->extension > 0 && specs->extension - 1 <= specs->map_count
+        && ASN_NATIVE_ENUMERATED_IS_UNKNOWN_EXT(*native)
+        && LONG_MAX - *native >= specs->map_count - specs->extension + 1
+-       && asn_check_constraints_is_per())
++       && asn_check_constraints_is_per()) {
++        asn_accept_unknown_value(td, sptr, ctfailcb, app_key);
+         return 0;
+-#endif
++    }
+     el = INTEGER_map_value2enum(specs, *native);
+     if(el) {
+         return 0;
+--- a/skeletons/UTF8String.c
++++ b/skeletons/UTF8String.c
+@@ -215,11 +215,9 @@
+ 		}
+ 		if(value < UTF8String_mv[want])
+ 			return U8E_NOTMIN;
+-#ifdef ASN_STRICT_MODE
+         /* ISO/IEC 10646 UTF-8 uses scalar values and at most four octets. */
+         if(want > 4 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff))
+             return U8E_ILLSTART;
+-#endif
+ 		if(dst < dstend)
+ 			*dst++ = value;	/* Record value */
+ 	}
