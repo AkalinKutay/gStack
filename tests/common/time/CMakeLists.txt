@@ -1,0 +1,1 @@
+gstack_add_test(common_time_test DEPS gstack_common)
