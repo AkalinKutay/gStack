@@ -1,0 +1,1 @@
+gstack_add_test(phy_tables_test DEPS gstack_phy)
