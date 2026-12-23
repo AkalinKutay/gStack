@@ -1,0 +1,1 @@
+gstack_add_module(gstack_core_security DEPS gstack_core_api)
