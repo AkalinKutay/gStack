@@ -1,0 +1,369 @@
+message|8.2.1|AUTHENTICATION REQUEST|network to UE|56
+ie||ngKSI|M|V|1/2
+ie||Spare half octet|M|V|1/2
+ie||ABBA|M|LV|3-n
+ie|21|Authentication parameter RAND (5G authentication challenge)|O|TV|17
+ie|20|Authentication parameter AUTN (5G authentication challenge)|O|TLV|18
+ie|78|EAP message|O|TLV-E|7-1503
+message|8.2.2|AUTHENTICATION RESPONSE|UE to network|57
+ie|2D|Authentication response parameter|O|TLV|18
+ie|78|EAP message|O|TLV-E|7-1503
+message|8.2.4|AUTHENTICATION FAILURE|UE to network|59
+ie||5GMM cause|M|V|1
+ie|30|Authentication failure parameter|O|TLV|16
+message|8.2.5|AUTHENTICATION REJECT|network to UE|58
+ie|78|EAP message|O|TLV-E|7-1503
+message|8.2.6|REGISTRATION REQUEST|UE to network|41
+ie||5GS registration type|M|V|1/2
+ie||ngKSI|M|V|1/2
+ie||5GS mobile identity|M|LV-E|6-n
+ie|C-|Non-current native NAS key set identifier|O|TV|1
+ie|10|5GMM capability|O|TLV|3-15
+ie|2E|UE security capability|O|TLV|4-10
+ie|2F|Requested NSSAI|O|TLV|4-74
+ie|52|Last visited registered TAI|O|TV|7
+ie|17|S1 UE network capability|O|TLV|4-15
+ie|40|Uplink data status|O|TLV|4-34
+ie|50|PDU session status|O|TLV|4-34
+ie|B-|MICO indication|O|TV|1
+ie|2B|UE status|O|TLV|3
+ie|77|Additional GUTI|O|TLV-E|14
+ie|25|Allowed PDU session status|O|TLV|4-34
+ie|18|UE's usage setting|O|TLV|3
+ie|51|Requested DRX parameters|O|TLV|3
+ie|70|EPS NAS message container|O|TLV-E|4-n
+ie|74|LADN indication|O|TLV-E|3-811
+ie|8-|Payload container type|O|TV|1
+ie|7B|Payload container|O|TLV-E|4-65538
+ie|9-|Network slicing indication|O|TV|1
+ie|53|5GS update type|O|TLV|3
+ie|41|Mobile station classmark 2|O|TLV|5
+ie|42|Supported codecs|O|TLV|5-n
+ie|71|NAS message container|O|TLV-E|4-n
+ie|60|EPS bearer context status|O|TLV|4
+ie|6E|Requested extended DRX parameters|O|TLV|3-4
+ie|6A|T3324 value|O|TLV|3
+ie|67|UE radio capability ID|O|TLV|3-n
+ie|35|Requested mapped NSSAI|O|TLV|3-42
+ie|48|Additional information requested|O|TLV|3
+ie|1A|Requested WUS assistance information|O|TLV|3-n
+ie|A-|N5GC indication|O|TV|1
+ie|30|Requested NB-N1 mode DRX parameters|O|TLV|3
+ie|29|UE request type|O|TLV|3
+ie|28|Paging restriction|O|TLV|3-35
+ie|72|Service-level-AA container|O|TLV-E|4-65538
+ie|32|NID|O|TLV|8
+ie|16|MS determined PLMN with disaster condition|O|TLV|5
+ie|2A|Requested PEIPS assistance information|O|TLV|3-n
+ie|3B|Requested T3512 value|O|TLV|3
+message|8.2.7|REGISTRATION ACCEPT|network to UE|42
+ie||5GS registration result|M|LV|2
+ie|77|5G-GUTI|O|TLV-E|14
+ie|4A|Equivalent PLMNs|O|TLV|5-47
+ie|54|TAI list|O|TLV|9-114
+ie|15|Allowed NSSAI|O|TLV|4-74
+ie|11|Rejected NSSAI|O|TLV|4-42
+ie|31|Configured NSSAI|O|TLV|4-146
+ie|21|5GS network feature support|O|TLV|3-5
+ie|50|PDU session status|O|TLV|4-34
+ie|26|PDU session reactivation result|O|TLV|4-34
+ie|72|PDU session reactivation result error cause|O|TLV-E|5-515
+ie|79|LADN information|O|TLV-E|12-1715
+ie|B-|MICO indication|O|TV|1
+ie|9-|Network slicing indication|O|TV|1
+ie|27|Service area list|O|TLV|6-114
+ie|5E|T3512 value|O|TLV|3
+ie|5D|Non-3GPP de-registration timer value|O|TLV|3
+ie|16|T3502 value|O|TLV|3
+ie|34|Emergency number list|O|TLV|5-50
+ie|7A|Extended emergency number list|O|TLV-E|7-65538
+ie|73|SOR transparent container|O|TLV-E|20-n
+ie|78|EAP message|O|TLV-E|7-1503
+ie|A-|NSSAI inclusion mode|O|TV|1
+ie|76|Operator-defined access category definitions|O|TLV-E|3-8323
+ie|51|Negotiated DRX parameters|O|TLV|3
+ie|D-|Non-3GPP NW policies|O|TV|1
+ie|60|EPS bearer context status|O|TLV|4
+ie|6E|Negotiated extended DRX parameters|O|TLV|3-4
+ie|6C|T3447 value|O|TLV|3
+ie|6B|T3448 value|O|TLV|3
+ie|6A|T3324 value|O|TLV|3
+ie|67|UE radio capability ID|O|TLV|3-n
+ie|E-|UE radio capability ID deletion indication|O|TV|1
+ie|39|Pending NSSAI|O|TLV|4-146
+ie|74|Ciphering key data|O|TLV-E|34-n
+ie|75|CAG information list|O|TLV-E|3-n
+ie|1B|Truncated 5G-S-TMSI configuration|O|TLV|3
+ie|1C|Negotiated WUS assistance information|O|TLV|3-n
+ie|29|Negotiated NB-N1 mode DRX parameters|O|TLV|3
+ie|68|Extended rejected NSSAI|O|TLV|5-90
+ie|7B|Service-level-AA container|O|TLV-E|4-65538
+ie|33|Negotiated PEIPS assistance information|O|TLV|3-n
+ie|35|5GS additional request result|O|TLV|3
+ie|70|NSSRG information|O|TLV-E|7-4099
+ie|14|Disaster roaming wait range|O|TLV|4
+ie|2C|Disaster return wait range|O|TLV|4
+ie|13|List of PLMNs to be used in disaster condition|O|TLV|2-n
+ie|1D|Forbidden TAI(s) for the list of "5GS forbidden tracking areas for roaming"|O|TLV|9-114
+ie|1E|Forbidden TAI(s) for the list of "5GS forbidden tracking areas for regional provision of service"|O|TLV|9-114
+ie|71|Extended CAG information list|O|TLV-E|3-n
+ie|7C|NSAG information|O|TLV-E|9-3143
+message|8.2.8|REGISTRATION COMPLETE|UE to network|43
+ie|73|SOR transparent container|O|TLV-E|20
+message|8.2.9|REGISTRATION REJECT|network to UE|44
+ie||5GMM cause|M|V|1
+ie|5F|T3346 value|O|TLV|3
+ie|16|T3502 value|O|TLV|3
+ie|78|EAP message|O|TLV-E|7-1503
+ie|69|Rejected NSSAI|O|TLV|4-42
+ie|75|CAG information list|O|TLV-E|3-n
+ie|68|Extended rejected NSSAI|O|TLV|5-90
+ie|2C|Disaster return wait range|O|TLV|4
+ie|71|Extended CAG information list|O|TLV-E|3-n
+ie|3A|Lower bound timer value|O|TLV|3
+ie|1D|Forbidden TAI(s) for the list of "5GS forbidden tracking areas for roaming"|O|TLV|9-114
+ie|1E|Forbidden TAI(s) for the list of "5GS forbidden tracking areas for regional provision of service"|O|TLV|9-114
+message|8.2.10|UL NAS TRANSPORT|UE to network|67
+ie||Payload container type|M|V|1/2
+ie||Spare half octet|M|V|1/2
+ie||Payload container|M|LV-E|3-65537
+ie|12|PDU session ID|C|TV|2
+ie|59|Old PDU session ID|O|TV|2
+ie|8-|Request type|O|TV|1
+ie|22|S-NSSAI|O|TLV|3-10
+ie|25|DNN|O|TLV|3-102
+ie|24|Additional information|O|TLV|3-n
+ie|A-|MA PDU session information|O|TV|1
+ie|F-|Release assistance indication|O|TV|1
+message|8.2.11|DL NAS TRANSPORT|network to UE|68
+ie||Payload container type|M|V|1/2
+ie||Spare half octet|M|V|1/2
+ie||Payload container|M|LV-E|3-65537
+ie|12|PDU session ID|C|TV|2
+ie|24|Additional information|O|TLV|3-n
+ie|58|5GMM cause|O|TV|2
+ie|37|Back-off timer value|O|TLV|3
+ie|3A|Lower bound timer value|O|TLV|3
+message|8.2.12|DEREGISTRATION REQUEST|UE to network|45
+ie||De-registration type|M|V|1/2
+ie||ngKSI|M|V|1/2
+ie||5GS mobile identity|M|LV-E|6-n
+message|8.2.13|DEREGISTRATION ACCEPT|network to UE|46
+message|8.2.14|DEREGISTRATION REQUEST|network to UE|47
+ie||De-registration type|M|V|1/2
+ie||Spare half octet|M|V|1/2
+ie|58|5GMM cause|O|TV|2
+ie|5F|T3346 value|O|TLV|3
+ie|6D|Rejected NSSAI|O|TLV|4-42
+ie|75|CAG information list|O|TLV-E|3-n
+ie|68|Extended rejected NSSAI|O|TLV|5-90
+ie|2C|Disaster return wait range|O|TLV|4
+ie|71|Extended CAG information list|O|TLV-E|3-n
+ie|3A|Lower bound timer value|O|TLV|3
+ie|1D|Forbidden TAI(s) for the list of "5GS forbidden tracking areas for roaming"|O|TLV|9-114
+ie|1E|Forbidden TAI(s) for the list of "5GS forbidden tracking areas for regional provision of service"|O|TLV|9-114
+message|8.2.15|DEREGISTRATION ACCEPT|UE to network|48
+message|8.2.16|SERVICE REQUEST|UE to network|4C
+ie||ngKSI|M|V|1/2
+ie||Service type|M|V|1/2
+ie||5G-S-TMSI|M|LV-E|9
+ie|40|Uplink data status|O|TLV|4-34
+ie|50|PDU session status|O|TLV|4-34
+ie|25|Allowed PDU session status|O|TLV|4-34
+ie|71|NAS message container|O|TLV-E|4-n
+ie|29|UE request type|O|TLV|3
+ie|28|Paging restriction|O|TLV|3-35
+message|8.2.17|SERVICE ACCEPT|network to UE|4E
+ie|50|PDU session status|O|TLV|4-34
+ie|26|PDU session reactivation result|O|TLV|4-34
+ie|72|PDU session reactivation result error cause|O|TLV-E|5-515
+ie|78|EAP message|O|TLV-E|7-1503
+ie|6B|T3448 value|O|TLV|3
+ie|34|5GS additional request result|O|TLV|3
+ie|1D|Forbidden TAI(s) for the list of "5GS forbidden tracking areas for roaming"|O|TLV|9-114
+ie|1E|Forbidden TAI(s) for the list of "5GS forbidden tracking areas for regional provision of service"|O|TLV|9-114
+message|8.2.18|SERVICE REJECT|network to UE|4D
+ie||5GMM cause|M|V|1
+ie|50|PDU session status|O|TLV|4-34
+ie|5F|T3346 value|O|TLV|3
+ie|78|EAP message|O|TLV-E|7-1503
+ie|6B|T3448 value|O|TLV|3
+ie|75|CAG information list|O|TLV-E|3-n
+ie|2C|Disaster return wait range|O|TLV|4
+ie|71|Extended CAG information list|O|TLV-E|3-n
+ie|3A|Lower bound timer value|O|TLV|3
+ie|1D|Forbidden TAI(s) for the list of "5GS forbidden tracking areas for roaming"|O|TLV|9-114
+ie|1E|Forbidden TAI(s) for the list of "5GS forbidden tracking areas for regional provision of service"|O|TLV|9-114
+message|8.2.19|CONFIGURATION UPDATE COMMAND|network to UE|54
+ie|D-|Configuration update indication|O|TV|1
+ie|77|5G-GUTI|O|TLV-E|14
+ie|54|TAI list|O|TLV|9-114
+ie|15|Allowed NSSAI|O|TLV|4-74
+ie|27|Service area list|O|TLV|6-114
+ie|43|Full name for network|O|TLV|3-n
+ie|45|Short name for network|O|TLV|3-n
+ie|46|Local time zone|O|TV|2
+ie|47|Universal time and local time zone|O|TV|8
+ie|49|Network daylight saving time|O|TLV|3
+ie|79|LADN information|O|TLV-E|3-1715
+ie|B-|MICO indication|O|TV|1
+ie|9-|Network slicing indication|O|TV|1
+ie|31|Configured NSSAI|O|TLV|4-146
+ie|11|Rejected NSSAI|O|TLV|4-42
+ie|76|Operator-defined access category definitions|O|TLV-E|3-8323
+ie|F-|SMS indication|O|TV|1
+ie|6C|T3447 value|O|TLV|3
+ie|75|CAG information list|O|TLV-E|3-n
+ie|67|UE radio capability ID|O|TLV|3-n
+ie|A-|UE radio capability ID deletion indication|O|TV|1
+ie|44|5GS registration result|O|TLV|3
+ie|1B|Truncated 5G-S-TMSI configuration|O|TLV|3
+ie|C-|Additional configuration indication|O|TV|1
+ie|68|Extended rejected NSSAI|O|TLV|5-90
+ie|72|Service-level-AA container|O|TLV-E|4-65538
+ie|70|NSSRG information|O|TLV-E|7-4099
+ie|14|Disaster roaming wait range|O|TLV|4
+ie|2C|Disaster return wait range|O|TLV|4
+ie|13|List of PLMNs to be used in disaster condition|O|TLV|2-n
+ie|71|Extended CAG information list|O|TLV-E|3-n
+ie|1F|Updated PEIPS assistance information|O|TLV|3-n
+ie|73|NSAG information|O|TLV-E|9-3143
+ie|E-|Priority indicator|O|TV|1
+message|8.2.20|CONFIGURATION UPDATE COMPLETE|UE to network|55
+message|8.2.21|IDENTITY REQUEST|AMF to UE|5B
+ie||Identity type|M|V|1/2
+ie||Spare half octet|M|V|1/2
+message|8.2.22|IDENTITY RESPONSE|UE to AMF|5C
+ie||Mobile identity|M|LV-E|3-n
+message|8.2.25|SECURITY MODE COMMAND|network to UE|5D
+ie||Selected NAS security algorithms|M|V|1
+ie||ngKSI|M|V|1/2
+ie||Spare half octet|M|V|1/2
+ie||Replayed UE security capabilities|M|LV|3-9
+ie|E-|IMEISV request|O|TV|1
+ie|57|Selected EPS NAS security algorithms|O|TV|2
+ie|36|Additional 5G security information|O|TLV|3
+ie|78|EAP message|O|TLV-E|7-1503
+ie|38|ABBA|O|TLV|4-n
+ie|19|Replayed S1 UE security capabilities|O|TLV|4-7
+message|8.2.26|SECURITY MODE COMPLETE|UE to network|5E
+ie|77|IMEISV|O|TLV-E|12
+ie|71|NAS message container|O|TLV-E|4-n
+ie|78|non-IMEISV PEI|O|TLV-E|7-n
+message|8.2.27|SECURITY MODE REJECT|UE to network|5F
+ie||5GMM cause|M|V|1
+message|8.2.29|5GMM STATUS|both|64
+ie||5GMM cause|M|V|1
+message|8.3.1|PDU SESSION ESTABLISHMENT REQUEST|UE to network|C1
+ie||Integrity protection maximum data rate|M|V|2
+ie|9-|PDU session type|O|TV|1
+ie|A-|SSC mode|O|TV|1
+ie|28|5GSM capability|O|TLV|3-15
+ie|55|Maximum number of supported packet filters|O|TV|3
+ie|B-|Always-on PDU session requested|O|TV|1
+ie|39|SM PDU DN request container|O|TLV|3-255
+ie|7B|Extended protocol configuration options|O|TLV-E|4-65538
+ie|66|IP header compression configuration|O|TLV|5-257
+ie|6E|DS-TT Ethernet port MAC address|O|TLV|8
+ie|6F|UE-DS-TT residence time|O|TLV|10
+ie|74|Port management information container|O|TLV-E|8-65538
+ie|1F|Ethernet header compression configuration|O|TLV|3
+ie|29|Suggested interface identifier|O|TLV|11
+ie|72|Service-level-AA container|O|TLV-E|4-65538
+ie|70|Requested MBS container|O|TLV-E|8-65538
+ie|34|PDU session pair ID|O|TLV|3
+ie|35|RSN|O|TLV|3
+message|8.3.2|PDU SESSION ESTABLISHMENT ACCEPT|network to UE|C2
+ie||Selected PDU session type|M|V|1/2
+ie||Selected SSC mode|M|V|1/2
+ie||Authorized QoS rules|M|LV-E|6-65538
+ie||Session AMBR|M|LV|7
+ie|59|5GSM cause|O|TV|2
+ie|29|PDU address|O|TLV|7-31
+ie|56|RQ timer value|O|TV|2
+ie|22|S-NSSAI|O|TLV|3-10
+ie|8-|Always-on PDU session indication|O|TV|1
+ie|75|Mapped EPS bearer contexts|O|TLV-E|7-65538
+ie|78|EAP message|O|TLV-E|7-1503
+ie|79|Authorized QoS flow descriptions|O|TLV-E|6-65538
+ie|7B|Extended protocol configuration options|O|TLV-E|4-65538
+ie|25|DNN|O|TLV|3-102
+ie|17|5GSM network feature support|O|TLV|3-15
+ie|18|Serving PLMN rate control|O|TLV|4
+ie|77|ATSSS container|O|TLV-E|3-65538
+ie|C-|Control plane only indication|O|TV|1
+ie|66|IP header compression configuration|O|TLV|5-257
+ie|1F|Ethernet header compression configuration|O|TLV|3
+ie|72|Service-level-AA container|O|TLV-E|4-65538
+ie|71|Received MBS container|O|TLV-E|9-65538
+message|8.3.3|PDU SESSION ESTABLISHMENT REJECT|network to UE|C3
+ie||5GSM cause|M|V|1
+ie|37|Back-off timer value|O|TLV|3
+ie|F-|Allowed SSC mode|O|TV|1
+ie|78|EAP message|O|TLV-E|7-1503
+ie|61|5GSM congestion re-attempt indicator|O|TLV|3
+ie|7B|Extended protocol configuration options|O|TLV-E|4-65538
+ie|1D|Re-attempt indicator|O|TLV|3
+ie|72|Service-level-AA container|O|TLV-E|4-65538
+message|8.3.7|PDU SESSION MODIFICATION REQUEST|UE to network|C9
+ie|28|5GSM capability|O|TLV|3-15
+ie|59|5GSM cause|O|TV|2
+ie|55|Maximum number of supported packet filters|O|TV|3
+ie|B-|Always-on PDU session requested|O|TV|1
+ie|13|Integrity protection maximum data rate|O|TV|3
+ie|7A|Requested QoS rules|O|TLV-E|7-65538
+ie|79|Requested QoS flow descriptions|O|TLV-E|6-65538
+ie|75|Mapped EPS bearer contexts|O|TLV-E|7-65538
+ie|7B|Extended protocol configuration options|O|TLV-E|4-65538
+ie|74|Port management information container|O|TLV-E|4-65538
+ie|66|IP header compression configuration|O|TLV|5-257
+ie|1F|Ethernet header compression configuration|O|TLV|3
+ie|70|Requested MBS container|O|TLV-E|8-65538
+ie|72|Service-level-AA container|O|TLV-E|4-65538
+message|8.3.8|PDU SESSION MODIFICATION REJECT|network to UE|CA
+ie||5GSM cause|M|V|1
+ie|37|Back-off timer value|O|TLV|3
+ie|61|5GSM congestion re-attempt indicator|O|TLV|3
+ie|7B|Extended protocol configuration options|O|TLV-E|4-65538
+ie|1D|Re-attempt indicator|O|TLV|3
+message|8.3.9|PDU SESSION MODIFICATION COMMAND|network to UE|CB
+ie|59|5GSM cause|O|TV|2
+ie|2A|Session AMBR|O|TLV|8
+ie|56|RQ timer value|O|TV|2
+ie|8-|Always-on PDU session indication|O|TV|1
+ie|7A|Authorized QoS rules|O|TLV-E|7-65538
+ie|75|Mapped EPS bearer contexts|O|TLV-E|7-65538
+ie|79|Authorized QoS flow descriptions|O|TLV-E|6-65538
+ie|7B|Extended protocol configuration options|O|TLV-E|4-65538
+ie|77|ATSSS container|O|TLV-E|3-65538
+ie|66|IP header compression configuration|O|TLV|5-257
+ie|74|Port management information container|O|TLV-E|4-65538
+ie|1E|Serving PLMN rate control|O|TLV|4
+ie|1F|Ethernet header compression configuration|O|TLV|3
+ie|71|Received MBS container|O|TLV-E|9-65538
+ie|72|Service-level-AA container|O|TLV-E|4-65538
+message|8.3.10|PDU SESSION MODIFICATION COMPLETE|UE to network|CC
+ie|7B|Extended protocol configuration options|O|TLV-E|4-65538
+ie|74|Port management information container|O|TLV-E|4-65538
+message|8.3.11|PDU SESSION MODIFICATION COMMAND REJECT|UE to network|CD
+ie||5GSM cause|M|V|1
+ie|7B|Extended protocol configuration options|O|TLV-E|4-65538
+message|8.3.12|PDU SESSION RELEASE REQUEST|UE to network|D1
+ie|59|5GSM cause|O|TV|2
+ie|7B|Extended protocol configuration options|O|TLV-E|4-65538
+message|8.3.13|PDU SESSION RELEASE REJECT|network to UE|D2
+ie||5GSM cause|M|V|1
+ie|7B|Extended protocol configuration options|O|TLV-E|4-65538
+message|8.3.14|PDU SESSION RELEASE COMMAND|network to UE|D3
+ie||5GSM cause|M|V|1
+ie|37|Back-off timer value|O|TLV|3
+ie|78|EAP message|O|TLV-E|7-1503
+ie|61|5GSM congestion re-attempt indicator|O|TLV|3
+ie|7B|Extended protocol configuration options|O|TLV-E|4-65538
+ie|D-|Access type|O|TV|1
+ie|72|Service-level-AA container|O|TLV-E|4-65538
+message|8.3.15|PDU SESSION RELEASE COMPLETE|UE to network|D4
+ie|59|5GSM cause|O|TV|2
+ie|7B|Extended protocol configuration options|O|TLV-E|4-65538
+message|8.3.16|5GSM STATUS|both|D6
+ie||5GSM cause|M|V|1
