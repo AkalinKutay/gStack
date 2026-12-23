@@ -28,10 +28,13 @@ set(tool_dir ${CMAKE_CURRENT_BINARY_DIR}/asn1c-${tool_key})
 set(out_dir ${CMAKE_CURRENT_BINARY_DIR}/generated-${generated_key})
 
 # asn1c runs on the build machine: with the compiler configure finds, never the cross compiler or
-# the sanitizer flags of this build. The ceiling stops its version macro from describing the gStack
-# repository.
-set(tool_env ${CMAKE_COMMAND} -E env --unset=CFLAGS --unset=LDFLAGS --unset=CC --unset=CXX
-    GIT_CEILING_DIRECTORIES=${tool_dir})
+# the sanitizer flags of this build, nor what else configure and make take from the environment. The
+# ceiling stops its version macro from describing the gStack repository.
+set(tool_env ${CMAKE_COMMAND} -E env)
+foreach(name CC CXX CFLAGS CPPFLAGS LDFLAGS LIBS CONFIG_SITE INSTALL DESTDIR MAKEFLAGS)
+  list(APPEND tool_env --unset=${name})
+endforeach()
+list(APPEND tool_env GIT_CEILING_DIRECTORIES=${tool_dir})
 set(asn1c ${tool_dir}/install/bin/asn1c)
 ExternalProject_Add(gstack_asn1c
   PREFIX ${tool_dir}

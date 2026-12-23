@@ -2,17 +2,42 @@
 
 import ast
 import json
+import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 REPO = Path(__file__).resolve().parents[3]
 WORKFLOW = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-PACKAGES = re.search(r"^  PACKAGES: >-\n((?:    .*\n)+)", WORKFLOW, re.M).group(1).split()
+PACKAGES = re.search(r"^  APT_PACKAGES: >-\n((?:    .*\n)+)", WORKFLOW, re.M).group(1).split()
 PYTHON_PACKAGES = {"numpy": "python3-numpy", "yaml": "python3-yaml"}
 # What find_program() of src/ asks for, where the package has another name.
 PROGRAM_PACKAGES = {"autoreconf": "autoconf"}
+
+# Stands for sudo in load_sctp.sh. modprobe finds the module if $MODULE is "there", or "extra" and
+# the package was installed.
+SUDO = """#!/bin/bash
+echo "$*" >> "$LOG"
+case $1 in
+  modprobe) [[ $MODULE == there || ( $MODULE == extra && -e $LOG.installed ) ]] ;;
+  apt-get) [[ $MODULE != "no package" ]] && touch "$LOG.installed" ;;
+esac
+"""
+
+
+def variables(node):
+    """Names of every env: of the workflow, of a job or of a step."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield from value if key == "env" else variables(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from variables(value)
 
 
 def test_scripts():
@@ -52,6 +77,42 @@ class Workflow(unittest.TestCase):
                 setting = "sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"
                 self.assertIn(setting, text, name)
                 self.assertLess(text.index(setting), text.index("ctest"), name)
+
+    def test_variables_do_not_reach_the_tools(self):
+        # make, configure and cmake read INSTALL, CC, CFLAGS, LDFLAGS, MAKEFLAGS, DESTDIR, V and more.
+        names = list(variables(yaml.safe_load(WORKFLOW)))
+        self.assertIn("APT_INSTALL", names)
+        for name in names:
+            self.assertRegex(name, r"^(APT|GSTACK)_[A-Z]+$")
+        self.assertEqual(list(variables({"jobs": {"a": {"env": {"CC": 1}, "steps": [{"env": {"V": 1}}]}}})),
+                         ["CC", "V"])
+        self.assertNotRegex(WORKFLOW, r"GITHUB_ENV|\bexport\b")
+
+    def test_sctp_is_loaded_before_the_tests(self):
+        for name, text in jobs().items():
+            if "ctest" in text:
+                self.assertIn("run: scripts/dev/load_sctp.sh\n", text, name)
+                self.assertLess(text.index("apt-get update"), text.index("load_sctp.sh"), name)
+                self.assertLess(text.index("load_sctp.sh"), text.index("ctest"), name)
+
+    def test_loading_sctp(self):
+        kernel = os.uname().release
+        load, install = "modprobe sctp", ("apt-get install -y --no-install-recommends "
+                                          f"linux-modules-extra-{kernel}")
+        for module, status, commands in (("there", 0, [load]), ("extra", 0, [load, install, load]),
+                                         ("no package", 1, [load, install]),
+                                         ("nowhere", 1, [load, install, load])):
+            with self.subTest(module=module), tempfile.TemporaryDirectory() as directory:
+                sudo, log = Path(directory) / "sudo", Path(directory) / "log"
+                sudo.write_text(SUDO, encoding="utf-8")
+                sudo.chmod(0o755)
+                run = subprocess.run(
+                    [REPO / "scripts/dev/load_sctp.sh"], capture_output=True, text=True,
+                    env={"PATH": f"{directory}:{os.environ['PATH']}", "LOG": str(log), "MODULE": module})
+                self.assertEqual(run.returncode, status)
+                self.assertEqual(log.read_text(encoding="utf-8").splitlines(), commands)
+                message = f"::error::no SCTP module for kernel {kernel}"
+                self.assertEqual(run.stdout.startswith(message), status != 0, run.stdout)
 
     def test_actions_are_pinned_to_commits(self):
         uses = re.findall(r"uses:\s*(.*)", WORKFLOW)
