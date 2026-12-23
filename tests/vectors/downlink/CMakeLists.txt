@@ -1,0 +1,1 @@
+gstack_add_test(vectors_downlink_test DEPS gstack_common)

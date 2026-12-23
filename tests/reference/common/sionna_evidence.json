@@ -1,0 +1,66 @@
+{
+  "source": "https://github.com/NVlabs/sionna",
+  "commit": "e68f1b6bb891e72da4e1d5051030abc21e39364b",
+  "comparisons": {
+    "crc": {
+      "files": "test/codes/crc/crc_u_CRC11.npy .. crc_x_ref_np_CRC6.npy",
+      "file_count": 12,
+      "sha256": "8e82c78dc119f8f4f2f514e3e8ad766b4c4c536cb0cf3b9e044696b476e3ddff",
+      "items": 6,
+      "equal": 6
+    },
+    "polar_code_words": {
+      "files": "test/codes/polar/E1023_k400_K411_c.npy .. E70_k32_K43_u.npy",
+      "file_count": 10,
+      "sha256": "d230e454d35aebe5527d8f10ab85e21230217ee291b925ee2e58558d9c08beda",
+      "items": 500,
+      "equal": 500
+    },
+    "polar_sequence": {
+      "files": "src/sionna/phy/fec/polar/codes/polar_5G.csv",
+      "file_count": 1,
+      "sha256": "166d61776d24180a949f27910d9a77342fff47ea3ad81b63246bd89a92e4a38d",
+      "items": 1024,
+      "equal": 1024,
+      "table_sha256": "1fce5a3568ce2b8bf28f65d53a76c2eb6d9bbd538e145ce52bb051229c439e21"
+    },
+    "base_graph_1": {
+      "files": "src/sionna/phy/fec/ldpc/codes/5G_bg1.csv",
+      "file_count": 1,
+      "sha256": "4ae766634def05dc45e4903c775a5ad7e1feb067747a644504b6d8c90d33b1ed",
+      "items": 316,
+      "equal": 316,
+      "table_sha256": "ea21bfd28545d1956bda8f2f2d4c1075bc126d5c750a9ec26d64240a736a1303"
+    },
+    "base_graph_2": {
+      "files": "src/sionna/phy/fec/ldpc/codes/5G_bg2.csv",
+      "file_count": 1,
+      "sha256": "4f4db6f7607446984c0b1dc6243bff4286f6fbad3a477f29d84a5e0edab523fb",
+      "items": 197,
+      "equal": 197,
+      "table_sha256": "5550047c83a6e9da92fea80fe349c4a10d4efb8c6482d9498ce94a7b292e9354"
+    },
+    "ldpc_generators": {
+      "files": "test/codes/ldpc/k1347_n1554_G.npy .. k948_n1024_G.npy",
+      "file_count": 28,
+      "sha256": "f21cd1d2115bd1c4c35284172f15e52274a188ee642e8bfbc5fa5740f149c26e",
+      "items": 28,
+      "equal": 28
+    },
+    "transport_blocks": {
+      "files": "test/unit/nr/tb_refs/tb_testcase_0.npz .. tb_testcase_7.npz",
+      "file_count": 8,
+      "sha256": "01afd886037eb61763a931c440e5d20fee2bbd52308ced8fdd73ad88b04407a9",
+      "items": 8,
+      "equal": 8
+    },
+    "dmrs": {
+      "files": "test/unit/nr/reference_dmrs_1.npy .. reference_dmrs_2.npy",
+      "file_count": 2,
+      "sha256": "8451434b690282d4f9e42dabe15ace6944d6761ede55e57f37b0724d89490967",
+      "items": 960,
+      "equal": 960,
+      "distinct_c_init": 16
+    }
+  }
+}
