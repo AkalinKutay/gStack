@@ -1,0 +1,1 @@
+gstack_add_module(gstack_gtpu DEPS gstack_common)

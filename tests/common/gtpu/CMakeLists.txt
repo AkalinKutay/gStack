@@ -1,0 +1,2 @@
+gstack_add_test(common_gtpu_test DEPS gstack_gtpu gstack_common)
+gstack_add_bench(common_gtpu_bench DEPS gstack_gtpu)
