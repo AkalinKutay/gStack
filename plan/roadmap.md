@@ -66,7 +66,7 @@ Kod işi değildir; root, donanım, SIM, telefon veya kullanıcı kararı ister.
 | # | Adım | Bekleyen | Dayanak |
 |---|---|---|---|
 | H1 | Dizüstüne paket kurulumu (root): `libpcap-dev`, `libmnl-dev`, `tshark`, `sip-tester`; `cuda-nvcc-13-2` ve `cuda-cudart-dev-13-2`. Ayrıca kullanıcıya ait `/opt/gstack` dizini | K16 (ardından K15, K18, K17, V4), V5, K23, J7 (ardından J11); I3 (ardından I4, J10, E2) | `platform.md` 6.3, 10 (P3); `ims.md` 6.2, 10.1; `core-network.md` 9.2; `orin-nx.md` 7.4 |
-| H2 | Open5GS 2.8.0 ve free5GC 4.3.0'ın root isteyen kısmı: Open5GS'in `-dev` paketleri, MongoDB sunucusu, free5GC UPF'sinin `gtp5g` çekirdek modülü | I2 | `ran-protocols.md` 13.3, 15 (K3); [OPEN5GS-BLD], [FREE5GC-BLD] |
+| H2 | free5GC 4.3.0 UPF'sinin `gtp5g` çekirdek modülü (root) | I2'nin free5GC kısmı | `ran-protocols.md` 13.3, 15 (K3); [FREE5GC-BLD] |
 | H3 | Konak ayarları (root, yeniden başlatma): ayrı GRUB girdisi, `rt.sh apply`; ardından 1 saatlik uyanma gecikmesi kabulü | E1'in kabulü, H5 | `platform.md` 2.7, 2.8 |
 | H4 | Telefon modeli, SIM türü ve ADM anahtarı, PLMN; SIM'in programlanması | H7, H8 | `core-network.md` 4.1, 4.2, 10; `ims.md` 5, 11 |
 | H5 | B206mini-i'nin bağlanması: `gstack-radio-probe`, 40 dB zayıflatıcıyla TX/RX kalibrasyonu, 10 MHz referans kararı | H6 | `platform.md` 1.4, 3.4, 7.2, 10 |
@@ -77,10 +77,10 @@ Kod işi değildir; root, donanım, SIM, telefon veya kullanıcı kararı ister.
 | H10 | Orin NX: 40 W destekleyen taşıyıcı ve soğutucu, JetPack 7.2.2 kurulumu, üç çekirdek modülü (`esp4`, `seqiv`, `nft_ct`; root); ardından O-1…O-12. O-2 ve O-5, `CudaL1` bitmeden de koşar; 40 MHz'in açılıp açılmayacağını O-5 belirler. NVIDIA geliştirme kiti taşıyıcısıyla yalnızca 20 MHz | Son ölçütün 6. satırı | `orin-nx.md` 1.4, 1.6, 2.1, 2.4, 6.2, 6.4, 10 |
 | H11 | Dizüstünde kalıcı kurulum (root): `net.sh apply`, systemd birimleri. K20 ve K16 bitince yapılabilir | K17'nin 5. ve 6. ölçütü, H7, H8 | `core-network.md` 6.7; `ims.md` 6.6; `platform.md` 9 |
 
-- H1 olmadan Aşama 4 ve 5, H2 olmadan Aşama 4 kapanmaz.
-- Root istemeyen karşı uçları (OAI nrUE, `nr_pucchsim`, UERANSIM, PacketRusher, Sionna) kullanıcı kurmaz; T5 derler. Kamailio'yu da K16 derler, kullanıcıdan yalnızca `libmnl-dev` ve `/opt/gstack` istenir.
+- H1 olmadan Aşama 4 ve 5, H2 olmadan Aşama 4 kapanmaz. H1'in `libpcap-dev`, `libmnl-dev`, `tshark` ve `sip-tester` paketleri için geliştirme sırasında root gerekmez: Ubuntu'nun imzalı paketleri sisteme kurulmadan kullanıcı dizinine açılır (`work-packages.md` 3). H1 bu dördünün gerçek kurulumudur.
+- Root istemeyen karşı uçları (OAI nrUE, `nr_pucchsim`, UERANSIM, PacketRusher, Sionna, Open5GS, free5GC) kullanıcı kurmaz; T5 derler. Kamailio'yu da K16 derler, kullanıcıdan yalnızca `/opt/gstack` istenir.
 - Depoya gönderme kullanıcı adımı değildir: denetimden geçen her iş otomatik gönderilir, CI her gönderimde koşar (`platform.md` 7.4).
 - H3–H9 x86 dizüstündedir ve sırayladır. H10 onlardan bağımsızdır; O-1, O-2 ve O-5 için `CudaL1`'in bitmesi beklenmez (J7 yeter).
 - H7 ve H8, standartla değil gerçek telefonla uyumu sınar; bulunan her hata önce başarısız olan bir testle depoya girer (`platform.md` 8.3, madde 2).
 
-Kaynaklar: [OPEN5GS-BLD] https://open5gs.org/open5gs/docs/guide/02-building-open5gs-from-sources/ ; [FREE5GC-BLD] https://free5gc.org/guide/3-install-free5gc/
+Kaynak: [FREE5GC-BLD] https://free5gc.org/guide/3-install-free5gc/

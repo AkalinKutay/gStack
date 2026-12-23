@@ -1148,7 +1148,7 @@ Ses, SMS ve IMS kaydı `esp4` kurulmadan sınanamaz; veri hizmeti bundan etkilen
 
 ## 9. Diğer belgelerde değişmesi gerekenler
 
-İstenen değişikliklerden şunlar kapandı (2026-12-23): UL slotu başına CB sınırı `cell.ul_max_cb_per_slot` (`ran-protocols.md` 2.4; varsayılan 15, Orin NX'te gerekirse 8); `dl_budget_us()` üst sınırı 280 (`phy.md` 6.4, 6.5), etkin satır kümesi ve `ldpc/row_set.h` (`phy.md` 4.1), `power` anahtarı ve `gpu_instance_busy` (`platform.md` 2.8, 4.5, 4.9); `tb_dl` ve `tb_ul` belleğinin yeri (`ran-protocols.md` 9.1); ortak yineleme planı (`phy.md` 4.1, 5.4); deneme SA'sı ve Docker varsayımı (`core-network.md` 6.7); Orin NX'te `esp4` ve `seqiv` (`ims.md` 2.4), derleme ölçümünün mimarisi (`ims.md` 6.2). Açık istek kalmadı.
+İstenen değişikliklerden şunlar kapandı (2026-12-23): UL slotu başına CB sınırı `cell.ul_max_cb_per_slot` (`ran-protocols.md` 2.4; varsayılan 14, Orin NX'te gerekirse 8); `dl_budget_us()` üst sınırı 280 (`phy.md` 6.4, 6.5), etkin satır kümesi ve `ldpc/row_set.h` (`phy.md` 4.1), `power` anahtarı ve `gpu_instance_busy` (`platform.md` 2.8, 4.5, 4.9); `tb_dl` ve `tb_ul` belleğinin yeri (`ran-protocols.md` 9.1); ortak yineleme planı (`phy.md` 4.1, 5.4); deneme SA'sı ve Docker varsayımı (`core-network.md` 6.7); Orin NX'te `esp4` ve `seqiv` (`ims.md` 2.4), derleme ölçümünün mimarisi (`ims.md` 6.2). Açık istek kalmadı.
 
 ---
 

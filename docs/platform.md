@@ -1775,7 +1775,7 @@ systemd birimleri (`scripts/host/systemd/`):
 |---|---|---|
 | P1 | 10 MHz harici referans (GPSDO/OCXO) var mı? | Yok; `clock_source=internal` ile başlanır |
 | P2 | 2.8'deki sistem ayarları ve ayrı GRUB girdisi uygulanabilir mi (root gerekir)? RT kipinde masaüstü yalnızca CPU 8–9'u, 1,5 GHz'te kullanır; 40 MHz ve dayanıklılık testlerinde grafik oturum kapalıdır. | Evet |
-| P3 | Geliştirme paketleri kuruldu (2026-12-23). Kalan: ROHC için `libpcap-dev`, Kamailio derlemesi için `libmnl-dev` kurulsun mu (root gerekir)? Kamailio kaynaktan `/opt/gstack` altına kurulur. | Evet |
+| P3 | Geliştirme paketleri kuruldu (2026-12-23). Kalan: ROHC için `libpcap-dev`, Kamailio derlemesi için `libmnl-dev` kurulsun mu (sisteme kurulum root ister)? Geliştirmede root gerekmez: imzalı Ubuntu paketi kullanıcı dizinine açılır (`plan/work-packages.md` 3). Kamailio kaynaktan `/opt/gstack` altına kurulur. | Evet |
 | P4 | RT ölçütü aşılırsa makine Ubuntu Pro'ya bağlanabilir mi (6.8 RT çekirdek için gerekir, Livepatch kapanır)? | Ölçüme bağlı |
 | P5 | B206mini-i ne zaman bağlanabilir? USB'de görünmüyor; 1.x ve 2.6 varsayımları donanımla ölçülecek. | — |
 

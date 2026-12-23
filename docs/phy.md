@@ -402,10 +402,17 @@ CP-OFDM, tek katman. DFT-s-OFDM (transform precoding) ilk sürümde yoktur.
 
 UCI RE konumları ters karıştırmadan önce [212] 6.2.7'ye göre belirlenir; bu yüzden adım 9 ve 10 aynı RE haritasını kullanır.
 
-DMRS konumları (tip A, 14 sembol, l0 = 2): pos1 = 2, 11; pos2 = 2, 7, 11 ([211] Tablo 6.4.1.1.3-3).
+**UCI RE sayısı ve yerleşimi** ([212] 6.2.7, 6.3.2.4):
+- **Ayrılan RE'ler:** HARQ-ACK 0, 1 veya 2 bitse 2 bitlik HARQ-ACK'e yetecek RE ayrılır (6.2.7, adım 1); hiç HARQ-ACK yokken de. HARQ-ACK 0 bitken bu yalnız CSI-1'i etkiler: CSI-1 bu RE'lere yazılmaz (adım 3), sayıları CSI-1'in üst sınırından düşülür (6.3.2.4.1.2; V17.13.0 düşülecek terimi HARQ-ACK varken tanımlar, V15.9.0 "2 bitten çok değilse" der ve 0'ı da kapsar). CSI-2 ve UL-SCH bu RE'leri kullanır.
+- **β:** Ayrılan RE sayısı β_offset^HARQ-ACK ile hesaplanır (6.3.2.4.2.1). CSI-1 varken `beta_offset_harq`, `harq_bits = 0` olsa da geçerli olmalıdır; değeri, 2 bite kadar kullanılan `betaOffsetACK-Index1`'dir ([213] 9.3).
+- **K_r:** Q' paydasındaki ΣK_r, dolgu bitlerini içerir: K_r = K = 22·Z_c (BG1) veya 10·Z_c (BG2), K' değil (5.2.2).
+- **Frekans atlama:** UL-SCH varken bitler atlamalara yarı yarıya bölünür, atlama başına kapasite sınırı uygulanmaz; bu sınır (M₁, M₃) yalnız UL-SCH'siz PUSCH'tadır. Küçük tahsiste ilk atlamanın payı o atlamaya sığmazsa sonraki sembollere, yani ikinci atlamaya geçer.
+
+DMRS konumları (tip A, l0 = 2): atlamasız, 14 sembol: pos1 = 2, 11; pos2 = 2, 7, 11 ([211] Tablo 6.4.1.1.3-3). Atlamalı, atlama başına 7 sembol, pos1: ilk atlamada 2, 6; ikincisinde kendi başından 0, 4 ([211] Tablo 6.4.1.1.3-6).
 
 **DCI 0_0 / 0_1 kısıtı (L2 ve RRC için bağlayıcı sonuç):**
-- DCI 0_0, Msg3 ve RAR ile çizelgelenen PUSCH'ta DMRS tek sembol, tip 1, port 0 ve pos2'dir; DMRS sembollerinde veri taşınmaz ([214] 6.2.2).
+- DCI 0_0 ve RAR ile (RRC öncesi, Msg3 dahil) çizelgelenen PUSCH'ta DMRS tek sembol, tip 1, port 0'dır; ek konum frekans atlamasızsa pos2, atlamalıysa pos1'dir ([214] 6.2.2).
+- Aynı PUSCH'ta süre 2 sembolden uzunsa 2 CDM grubu verisizdir, DMRS sembollerinde veri taşınmaz. Süre ≤ 2 sembolse 1 CDM grubu verisizdir (β_DMRS = 1) ve DMRS sembolünün kalan RE'lerinde veri de taşınır ([214] 6.2.2, Tablo 6.2.2-1).
 - `mcs-Table = qam256` yalnızca DCI 0_1/0_2 ve configured grant için geçerlidir ([214] 6.1.4.1). DCI 0_0 ile üst sınır 64QAM'dir.
 - `txConfig` yapılandırılmazsa UE DCI 0_1 ile çizelgelenemez; `codebook` seçilirse en az bir SRS kaynağı yapılandırılmalıdır ([214] 6.1.1, 6.1.1.1).
 - DCI 0_0 ile UL TBS (R = 948/1024, 11 veri sembolü): 20 MHz 36896, 40 MHz 77896 bit; 7D1S2U'da 14,8 / 31,2 Mb/s (hesap).
@@ -447,7 +454,8 @@ Uzunluk ve bit sınırları: [211] Tablo 6.3.2.1-1, [213] 9.2.2. RRC öncesi ort
 1. DMRS çift, veri tek sembollerdedir. Her atlama parçasında OCC ve dizi giderilir.
 2. DMRS'ten parça başına kanal kestirilir; veri sembolleri evre uyumlu birleştirilir.
 3. BPSK/QPSK kararı ve enerji tabanlı DTX eşiği.
-4. SR ve HARQ-ACK ikisi de F1 ise pozitif SR'de HARQ-ACK, SR kaynağında gelir; SR F0, HARQ-ACK F1 ise yalnız HARQ-ACK gelir ([213] 9.2.5.1). İlk durumda L2 iki kaynağı ayrı `PucchPdu` olarak verir, L1 ikisi için de `UciEntry` üretir; L2 `margin_db` değeri büyük olanı kullanır.
+4. Yalnız SR taşıyan F1, sadece pozitif SR'de gönderilir: tek bit, b(0) = 0, BPSK ([213] 9.2.4; [211] 6.3.2.4.1). Negatif SR'de iletim yoktur.
+5. SR ve HARQ-ACK ikisi de F1 ise pozitif SR'de HARQ-ACK, SR kaynağında gelir; SR F0, HARQ-ACK F1 ise yalnız HARQ-ACK gelir ([213] 9.2.5.1). İlk durumda L2 iki kaynağı ayrı `PucchPdu` olarak verir, L1 ikisi için de `UciEntry` üretir; L2 `margin_db` değeri büyük olanı kullanır.
 
 **Format 2** ([211] 6.3.2.5, 6.4.1.3.2):
 1. DMRS k = 3m + 1 (CRB0'a göre); c_init = (2¹⁷(14·n_sf + l + 1)(2N_ID0 + 1) + 2N_ID0) mod 2³¹.
@@ -1027,7 +1035,7 @@ Gönderimde her CB için, sırayla:
 | Yükseltmeden sonra kuyruk | Yayımlanmış iş değişmez: çevrimleri ve b, gönderimdeki sınırındır. Bundan sonra yalnız çalma kararında kullanılırlar; görev gerçek sınırı `iteration_limit`'ten okur. Yükseltilen slot havuzda tek olduğundan sonraki planın son_i'si etkilenmez (sonraki UL slotu en erken 2,5 ms sonradır) |
 
 **Hesap maliyeti** (ölçüm, CPU 0, 2,1 GHz; ortanca; CPU 6'nın takviminde 19 pencere): sığma denetimi başına slotta 1 TB / 14 CB ile 0,5 µs, 8 TB / 16 CB ile 1,3 µs, 8 TB / 128 CB ile 4,3 µs (`g++ -O2 cost.cpp`; taslak depoda değildir).
-- Yük sığarken tek denetim yapılır: ≤ 1,3 µs. Taranan aşırı yüklerde iki slotun planı birlikte en çok 14 denetimdir (7 µs). Üst sınır 31 denetim, varsayılan `ul_max_cb_per_slot` = 15 ile 41 µs'dir (hesap: 31 · 1,3); buna yalnızca TB düşürülürken yaklaşılır.
+- Yük sığarken tek denetim yapılır: ≤ 1,3 µs. Taranan aşırı yüklerde iki slotun planı birlikte en çok 14 denetimdir (7 µs). Üst sınır 31 denetim, varsayılan `ul_max_cb_per_slot` = 14 ile 41 µs'dir (hesap: 31 · 1,3); buna yalnızca TB düşürülürken yaklaşılır.
 - **Taşma:** `kMaxPlanTb`, `kMaxPusch`'a eşittir ve grup sayısı ≤ 16'dır; taşma olmaz. Plan kabul ettiği halde `submit` yer bulamazsa TB `false` yoluyla kapanır (aşağıda, derinlik 128).
 
 **Sonraki slotun isteği `l1-ul`'a nasıl ulaşır.** `l1-rx`, slot u'nun işini yazarken T(u + 1) geçmiştir. u + 1 UL slotuysa onun geç istek denetimini (6.4) o anda yapar ve isteğin kopyasını `UlSlotJob.next`'e koyar (6.1).
@@ -1383,7 +1391,8 @@ struct DlSlotRequest { DlTtiRequest dl_tti; UlDciRequest ul_dci; TxDataRequest t
 // --- UL istekleri -----------------------------------------------------------
 struct PuschUci {
   uint16_t harq_bits, csi1_bits, csi2_bits;                 // HARQ sayısı UL DAI'ye göre
-  uint8_t  beta_offset_harq, beta_offset_csi1, beta_offset_csi2;   // [213] 9.3 indeksleri
+  uint8_t  beta_offset_harq, beta_offset_csi1, beta_offset_csi2;   // [213] 9.3 indeksleri; csi1_bits > 0 ise harq
+                                                            // indeksi harq_bits = 0 iken de geçerli (3.3)
   uint8_t  alpha_scaling;                                   // 0…3 → 0,5 / 0,65 / 0,8 / 1
 };
 struct PuschPdu {
@@ -1830,7 +1839,7 @@ Aynı aşamadaki işler ayrı dizinlere yazar.
 | PSS, SSS, PBCH, SIB1 PDCCH | OAI nrUE eşzamanlama ve MIB/SIB1 çözme; telefon | MIB ve SIB1 alanları yayınlananla aynı |
 | PDCCH, PDSCH, CSI-RS | OAI nrUE; NR-TM (MathWorks varsa örnek düzeyinde) | nrUE'de CRC hatası yok (gürültüsüz) |
 | OFDM, faz telafisi | OAI nrUE; NR-TM üzerinde EVM | [104] Tablo 6.5.2.2-1 |
-| LDPC çözme | Sionna kod sözcükleri + AWGN; `/tests/reference` BP | BLER farkı ≤ 0,3 dB, BLER = 10⁻² (hedef) |
+| LDPC çözme | Sionna kod sözcükleri + AWGN; `/tests/reference` BP | BLER = 10⁻²'de, aynı yineleme sayısındaki BP'ye kayıp ≤ 0,3 dB; altı kodun her biri ayrı (aşağıda, "LDPC kaybı") |
 | PUSCH alma | Sionna PUSCH vericisi; OAI nrUE | 8.4 |
 | PUCCH F0, F2 | OAI nrUE | 8.4 |
 | PUCCH F1 | Telefon; OAI `nr_pucchsim` | 8.4 |
@@ -1843,13 +1852,28 @@ Aynı aşamadaki işler ayrı dizinlere yazar.
 | Düzey | Girdi | Kabul |
 |---|---|---|
 | `LdpcDecoder` (4.1) | Gürültüsüz LLR; iki BG, tüm Z_c, dört RV birleşimi, dolgu bitli ve LBRM'li | Tüm CB'ler `Ok`, bitler gönderilenle aynı |
-| `LdpcDecoder` | Sabit tohumlu AWGN | `Ok` olan her CB'nin bitleri gönderilenle aynı; BLER = 10⁻²'deki SNR, BP referansından en çok 0,3 dB uzak (hedef) |
+| `LdpcDecoder` | Sabit tohumlu AWGN | `Ok` olan her CB'nin bitleri gönderilenle aynı; BLER = 10⁻²'deki SNR "LDPC kaybı" sınırında |
 | `LdpcDecoder` | Dört RV birleşimi; etkin satır kümesiyle ve tüm satırlarla | Bitler, CRC sonucu ve yineleme sayısı aynı |
 | `plan_ul`, `raise_ul` (4.1) | Rastgele yük, iki slot, slot başına 1–8 TB; CPU ve GPU süre ölçütü; (4…8)² taraması | İki slot 4 yinelemeyle sığıyorsa bütün TB'ler kabul edilir; en düşük sınır taramanınkinden küçük olan durum ≤ %0,1; plan her zaman sığar; `raise_ul` sınırı düşürmez |
 | `LdpcDecoder` | 4.1 sözleşmesi, kural 1–8 | Tek tamamlanma; süre sınırı; sürerken yükseltilen sınır; iptal ≤ 300 µs; `submit` `false`; kısmi grup; `on_done`'dan sonra belleğe erişim yok |
 | `L1` (6.5), DL | `DlSlotRequest` dizileri | `tx_samples`, referans dalga biçiminden aynı hata sınırında; bitler çözülünce eşit |
 | `L1`, UL | `rx_samples` + `UlTtiRequest` | 8.4 sınırları; doğru çözülen TB ve UCI bitleri gönderilenle aynı |
 | `L1`, sözleşme | Geç, eksik, geçersiz istek; `harq_release`; Stop; süre sınırı; `L1Options`'ı aşan Config | 6.1 ve 6.4 tabloları; her PDU'ya tam bir sonuç, hiçbir blok açık kalmaz |
+
+**LDPC kaybı** (karar). Kayıp = BLER 10⁻²'de çözücümüzün SNR'si − BP referansının SNR'si. İkisi aynı sayıda yineleme yapar: bizim 8 yinelememiz BP'nin 8 yinelemesiyle karşılaştırılır. BP eğrileri `tests/vectors/decoders/ldpc_bler.vec`'tedir (AWGN, QPSK). Sınır, altı kodun her birinde ayrı ayrı ≤ 0,3 dB'dir; ortalama alınmaz.
+
+| Kod (`ldpc_bler.vec`) | BG, Z_c | K' / E | R | Sabit ofsetin kaybı (ön ölçüm) |
+|---|---|---|---|---|
+| `a9_4_rate_0p93` | 1, 384 | 8448 / 9128 | 0,93 | 0,07 dB |
+| `a4_12` | 1, 320 | 6352 / 9792 | 0,65 | 0,15 dB |
+| `a1_5` | 1, 208 | 4376 / 14688 | 0,30 | 0,25 dB |
+| `tbs984_rate_0p46` | 2, 104 | 1000 / 2200 | 0,45 | 0,19 dB |
+| `tbs96_rate_0p21` | 2, 20 | 112 / 528 | 0,21 | 0,27 dB |
+| `a3_12` | 2, 288 | 2808 / 14688 | 0,19 | **0,42 dB** |
+
+- Ön ölçüm: T3 denetiminin Python denemesi (betik depoda değil); `int8` katmanlı ofset min-sum, LLR ölçeği 4, β = 2 (0,5 LLR), 8 yineleme, SNR başına Z_c ≥ 200'de 400, altında 3000 blok. β = 1 altı kodun hepsinde daha kötüdür (0,13–0,52 dB).
+- Sabit ofset, BG2'nin düşük hızında (R < 0,25) sınırı aşabildiği için P6, ofseti ve LLR ölçeğini orana göre seçmeyi denemek zorundadır.
+- `a3_12` bununla da 0,3 dB'yi tutmazsa yalnız bu kod için ≤ 0,5 dB kabul edilir; koşulu, aynı kodu kullanan G-FR1-A3-12'nin [104] sınırının 8.4'teki payla (≥ 0,5 dB) tutmasıdır.
 
 `CudaL1` LDPC düzeyinde değil `L1` satırlarıyla sınanır; GPU çekirdeklerinin bit eşitliği `orin-nx.md` 7.3'tedir. Çözülemeyen CB'lerin bitleri ve yineleme sayıları arka uçlar arasında karşılaştırılmaz.
 

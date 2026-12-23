@@ -85,11 +85,12 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 
 | Girdi | Bekleyen |
 |---|---|
-| T5 (root istemez) | T1, T2, T3, S3, P13, P16, I1, I3; Sionna veya `nr_pucchsim` karşılaştırması olmadan bu paketler kapanmaz |
+| T5 (root istemez) | T1, T2, T3, S3, P13, P16, I1, I2, I3; Sionna veya `nr_pucchsim` karşılaştırması olmadan bu paketler kapanmaz |
 | H1 | K16 (ardından K15, K18, K17, V4), V5, K23'ün SIPp kısmı, J7 (ardından J11); I3'ün kayıt çözümü (ardından I4, J10, E2) |
-| H2 | I2 |
+| H2 (yalnız `gtp5g` modülü) | I2'nin free5GC kısmı |
 | H11 | K17'nin 5. ve 6. ölçütü |
 
+- H1'in `libmnl-dev`, `libpcap-dev`, `tshark` ve `sip-tester` paketleri için geliştirme sırasında root gerekmez: Ubuntu'nun imzalı paketleri sisteme kurulmadan, kullanıcı dizinine açılarak kullanılır. Gerçek kurulum (root) H1'dedir; paketlerin H1 kayıtları bu dördünde onu anlatır.
 - J paketlerini yalnızca diğer J paketleri ve Z2 bekler; x86 yolu ve Z1 onlara bağlı değildir.
 
 ---
@@ -154,9 +155,9 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Yazar | `scripts/fetch_asn1.py`, `src/common/asn1/`, `tests/common/asn1/`, `tests/fuzz/asn1/`, `tests/vectors/asn1/`, `tests/reference/asn1/` |
 | Bağımlı | B1 |
 | Belge | `ran-protocols.md` 8, 13.2; `platform.md` 6.3 |
-| Arayüz | `asn1::Ptr<T>`, `decode_uper/aper`, `encode_uper/aper`, kısıt denetimi; `rrc_` ve `ngap_` üretilmiş türler |
-| Test, bağımsız referans | Bağımsız referans: pycrate ile kodlanmış 28 mesaj: çöz → denetle → yeniden kodla → bayt eşitliği. Vektörler depodadır, test pycrate istemez. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. 28/28 bayt eşit; bulandırma 60 s, çökme 0; üretilen kod ve ASN.1 metni depoda değil |
+| Arayüz | `asn1::Ptr<T>`, `decode_uper/aper`, `encode_uper/aper`, kısıt denetimi, `UnknownValues`, `read_ngap_envelope()`; `rrc_` ve `ngap_` üretilmiş türler |
+| Test, bağımsız referans | Bağımsız referans: pycrate ile kodlanmış 34 mesaj: çöz → denetle → yeniden kodla → bayt eşitliği; Rel-18 içerikli 10 mesaj: çözülür, bilinmeyen değerler bildirilir. Vektörler depodadır, test pycrate istemez. |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. 34/34 bayt eşit; bulandırma 60 s, çökme 0; üretilen kod ve ASN.1 metni depoda değil |
 
 #### T5 · Bağımsız karşı uçların derlenmesi
 
@@ -166,9 +167,9 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Yazar | `scripts/test/peers/` |
 | Bağımlı | — |
 | Belge | `ran-protocols.md` 13.3; `core-network.md` 9.3; `phy.md` 8.1 |
-| Arayüz | `fetch_peers.sh`: OAI nrUE ve `nr_pucchsim` (asn1c ve SIMDe ile), UERANSIM 3.4.0, PacketRusher 2.0.0 (`userspace` arka ucu, Go araç takımı dahil), Sionna (sanal ortamda) ve test verisi. Kurulum depo dışında, kullanıcı dizinindedir |
+| Arayüz | `fetch_peers.sh`: OAI nrUE ve `nr_pucchsim` (asn1c ve SIMDe ile), UERANSIM 3.4.0, PacketRusher 2.0.0 (`userspace` arka ucu, Go araç takımı dahil), Sionna (sanal ortamda) ve test verisi, Open5GS 2.8.0 ve free5GC 4.3.0 (MongoDB ile). Kurulum yeri kullanıcının verdiği dizindir (`-d` veya `GSTACK_PEERS_DIR`); depo içindeyse git'in yok saydığı bir yer olmalıdır |
 | Test, bağımsız referans | Her indirmenin commit'i veya SHA-256'sı denetlenir; her program `unshare -Urn` içinde açılır. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. Hepsi root'suz derlenir; root isteyen bir bağımlılık çıkarsa H2'ye yazılır. Dış kod depoya girmez |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. Hepsi root'suz derlenir; root isteyen tek parça free5GC UPF'sinin `gtp5g` çekirdek modülüdür (H2). Dış kod depoya girmez |
 
 #### C4 · Gerçek zaman thread'leri ve denetim araçları
 
@@ -530,8 +531,8 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Yazar | `src/ran/ngap/codec/`, `tests/ran/ngap_codec/`, `tests/vectors/ngap/` |
 | Bağımlı | A3, C7 |
 | Belge | `ran-protocols.md` 7.2, 8.3 |
-| Arayüz | 7.2'deki yordamların iç yapıları, `CriticalityDiagnostics` |
-| Test, bağımsız referans | pycrate ile kurulmuş mesajlar; eksik ve bilinmeyen IE için kritiklik tablosu. |
+| Arayüz | 7.2'deki yordamların iç yapıları, `CriticalityDiagnostics`; anlaşılmayan yordam için `read_ngap_envelope()` (8.3) |
+| Test, bağımsız referans | pycrate ile kurulmuş mesajlar; eksik ve bilinmeyen IE, kök dışı değer ve bilinmeyen yordam için kritiklik tablosu. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. 7.2'deki her mesaj iki yönde testli |
 
 #### K1 · Çekirdek güvenlik modülü
@@ -603,8 +604,8 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Bağımlı | K22, K23 |
 | Belge | `ims.md` 2.3, 2.4, 2.5, 2.6, 3.2, 6; `platform.md` 6.3, 9; `core-network.md` 6.7 |
 | Arayüz | `build_kamailio.sh` (commit `45d57b250b` + `scripts/ims/patches/`'teki algoritma seçimi yaması); P-, I-, S-CSCF yapılandırması; `configs/kamailio/site.yaml`; `scripts/ims/gen_site.py`: `core.yaml` ve `site.yaml`'dan `/run/gstack-ims/`'i üretir, `--check` farkı yazar |
-| Test, bağımsız referans | `ims.md` 6.7'deki deneylerin tümü `ims_client` (K22) ve sahte Rx/Cx ucuyla (K23) yinelenir. Yama ayrıca sınanır: UE'nin sunduğu her algoritma sırası için P-CSCF'nin seçtiği birleşim denetlenir; yamasız derlemede aynı test başarısız olur. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. H1'i (`libmnl-dev`, `/opt/gstack`) bekler; commit veya yama uymuyorsa betik durur; birimler `systemd-analyze verify`'dan geçer; `gen_site.py` bozuk `site.yaml`'da çıktıyı siler ve 1 döner; günlükte `ck`, `ik` ve nonce yok |
+| Test, bağımsız referans | `ims.md` 6.7'deki deneylerin tümü `ims_client` (K22) ve sahte Rx/Cx ucuyla (K23) yinelenir. Yama ayrıca sınanır: UE'nin sunduğu her algoritma sırası için P-CSCF'nin seçtiği birleşim denetlenir; yamasız derlemede aynı test başarısız olur. SIPp'in `register.xml` ve `caller.xml` senaryoları (K23), `ims.require_ipsec` kapalıyken Kamailio'ya karşı koşar; kayıt ve arama tamamlanır. |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. `/opt/gstack` için H1'i bekler; `libmnl-dev` ve `sip-tester` geliştirmede kullanıcı dizinine açılır, gerçek kurulumları H1'dedir; commit veya yama uymuyorsa betik durur; birimler `systemd-analyze verify`'dan geçer; `gen_site.py` bozuk `site.yaml`'da çıktıyı siler ve 1 döner; günlükte `ck`, `ik` ve nonce yok |
 
 #### J1 · `CudaL1` temeli: tanımlayıcı, çizge, konak yürütücüsü
 
@@ -641,8 +642,8 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Bağımlı | P2, C5, T1, T3, T4 |
 | Belge | `phy.md` 4.1, 5.3, 5.4, 8.2; `platform.md` 5, 5.1 |
 | Arayüz | `LdpcDecoder`'ın CPU gerçeklemesi (`ldpc_backend: avx2`): açılışta ölçülen maliyet modeli, `fits` (ortak planın CPU ölçütü), sürerken yükselen `iteration_limit`, süre sınırı, iptal, CRC ile erken durdurma, ölçülen hız oranı |
-| Test, bağımsız referans | Bağımsız referans: T3'ün BP çözücüsü; Sionna kod sözcükleri + AWGN. Ortak plan, testin verdiği çevrim tablosuyla (`phy.md` 5.4, "Dört E işçisi birden yavaşlarsa"): iki slotta 4. iletimde 8 satırın sınır çiftleri, 60 µs plan payıyla ve takvimde d = 150, u + 1'in hazır anında d = 0 ile yeniden üretilir. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 4.1 sözleşmesinin 8 kuralı testli. Kural 5 (`phy.md` 5.4): sınırıyla yetişmeyen CB 4 yinelemeyle yetişiyorsa başlar, yetişmiyorsa `NotDecoded` olur; süren CB, r_i'li model ile kendi en kısa yinelemesinin büyüğüne göre bırakılır. `iteration_limit` sürerken yükselince CB yeni sınıra kadar sürer, yayımlanmış `PoolTask` değişmez. `cbs_left` `complete_one`'dan önce eksilir: işi hemen yeniden kullanan testte TSan uyarısı ve bozuk sayaç 0; BLER = 10⁻²'de BP'ye fark ≤ 0,3 dB; T4 ile ölçülen CB çevrimi `phy.md` 5.3 tablosunu aşmaz; skaler ve AVX2 bit bit aynı |
+| Test, bağımsız referans | Bağımsız referans: T3'ün BP çözücüsü; Sionna kod sözcükleri + AWGN. Kayıp, `ldpc_bler.vec`'in altı kodunun her birinde ayrı ölçülür: bizim 8 yineleme ↔ BP 8 yineleme (`phy.md` 8.2, "LDPC kaybı"). BG2'nin düşük hızı (R < 0,25) için ofset ve LLR ölçeğinin orana göre seçimi denenir. Ortak plan, testin verdiği çevrim tablosuyla (`phy.md` 5.4, "Dört E işçisi birden yavaşlarsa"): iki slotta 4. iletimde 8 satırın sınır çiftleri, 60 µs plan payıyla ve takvimde d = 150, u + 1'in hazır anında d = 0 ile yeniden üretilir. |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 4.1 sözleşmesinin 8 kuralı testli. Kural 5 (`phy.md` 5.4): sınırıyla yetişmeyen CB 4 yinelemeyle yetişiyorsa başlar, yetişmiyorsa `NotDecoded` olur; süren CB, r_i'li model ile kendi en kısa yinelemesinin büyüğüne göre bırakılır. `iteration_limit` sürerken yükselince CB yeni sınıra kadar sürer, yayımlanmış `PoolTask` değişmez. `cbs_left` `complete_one`'dan önce eksilir: işi hemen yeniden kullanan testte TSan uyarısı ve bozuk sayaç 0; BLER = 10⁻²'de aynı yinelemeli BP'ye kayıp altı kodun her birinde ≤ 0,3 dB; yalnız `a3_12`'de, orana göre seçim de yetmezse ve TS 38.104 alıcı sınırı payla tutuyorsa ≤ 0,5 dB (`phy.md` 8.2); T4 ile ölçülen CB çevrimi `phy.md` 5.3 tablosunu aşmaz; skaler ve AVX2 bit bit aynı |
 
 #### P7 · Polar ve kısa blok kod
 
@@ -653,8 +654,8 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Bağımlı | P2, T1, T3 |
 | Belge | `phy.md` 2.1, 2.2, 3.4, 4.2 |
 | Arayüz | Kodlayıcı (I_IL, n_PC), CRC yardımlı SCL (L = 8), (32, K) blok kodu |
-| Test, bağımsız referans | T1 ve Sionna Polar vektörleri; çözücü T3'ün SC çözücüsüyle. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. Tüm K ve E uçlarında kodlayıcı bit eşit; SCL, SC'den kötü değil |
+| Test, bağımsız referans | T1 ve Sionna Polar vektörleri; çözücü T3'ün SC çözücüsüyle. Kazanç, SC eğrileri `tests/vectors/decoders/polar_bler.vec`'te duran altı UCI kodunda ölçülür (K = 18, 25, 33, 51, 111, 311; E = 64–1000; AWGN, QPSK). SC'nin BLER = 10⁻² noktaları bu eğrilerden sırayla 0,98, −0,91, −3,46, 1,64, −1,09, 0,16 dB'dir (log BLER'de doğrusal ara değer). Eşiğin gerekçesi: bu noktada SC eğrisinin eğimi 0,64–1,65 onluk/dB'dir, 0,3 dB aşağıda SC'nin BLER'i 1,6–3,1 katına çıkar; 100 hatayla ölçülen noktanın belirsizliği ise 1/(√100 · ln 10 · eğim) = 0,03–0,07 dB'dir. Ön ölçüm (kayan noktalı min-sum SCL, L = 8, CRC yardımlı): altı kodda 1,1–2,1 dB kazanç; eşik hepsinde uygulanır. |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. Tüm K ve E uçlarında kodlayıcı bit eşit; SCL (L = 8), altı kodun her birinde BLER = 10⁻²'de SC'den en az 0,3 dB iyi: SC'nin 10⁻² noktasının 0,3 dB altındaki SNR'de BLER ≤ 10⁻² |
 
 #### P8 · Kanal kestirimi ve eşitleme
 
@@ -711,9 +712,9 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Amaç | gNB'nin N2 yordamları ve UE bağlamı eşlemesi. |
 | Yazar | `src/ran/ngap/proc/`, `tests/ran/ngap_proc/` |
 | Bağımlı | R7, C8 |
-| Belge | `ran-protocols.md` 7.1, 7.2 |
+| Belge | `ran-protocols.md` 7.1, 7.2, 8.3 |
 | Arayüz | `INgap` |
-| Test, bağımsız referans | SCTP üzerinden, testte yazılmış basit bir AMF; kopma ve yeniden bağlanma aralıkları. Bağımsız AMF'ler I2'dedir. |
+| Test, bağımsız referans | SCTP üzerinden, testte yazılmış basit bir AMF; kopma ve yeniden bağlanma aralıkları; bilinmeyen yordamda zarfın kritikliğine göre Error Indication veya yok sayma (`read_ngap_envelope()`). Bağımsız AMF'ler I2'dedir. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. 7.2'deki her yordamın başarı ve başarısızlık yolu testli |
 
 #### R16 · `ran-up` döngüsü
@@ -872,7 +873,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Belge | `ran-protocols.md` 2.4, 2.8, 2.9, 2.10, 2.12; `orin-nx.md` 6.2 |
 | Arayüz | `ISchedulerPolicy`, slot başına DL ve UL çizelgeleme |
 | Test, bağımsız referans | Kapalı çevrim kanal modeli; OLLA dengesinde BLER ölçülür. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. OLLA %10 ± %2'de dengelenir (hedef); UL slotunda ΣC ≤ 15; Orin NX için yapılandırmadan daha küçük sınır verilebilir (`ul_max_cb_per_slot`) ve o da aşılmaz |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. OLLA %10 ± %2'de dengelenir (hedef); UL slotunda ΣC ≤ 14; Orin NX için yapılandırmadan daha küçük sınır verilebilir (`ul_max_cb_per_slot`) ve o da aşılmaz |
 
 #### R12 · Rastgele erişim, SI ve paging çizelgeleme
 
@@ -1411,7 +1412,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Bağımlı | G2, S5, I3 |
 | Belge | `ran-protocols.md` 6.8.3, 13.3, 13.4; `ims.md` 6.1 |
 | Arayüz | Tek komutla koşan betikler |
-| Test, bağımsız referans | Bağımsız referans: Open5GS 2.8.0, free5GC 4.3.0 (H2); UE olarak nrUE ve `gstack-sim`. VoNR'da akışlar Open5GS PCF'sinin N5 ucundan tetiklenir (Rx değil; `ims.md` 6.1). |
+| Test, bağımsız referans | Bağımsız referans: Open5GS 2.8.0, free5GC 4.3.0 (T5; free5GC UPF'sinin `gtp5g` modülü H2'dedir); UE olarak nrUE ve `gstack-sim`. VoNR'da akışlar Open5GS PCF'sinin N5 ucundan tetiklenir (Rx değil; `ims.md` 6.1). |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. NG Setup, kayıt, oturum, veri, bırakma, reset iki çekirdekle de geçer; Open5GS ile 5QI 1 ve 5QI 2 akışı 500 kez eklenip silinir (13.4, adım 6) |
 
 #### I4 · OAI nrUE ile 40 MHz ve hata yolları
