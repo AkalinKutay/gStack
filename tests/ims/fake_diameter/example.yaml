@@ -1,0 +1,25 @@
+# Configuration of fake_diameter. The keys are test sets 1 and 3 of TS 35.208, not those of a card.
+realm: ims.mnc001.mcc001.3gppnetwork.org   # peers: pcscf., icscf. and scscf.<realm>
+listen: 127.0.0.1                          # default
+port: 3868                                 # default; 0 takes a free one, see the event "listening"
+# control: /run/gstack-ims/fake_diameter.sock   # commands: control.h; without it there are none
+idle_timeout_ms: 15000                     # default; a silent connection is closed (ims.md 6.5)
+subscribers:
+  - private_identity: 001010000000001@ims.mnc001.mcc001.3gppnetwork.org
+    k: 465b5ce8b199b49faa5f0a2ee238a6bc
+    op: cdc202d5123e20f62b6d676ac72cb318   # or opc
+    amf: "0000"                            # default; separation bit 0 (ims.md 2.4)
+    sqn: "000000000000"                    # default; of the last vector
+    public_identities:                     # one implicit registration set, the default one first
+      - uri: sip:+447700900123@ims.mnc001.mcc001.3gppnetwork.org
+      - uri: tel:+447700900123
+      - uri: sip:001010000000001@ims.mnc001.mcc001.3gppnetwork.org
+        barred: true
+  - private_identity: 001010000000002@ims.mnc001.mcc001.3gppnetwork.org   # ../sipp/subscribers.csv
+    k: fec86ba6eb707ed08905757b1bb44b8f
+    op: dbc59adcb6f9a0ef735477b7fadf8374
+    public_identities:
+      - uri: sip:+447700900124@ims.mnc001.mcc001.3gppnetwork.org
+      - uri: tel:+447700900124
+      - uri: sip:001010000000002@ims.mnc001.mcc001.3gppnetwork.org
+        barred: true

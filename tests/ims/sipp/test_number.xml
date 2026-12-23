@@ -1,0 +1,359 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+<!--
+  The test number (docs/ims.md 10.1): answers after two seconds and sends the caller's RTP back.
+
+    sipp -sf test_number.xml -rtp_echo -mp 6000 -mi 10.47.0.1 -i 10.47.0.1 -p 5070 -aa -nostdin
+
+  It takes the first codec of the offer with the offered parameters, so the phone decodes its own
+  packets. It follows the phone: 100rel with or without preconditions, or neither; CANCEL;
+  refresh and hold with UPDATE or re-INVITE.
+
+  SIPp keeps a value that a regular expression found when the next message does not match. Values
+  that are read more than once per call therefore get a default first. It also steps through the
+  scenario only between two incoming messages: a <nop> behind a <send> can still be pending when
+  the next request arrives, which is then unexpected. So a <send> itself names what follows.
+-->
+<scenario name="ims_test_number">
+  <recv request="INVITE">
+    <action>
+      <!-- The leading dots take CR and LF into the value: what was not offered then leaves no
+           empty line in the answer. [[:cntrl:]] stands for the end of the line. -->
+      <ereg regexp="m=audio [0-9]+ (RTP/[A-Z]+) ([0-9]+).*(..a=rtpmap:\2 [^[:cntrl:]]*)"
+            search_in="msg" check_it="true" assign_to="_,profile,format,rtpmap"/>
+      <ereg regexp="m=audio [0-9]+ RTP/[A-Z]+ ([0-9]+).*(..a=fmtp:\1 [^[:cntrl:]]*)"
+            search_in="msg" assign_to="_,_,fmtp"/>
+      <ereg regexp="m=audio.*(..b=AS:[0-9]+)" search_in="msg" assign_to="_,bandwidth"/>
+      <ereg regexp="m=audio.*(..b=RS:[0-9]+)" search_in="msg" assign_to="_,rs"/>
+      <ereg regexp="m=audio.*(..b=RR:[0-9]+)" search_in="msg" assign_to="_,rr"/>
+      <ereg regexp="(Supported|Require|k) *:[^[:cntrl:]]*100rel" search_in="msg"
+            assign_to="reliable"/>
+      <ereg regexp="a=curr:qos local ([a-z]+)" search_in="msg" assign_to="precondition,caller_qos"/>
+      <ereg regexp="a=curr:qos local none" search_in="msg" assign_to="unconfirmed"/>
+    </action>
+  </recv>
+
+  <!-- The final response comes after other requests, when [last_*] no longer means the INVITE. -->
+  <nop next="1" test="reliable">
+    <action>
+      <assignstr assign_to="invite"
+                 value="[last_Via:]\n[last_Record-Route:]\n[last_From:]\n[last_To:];tag=t[pid]x[call_number]\n[last_Call-ID:]\n[last_CSeq:]"/>
+    </action>
+  </nop>
+
+  <!-- Without 100rel the 200 carries the answer. -->
+  <send>
+    <![CDATA[
+
+      SIP/2.0 180 Ringing
+      [$invite]
+      Contact: <sip:[local_ip]:[local_port];transport=[transport]>
+      Content-Length: 0
+
+    ]]>
+  </send>
+  <recv request="CANCEL" timeout="2000" ontimeout="2" next="8"/>
+  <label id="2"/>
+  <send retrans="500" next="6">
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [$invite]
+      Contact: <sip:[local_ip]:[local_port];transport=[transport]>
+      Allow: INVITE, ACK, CANCEL, BYE, PRACK, UPDATE, OPTIONS
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=- 1 [last_cseq_number] IN IP[local_ip_type] [local_ip]
+      s=-
+      c=IN IP[media_ip_type] [media_ip]
+      t=0 0
+      m=audio [media_port] [$profile] [$format][$bandwidth][$rs][$rr][$rtpmap][$fmtp]
+      a=ptime:20
+      a=sendrecv
+
+    ]]>
+  </send>
+
+  <!-- RFC 3262 and RFC 3312: the reliable 183 carries the answer. The test number needs no radio
+       resources, so its own side is ready; it asks to be told when the phone is. -->
+  <label id="1"/>
+  <send retrans="500" condexec="precondition" next="9" test="precondition">
+    <![CDATA[
+
+      SIP/2.0 183 Session Progress
+      [$invite]
+      Contact: <sip:[local_ip]:[local_port];transport=[transport]>
+      Allow: INVITE, ACK, CANCEL, BYE, PRACK, UPDATE, OPTIONS
+      Require: 100rel, precondition
+      RSeq: 1
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=- 1 [last_cseq_number] IN IP[local_ip_type] [local_ip]
+      s=-
+      c=IN IP[media_ip_type] [media_ip]
+      t=0 0
+      m=audio [media_port] [$profile] [$format][$bandwidth][$rs][$rr][$rtpmap][$fmtp]
+      a=ptime:20
+      a=sendrecv
+      a=curr:qos local sendrecv
+      a=curr:qos remote [$caller_qos]
+      a=des:qos mandatory local sendrecv
+      a=des:qos mandatory remote sendrecv
+      a=conf:qos remote sendrecv
+
+    ]]>
+  </send>
+  <send retrans="500" condexec="precondition" condexec_inverse="true">
+    <![CDATA[
+
+      SIP/2.0 183 Session Progress
+      [$invite]
+      Contact: <sip:[local_ip]:[local_port];transport=[transport]>
+      Allow: INVITE, ACK, CANCEL, BYE, PRACK, UPDATE, OPTIONS
+      Require: 100rel
+      RSeq: 1
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=- 1 [last_cseq_number] IN IP[local_ip_type] [local_ip]
+      s=-
+      c=IN IP[media_ip_type] [media_ip]
+      t=0 0
+      m=audio [media_port] [$profile] [$format][$bandwidth][$rs][$rr][$rtpmap][$fmtp]
+      a=ptime:20
+      a=sendrecv
+
+    ]]>
+  </send>
+  <label id="9"/>
+  <recv request="CANCEL" optional="true" next="8"/>
+  <recv request="PRACK"/>
+  <send next="3" test="unconfirmed">
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <!-- Offer and answer are complete, so the 200 has no body. -->
+  <label id="4"/>
+  <send>
+    <![CDATA[
+
+      SIP/2.0 180 Ringing
+      [$invite]
+      Contact: <sip:[local_ip]:[local_port];transport=[transport]>
+      Content-Length: 0
+
+    ]]>
+  </send>
+  <recv request="CANCEL" timeout="2000" ontimeout="5" next="8"/>
+  <label id="5"/>
+  <send retrans="500" next="6">
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [$invite]
+      Contact: <sip:[local_ip]:[local_port];transport=[transport]>
+      Allow: INVITE, ACK, CANCEL, BYE, PRACK, UPDATE, OPTIONS
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <!-- The resources of the phone are ready. -->
+  <label id="3"/>
+  <recv request="CANCEL" optional="true" next="8"/>
+  <recv request="UPDATE"/>
+  <send next="4">
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_Record-Route:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Contact: <sip:[local_ip]:[local_port];transport=[transport]>
+      Require: precondition
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=- 1 [last_cseq_number] IN IP[local_ip_type] [local_ip]
+      s=-
+      c=IN IP[media_ip_type] [media_ip]
+      t=0 0
+      m=audio [media_port] [$profile] [$format][$bandwidth][$rs][$rr][$rtpmap][$fmtp]
+      a=ptime:20
+      a=sendrecv
+      a=curr:qos local sendrecv
+      a=curr:qos remote sendrecv
+      a=des:qos mandatory local sendrecv
+      a=des:qos mandatory remote sendrecv
+
+    ]]>
+  </send>
+
+  <label id="6"/>
+  <recv request="ACK"/>
+
+  <!-- The call. -->
+  <label id="7"/>
+  <recv request="UPDATE" optional="true" next="10">
+    <action>
+      <assignstr assign_to="direction" value="sendrecv"/>
+      <ereg regexp="a=(sendonly|recvonly|inactive)" search_in="msg" assign_to="_,direction"/>
+      <assignstr assign_to="mirror"
+                 value="[$direction] sendrecv=sendrecv sendonly=recvonly recvonly=sendonly inactive=inactive"/>
+      <ereg regexp="^([a-z]+) .*\1=([a-z]+)" search_in="var" variable="mirror"
+            assign_to="_,_,answer"/>
+      <assignstr assign_to="media" value="none"/>
+      <ereg regexp="m=audio" search_in="msg" assign_to="media"/>
+      <strcmp assign_to="compared" variable="media" value="none"/>
+      <test assign_to="offered" variable="compared" compare="not_equal" value="0"/>
+    </action>
+  </recv>
+  <recv request="INVITE" optional="true" next="11">
+    <action>
+      <assignstr assign_to="direction" value="sendrecv"/>
+      <ereg regexp="a=(sendonly|recvonly|inactive)" search_in="msg" assign_to="_,direction"/>
+      <assignstr assign_to="mirror"
+                 value="[$direction] sendrecv=sendrecv sendonly=recvonly recvonly=sendonly inactive=inactive"/>
+      <ereg regexp="^([a-z]+) .*\1=([a-z]+)" search_in="var" variable="mirror"
+            assign_to="_,_,answer"/>
+    </action>
+  </recv>
+  <recv request="BYE" next="12"/>
+
+  <!-- UPDATE; as a mere session refresh it has no offer. -->
+  <label id="10"/>
+  <send condexec="offered" next="7" test="offered">
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_Record-Route:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Contact: <sip:[local_ip]:[local_port];transport=[transport]>
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=- 1 [last_cseq_number] IN IP[local_ip_type] [local_ip]
+      s=-
+      c=IN IP[media_ip_type] [media_ip]
+      t=0 0
+      m=audio [media_port] [$profile] [$format][$bandwidth][$rs][$rr][$rtpmap][$fmtp]
+      a=ptime:20
+      a=[$answer]
+
+    ]]>
+  </send>
+  <send next="7">
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_Record-Route:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Contact: <sip:[local_ip]:[local_port];transport=[transport]>
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <!-- re-INVITE. SIPp stops repeating the 200 only for an ACK that stands after it. -->
+  <label id="11"/>
+  <send retrans="500">
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_Record-Route:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Contact: <sip:[local_ip]:[local_port];transport=[transport]>
+      Allow: INVITE, ACK, CANCEL, BYE, PRACK, UPDATE, OPTIONS
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=- 1 [last_cseq_number] IN IP[local_ip_type] [local_ip]
+      s=-
+      c=IN IP[media_ip_type] [media_ip]
+      t=0 0
+      m=audio [media_port] [$profile] [$format][$bandwidth][$rs][$rr][$rtpmap][$fmtp]
+      a=ptime:20
+      a=[$answer]
+
+    ]]>
+  </send>
+  <recv request="ACK" next="7"/>
+
+  <!-- CANCEL -->
+  <label id="8"/>
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Content-Length: 0
+
+    ]]>
+  </send>
+  <send retrans="500">
+    <![CDATA[
+
+      SIP/2.0 487 Request Terminated
+      [$invite]
+      Content-Length: 0
+
+    ]]>
+  </send>
+  <recv request="ACK" next="13"/>
+
+  <label id="12"/>
+  <send>
+    <![CDATA[
+
+      SIP/2.0 200 OK
+      [last_Via:]
+      [last_From:]
+      [last_To:]
+      [last_Call-ID:]
+      [last_CSeq:]
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <!-- Answers repeated requests for a while. -->
+  <label id="13"/>
+  <timewait milliseconds="4000"/>
+</scenario>

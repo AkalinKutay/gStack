@@ -1,0 +1,5 @@
+SEQUENTIAL
+# private identity;realm;authentication. The second subscriber of ../fake_diameter/example.yaml, with
+# test set 3 of TS 35.208 V17.0.0. SIPp takes OP, not OPc, and checks AUTN with aka_AMF. It reads K
+# and OP as text of a scenario, so no octet may be 00 (end), 0a (becomes 0d 0a) or 5b (keyword).
+001010000000002@ims.mnc001.mcc001.3gppnetwork.org;ims.mnc001.mcc001.3gppnetwork.org;[authentication username=001010000000002@ims.mnc001.mcc001.3gppnetwork.org aka_K=0xfec86ba6eb707ed08905757b1bb44b8f aka_OP=0xdbc59adcb6f9a0ef735477b7fadf8374 aka_AMF=0x0000]

@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+<!--
+  One registration with AKAv1-MD5 and without IPsec (docs/ims.md 2.3, 2.4: ims.require_ipsec off).
+
+    sipp -sf register.xml -inf subscribers.csv -auth_uri <realm> -key expires 600000 \
+         -i <address> -p 5060 -m 1 <address of the P-CSCF>:5060
+
+  -key expires 0 removes the registration. [branch] alone repeats when a scenario jumps back; the
+  CSeq keeps the transactions apart. Fields of subscribers.csv: private identity, realm,
+  authentication keyword.
+-->
+<scenario name="ims_register">
+  <nop hide="true">
+    <action>
+      <assign assign_to="attempts" value="0"/>
+    </action>
+  </nop>
+
+  <label id="1"/>
+
+  <!-- TS 24.229 5.1.1.2.2: username, realm and uri are present before the first challenge. -->
+  <send retrans="500">
+    <![CDATA[
+
+      REGISTER sip:[field1] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]x[cseq];rport
+      Max-Forwards: 70
+      From: <sip:[field0]>;tag=r[pid]x[call_number]
+      To: <sip:[field0]>
+      Call-ID: [call_id]
+      CSeq: [cseq] REGISTER
+      Contact: <sip:[local_ip]:[local_port];transport=[transport]>;expires=[expires];+g.3gpp.icsi-ref="urn%3Aurn-7%3A3gpp-service.ims.icsi.mmtel";audio
+      Authorization: Digest username="[field0]",realm="[field1]",uri="sip:[field1]",nonce="",response=""
+      Expires: [expires]
+      Supported: path
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <recv response="100" optional="true"/>
+  <recv response="401" auth="true">
+    <action>
+      <!-- RFC 3310 3.1: the scheme and the nonce, base64 of RAND and AUTN. -->
+      <ereg regexp="algorithm=.?AKAv1-MD5" search_in="hdr" header="WWW-Authenticate:"
+            check_it="true" assign_to="_"/>
+      <ereg regexp="nonce=.[A-Za-z0-9+/]{43}=" search_in="hdr" header="WWW-Authenticate:"
+            check_it="true" assign_to="_"/>
+    </action>
+  </recv>
+
+  <!--
+    SIPp 3.6.1 passes RES to the digest as a C string (createAuthHeaderMD5 in auth.cpp), so every
+    RES that contains a zero octet, 3 % of them, gives a wrong response. Another challenge has
+    another RES. The fourth 403 in a row has another cause.
+  -->
+  <send retrans="500" next="4" test="last">
+    <![CDATA[
+
+      REGISTER sip:[field1] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]x[cseq];rport
+      Max-Forwards: 70
+      From: <sip:[field0]>;tag=r[pid]x[call_number]
+      To: <sip:[field0]>
+      Call-ID: [call_id]
+      CSeq: [cseq] REGISTER
+      Contact: <sip:[local_ip]:[local_port];transport=[transport]>;expires=[expires];+g.3gpp.icsi-ref="urn%3Aurn-7%3A3gpp-service.ims.icsi.mmtel";audio
+      [field2]
+      Expires: [expires]
+      Supported: path
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <recv response="100" optional="true"/>
+  <recv response="403" optional="true" next="2"/>
+  <recv response="200" next="3"/>
+
+  <label id="2"/>
+  <nop next="1">
+    <action>
+      <add assign_to="attempts" value="1"/>
+      <test assign_to="last" variable="attempts" compare="equal" value="3"/>
+    </action>
+  </nop>
+
+  <!-- Only in a <recv> does stop_call make the call fail; in a <nop> SIPp ignores it. -->
+  <label id="4"/>
+  <recv response="100" optional="true"/>
+  <recv response="403" optional="true">
+    <action>
+      <exec int_cmd="stop_call"/>
+    </action>
+  </recv>
+  <recv response="200"/>
+
+  <label id="3"/>
+  <nop>
+    <action>
+      <log message="[last_P-Associated-URI:] [last_Service-Route:]"/>
+    </action>
+  </nop>
+</scenario>
