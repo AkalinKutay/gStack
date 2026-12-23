@@ -1,0 +1,41 @@
+# Threads and host settings of the i7-1355U laptop (docs/platform.md 2.4, 2.8, 4.9). Read by gStack
+# and by scripts/host/rt.sh.
+arch: x86_64
+page_size: 2m
+cpus:
+  isolated: [0, 1, 2, 3, 4, 5, 6, 7, 10, 11]
+  housekeeping: [8, 9]
+  p: { cpus: [0, 1, 2, 3], freq_khz: 2100000 }
+  e: { cpus: [4, 5, 6, 7, 8, 9, 10, 11], freq_khz: 1500000 }
+kernel:                                  # boot parameters; isolcpus = cpus.isolated
+  boot: grub                             # grub | extlinux
+  nohz_full: [1, 2, 3, 4, 5, 6, 7, 10, 11]
+  rcu_nocbs: [0, 1, 2, 3, 4, 5, 6, 7, 10, 11]
+  irq_affinity: [8, 9]
+  preempt: full
+irq: { xhci_cpu: 4 }
+cstate: { cpus: [0, 2, 4, 5, 6, 7, 10, 11], pm_qos_resume_latency_us: 1 }
+share_priority:
+  - [ran-slot, l1-dl]
+threads:
+  - { name: usb-evt, cpus: [4], policy: fifo, priority: 95, external: true }
+  - { name: radio-evt, cpus: [4], policy: fifo, priority: 94 }
+  - { name: radio-rx, cpus: [5], policy: fifo, priority: 90 }
+  - { name: radio-tx, cpus: [5], policy: fifo, priority: 88 }
+  - { name: ran-slot, cpus: [2], policy: fifo, priority: 80, spin_us: 0 }
+  - { name: l1-dl, cpus: [2], policy: fifo, priority: 80, spin_us: 0 }
+  - { name: l1-rx, cpus: [6], policy: fifo, priority: 75 }
+  - { name: l1-ul, cpus: [0], policy: fifo, priority: 70 }
+  - { name: l1-worker/0, cpus: [0], policy: fifo, priority: 60 }
+  - { name: l1-worker/1, cpus: [6], policy: fifo, priority: 60 }
+  - { name: l1-worker/2, cpus: [7], policy: fifo, priority: 60 }
+  - { name: l1-worker/3, cpus: [10], policy: fifo, priority: 60 }
+  - { name: l1-worker/4, cpus: [11], policy: fifo, priority: 60 }
+  - { name: ran-up, cpus: [7], policy: fifo, priority: 50 }
+  - { name: core-upf, cpus: [9], policy: fifo, priority: 10 }
+  - { name: uhd-log, cpus: [8], policy: fifo, priority: 1, external: true }
+  - { name: ran-cp, cpus: [8, 9], policy: other, nice: -10 }
+  - { name: core-ctrl, cpus: [8, 9], policy: other, nice: -10 }
+  - { name: log, cpus: [8, 9], policy: other }
+  - { name: metrics, cpus: [8, 9], policy: other }
+  - { name: trace, cpus: [8, 9], policy: other }

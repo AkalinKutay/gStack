@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "common/rt/rt_path.h"
+
 namespace gstack {
 
 namespace detail {
@@ -34,13 +36,14 @@ class TimerWheel {
 
   // An invalid handle means that max_timers are running. delay_ns <= 0 fires on the next tick, so
   // a callback that restarts itself cannot keep advance() busy.
-  [[nodiscard]] Handle start(int64_t delay_ns, Callback callback, void* ctx, uint32_t arg) noexcept;
+  [[nodiscard]] GSTACK_RT Handle start(int64_t delay_ns, Callback callback, void* ctx,
+                                       uint32_t arg) noexcept;
 
-  bool cancel(Handle handle) noexcept;  // false: expired, cancelled or invalid
+  GSTACK_RT bool cancel(Handle handle) noexcept;  // false: expired, cancelled or invalid
 
   // Calls the expired timers by expiry tick, equal ticks in start order. Callbacks may start and
   // cancel timers but not call advance().
-  void advance(int64_t now_ns) noexcept;
+  GSTACK_RT void advance(int64_t now_ns) noexcept;
 
   // The time at which advance() will fire the next timer; INT64_MAX: none. O(1) if that timer is
   // due in the current 64 ticks, otherwise linear in the timers that share its slot, in the worst

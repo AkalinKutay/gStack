@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdint>
 
+#include "common/rt/rt_path.h"
 #include "common/time/slot_point.h"
 #include "common/types.h"
 
@@ -13,8 +14,8 @@ namespace gstack {
 class SampleRatio {
  public:
   explicit SampleRatio(uint32_t sample_rate_hz) noexcept;
-  int64_t to_ns(SampleTime samples) const noexcept;
-  SampleTime to_samples(int64_t ns) const noexcept;
+  GSTACK_RT int64_t to_ns(SampleTime samples) const noexcept;
+  GSTACK_RT SampleTime to_samples(int64_t ns) const noexcept;
 
  private:
   int64_t ns_, samples_;  // ns_ / samples_ = 10^9 / fs in lowest terms
@@ -25,7 +26,8 @@ class SampleRatio {
 class OffsetFilter {
  public:
   OffsetFilter() noexcept;
-  int64_t add(int64_t now_ns, int64_t offset_ns) noexcept;  // now_ns >= 0 and never decreases
+  // now_ns >= 0 and never decreases
+  GSTACK_RT int64_t add(int64_t now_ns, int64_t offset_ns) noexcept;
 
  private:
   static constexpr int64_t kBuckets = 8, kBucketNs = 1'000'000'000 / kBuckets;
@@ -45,12 +47,15 @@ class SlotClock {
   SlotClock(Mode mode, uint32_t sample_rate_hz, uint32_t slot_samples,
             int64_t delivery_delay_ns) noexcept;
 
-  void observe(SampleTime end) noexcept;  // all samples before end have been received
+  GSTACK_RT void observe(SampleTime end) noexcept;  // all samples before end have been received
 
-  int64_t now_ns() const noexcept;  // realtime: CLOCK_MONOTONIC; stepped: time of the last observe
-  SampleTime sample_now() const noexcept;  // the sample on air; stepped: end of the last observe
-  int64_t mono_at(SampleTime t) const noexcept;  // when sample t is on air, on the now_ns() axis
-  int64_t slot_start_ns(int64_t slot_count) const noexcept;
+  // realtime: CLOCK_MONOTONIC; stepped: time of the last observe
+  GSTACK_RT int64_t now_ns() const noexcept;
+  // the sample on air; stepped: end of the last observe
+  GSTACK_RT SampleTime sample_now() const noexcept;
+  // when sample t is on air, on the now_ns() axis
+  GSTACK_RT int64_t mono_at(SampleTime t) const noexcept;
+  GSTACK_RT int64_t slot_start_ns(int64_t slot_count) const noexcept;
 
  private:
   const Mode mode_;
