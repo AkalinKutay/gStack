@@ -6,7 +6,8 @@
 namespace gstack::fake_diameter {
 namespace {
 
-std::string quoted(std::string_view text) {
+// Not named quoted: for a std::string argument, lookup would also find std::quoted and prefer it.
+std::string json_string(std::string_view text) {
   std::string out = "\"";
   for (const char c : text) {
     const auto byte = static_cast<uint8_t>(c);
@@ -44,13 +45,13 @@ std::string value_json(const Avp& avp, AvpType type, unsigned depth) {
       }
       break;
     case AvpType::text:
-      return quoted(avp.text());
+      return json_string(avp.text());
     case AvpType::ipv4:
-      if (const auto address = ipv4_from_octets(avp.data)) return quoted(*address);
+      if (const auto address = ipv4_from_octets(avp.data)) return json_string(*address);
       break;
     case AvpType::address:
       if (avp.data.size() == 6 && avp.data[0] == 0 && avp.data[1] == 1) {
-        return quoted(*ipv4_from_octets(ByteView(avp.data).subspan(2)));
+        return json_string(*ipv4_from_octets(ByteView(avp.data).subspan(2)));
       }
       break;
     case AvpType::grouped:
@@ -62,7 +63,7 @@ std::string value_json(const Avp& avp, AvpType type, unsigned depth) {
     case AvpType::octets:
       break;
   }
-  return quoted(to_hex(avp.data));
+  return json_string(to_hex(avp.data));
 }
 
 std::string avps_json(const AvpList& avps, unsigned depth) {
@@ -87,14 +88,14 @@ std::string avps_json(const AvpList& avps, unsigned depth) {
 
 JsonObject& JsonObject::add_json(std::string_view key, std::string_view json) {
   if (!members_.empty()) members_ += ',';
-  members_ += quoted(key);
+  members_ += json_string(key);
   members_ += ':';
   members_ += json;
   return *this;
 }
 
 JsonObject& JsonObject::add(std::string_view key, std::string_view text) {
-  return add_json(key, quoted(text));
+  return add_json(key, json_string(text));
 }
 
 JsonObject& JsonObject::add(std::string_view key, uint64_t number) {

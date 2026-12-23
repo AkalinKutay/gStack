@@ -318,15 +318,17 @@ Result<void> Node::send_request(std::string_view peer, Command command, const Av
   if (id == 0) return Error{Errc::invalid_state, "no connection to " + std::string(peer)};
   Link& link = links_.at(id);
   const CommandDef* def = find_command(static_cast<uint32_t>(command));
-  Message request;
   // The base commands are not proxiable: RFC 6733 5.3 to 5.5.
-  request.flags =
+  const uint8_t flags =
       def->application == kBaseApplication ? kFlagRequest : kFlagRequest | kFlagProxiable;
-  request.command = static_cast<uint32_t>(command);
-  request.application = def->application;
-  request.hop_by_hop = next_identifier_;
-  request.end_to_end = next_identifier_;
-  request.avps = avps;
+  // Initialized at once: when avps is assigned to an empty list, g++ 13 warns about a null pointer
+  // in the loop that destroys surplus elements, although that loop never runs.
+  const Message request{.flags = flags,
+                        .command = static_cast<uint32_t>(command),
+                        .application = def->application,
+                        .hop_by_hop = next_identifier_,
+                        .end_to_end = next_identifier_,
+                        .avps = avps};
   ++next_identifier_;
   link.pending.emplace(request.hop_by_hop, command);
   send(id, link, request);
