@@ -1,0 +1,278 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 22,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/$env{GSTACK_BUILD_PREFIX}${presetName}",
+      "cacheVariables": {
+        "GSTACK_ENABLE_CUDA": "HOST"
+      }
+    },
+    {
+      "name": "dev",
+      "inherits": "base",
+      "description": "-O2 -g, daily work",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O2 -g",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O2 -g",
+        "GSTACK_BUFFER_CHECK": "ON"
+      }
+    },
+    {
+      "name": "release",
+      "inherits": "base",
+      "description": "-O3 -g, LTO: cell and benchmarks",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O3 -g",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O3 -g",
+        "GSTACK_LTO": "ON",
+        "GSTACK_ENABLE_CUDA": "OFF",
+        "GSTACK_ENABLE_ZMQ": "OFF"
+      }
+    },
+    {
+      "name": "asan",
+      "inherits": "base",
+      "description": "ASan and UBSan",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O1 -g",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O1 -g",
+        "GSTACK_SANITIZE": "address,undefined",
+        "GSTACK_BUFFER_CHECK": "ON"
+      }
+    },
+    {
+      "name": "tsan",
+      "inherits": "base",
+      "description": "TSan",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O1 -g",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O1 -g",
+        "GSTACK_SANITIZE": "thread",
+        "GSTACK_BUFFER_CHECK": "ON"
+      }
+    },
+    {
+      "name": "coverage",
+      "inherits": "base",
+      "description": "gcovr; then build target coverage_report",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O0 -g",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O0 -g",
+        "GSTACK_COVERAGE": "ON"
+      }
+    },
+    {
+      "name": "fuzz",
+      "inherits": "base",
+      "description": "libFuzzer targets, clang 14",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O1 -g",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O1 -g",
+        "CMAKE_C_COMPILER": "clang-14",
+        "CMAKE_CXX_COMPILER": "clang++-14",
+        "GSTACK_FUZZ": "ON",
+        "GSTACK_SANITIZE": "address,undefined"
+      }
+    },
+    {
+      "name": "aarch64-cross",
+      "inherits": "base",
+      "description": "aarch64 kernels, tests in qemu",
+      "toolchainFile": "${sourceDir}/cmake/toolchain_aarch64.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O2 -g",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O2 -g",
+        "GSTACK_ENABLE_UHD": "OFF",
+        "GSTACK_ENABLE_ZMQ": "OFF"
+      }
+    },
+    {
+      "name": "nvcc-check",
+      "inherits": "dev",
+      "description": "Compiles gstack_phy_cuda with nvcc; no GPU needed",
+      "cacheVariables": {
+        "GSTACK_ENABLE_CUDA": "ON"
+      }
+    },
+    {
+      "name": "orin-dev",
+      "inherits": "dev",
+      "description": "On the Orin NX",
+      "cacheVariables": {
+        "GSTACK_ENABLE_CUDA": "ON"
+      }
+    },
+    {
+      "name": "orin-release",
+      "inherits": "release",
+      "description": "On the Orin NX: the cell binary",
+      "cacheVariables": {
+        "GSTACK_ENABLE_CUDA": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "dev",
+      "configurePreset": "dev"
+    },
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "asan",
+      "configurePreset": "asan"
+    },
+    {
+      "name": "tsan",
+      "configurePreset": "tsan"
+    },
+    {
+      "name": "coverage",
+      "configurePreset": "coverage"
+    },
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz"
+    },
+    {
+      "name": "aarch64-cross",
+      "configurePreset": "aarch64-cross"
+    },
+    {
+      "name": "nvcc-check",
+      "configurePreset": "nvcc-check",
+      "targets": [
+        "gstack_phy_cuda"
+      ]
+    },
+    {
+      "name": "orin-dev",
+      "configurePreset": "orin-dev"
+    },
+    {
+      "name": "orin-release",
+      "configurePreset": "orin-release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "default",
+      "hidden": true,
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      },
+      "filter": {
+        "exclude": {
+          "label": "^(bench|rt|hw|soak)$"
+        }
+      }
+    },
+    {
+      "name": "dev",
+      "inherits": "default",
+      "configurePreset": "dev"
+    },
+    {
+      "name": "release",
+      "inherits": "default",
+      "configurePreset": "release"
+    },
+    {
+      "name": "asan",
+      "inherits": "default",
+      "configurePreset": "asan"
+    },
+    {
+      "name": "tsan",
+      "inherits": "default",
+      "configurePreset": "tsan"
+    },
+    {
+      "name": "coverage",
+      "inherits": "default",
+      "configurePreset": "coverage"
+    },
+    {
+      "name": "fuzz",
+      "inherits": "default",
+      "configurePreset": "fuzz"
+    },
+    {
+      "name": "aarch64-cross",
+      "inherits": "default",
+      "configurePreset": "aarch64-cross"
+    },
+    {
+      "name": "orin-dev",
+      "inherits": "default",
+      "configurePreset": "orin-dev"
+    },
+    {
+      "name": "orin-release",
+      "inherits": "default",
+      "configurePreset": "orin-release"
+    },
+    {
+      "name": "bench",
+      "configurePreset": "release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 1
+      },
+      "filter": {
+        "include": {
+          "label": "^bench$"
+        }
+      }
+    },
+    {
+      "name": "orin-bench",
+      "configurePreset": "orin-release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 1
+      },
+      "filter": {
+        "include": {
+          "label": "^bench$"
+        }
+      }
+    }
+  ]
+}
