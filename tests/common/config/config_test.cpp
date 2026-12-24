@@ -387,6 +387,22 @@ null_text: "null"
   EXPECT_EQ(problems(root), "");
 }
 
+TEST_F(ConfigTest, HasFindsAKeyWithoutReadingIt) {
+  ConfigNode root = open("section: { given: 1, none: }\nempty: []\nscalar: 5\n");
+  EXPECT_TRUE(root.has("section"));
+  EXPECT_TRUE(root.has("empty"));
+  EXPECT_FALSE(root.has("missing"));
+  const ConfigNode section = root.child("section");
+  EXPECT_TRUE(section.has("given"));
+  EXPECT_TRUE(section.has("none"));
+  EXPECT_FALSE(section.has("missing"));
+  EXPECT_FALSE(root.child("missing").has("given"));
+  EXPECT_FALSE(root.child("scalar").has("given"));
+  EXPECT_FALSE(root.child("empty").has("given"));
+  // The keys that were only asked for are unknown, and those that are missing are no suggestion.
+  EXPECT_EQ(problems(root), "1: section.given: unknown key\n1: section.none: unknown key");
+}
+
 TEST_F(ConfigTest, EmptySectionsReadAsSectionsWithoutKeys) {
   ConfigNode root = open("a: 1\n\nradio:\n\nb: 2\n");
   int a = 0, b = 0, gain = 7;

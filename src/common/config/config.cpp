@@ -408,6 +408,10 @@ ConfigNode ConfigNode::child(std::string_view key) {
   return {file_, entry->node, std::move(path), entry->node->line, false};
 }
 
+bool ConfigNode::has(std::string_view key) const {
+  return node_ != nullptr && node_->find(key) != nullptr;
+}
+
 std::vector<ConfigNode> ConfigNode::items() {
   std::vector<ConfigNode> nodes;
   if (node_ == nullptr) return nodes;

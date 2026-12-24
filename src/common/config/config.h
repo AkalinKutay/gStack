@@ -43,6 +43,9 @@ class ConfigNode {
   // A missing or empty section reads as one without keys, so its required keys report the error.
   ConfigNode child(std::string_view key);
 
+  // Whether the file has the key, with a value or without. Neither a read nor a problem.
+  bool has(std::string_view key) const;
+
   // Elements of a list in order; empty if the key is missing.
   std::vector<ConfigNode> items();
 
