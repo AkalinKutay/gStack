@@ -1,0 +1,1 @@
+gstack_add_module(gstack_gnb_front_end DEPS gstack_common gstack_radio_api gstack_phy_api)
