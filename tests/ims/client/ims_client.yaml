@@ -1,0 +1,48 @@
+# Example configuration of ims_client. Keys without "required" show their default.
+ue:
+  address: 10.46.0.10          # or interface: its IPv4 address is used
+  pcscf: 10.46.0.1             # required
+  pcscf_port: 5060
+  port: 5060                   # unprotected SIP port
+
+identity:
+  imsi: "001010000000001"      # required; domain, impi and impu follow from it unless given
+  mnc_digits: 2
+  imei: "00440123456789"
+
+sim:                           # test keys: TS 35.208, 4.3.1
+  k: 465b5ce8b199b49faa5f0a2ee238a6bc
+  opc: cd63cb71954a9f4e48a5994e37a02baf   # or op
+  sqn: "000000000000"          # highest SQN the SIM has accepted
+
+security:
+  mode: ipsec                  # none, announced (sec-agree without Security-Client)
+  announce_protocol: true      # prot=esp;mod=trans in Security-Client
+  offers: [hmac-sha-1-96/null]
+
+registration:
+  expires_s: 600000
+  renew: true                  # before the registration expires
+  subscribe: true              # reg event package
+  nonce_count: increment       # repeat: a renewal sends the last answer again
+  auts_form: empty_response    # no_response, computed_response
+
+sip:                           # timers: TS 24.229, Table 7.7.1
+  t1_ms: 2000
+  t2_ms: 16000
+  t4_ms: 17000
+  transport: auto              # udp, tcp
+  access_network: 3GPP-NR-TDD
+  # Deviations from the standard that the client goes along with, each reported as the event
+  # "deviation". Kamailio needs all of them: traffic_on_new_sa, failure_on_new_sa,
+  # server_port_change, via_port, route (deviations.h).
+  tolerate: []
+
+call:
+  preconditions: true
+  reserve: true                # false: wait for the command "reserve"
+  reserve_delay_ms: 0
+  answer: true                 # false: wait for the command "answer"
+  answer_delay_ms: 1000
+  rtp_port: 49152
+  codecs: [EVS/24400, AMR-WB/23850, AMR/12200]
