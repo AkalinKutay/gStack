@@ -23,8 +23,8 @@ set(GSTACK_PHY_DEPS_polar common crc)
 set(GSTACK_PHY_DEPS_downlink api common sequences crc ldpc polar modulation)
 set(GSTACK_PHY_DEPS_uplink api common sequences crc ldpc polar modulation ofdm)
 set(GSTACK_PHY_DEPS_processor api common downlink uplink ofdm ldpc)
-set(GSTACK_PHY_DEPS_cuda api common sequences crc ldpc/row_set.h ldpc/ul_plan.h ldpc/tables
-    polar/tables)
+set(GSTACK_PHY_DEPS_cuda api common sequences crc ldpc/segmentation.h ldpc/rate_match.h
+    ldpc/row_set.h ldpc/ul_plan.h ldpc/tables polar/tables)
 
 # The decoder is used through decoder.h, not through a back end.
 set(GSTACK_PHY_HIDDEN_uplink ldpc/cpu)

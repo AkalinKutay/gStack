@@ -1,0 +1,2 @@
+gstack_add_test(phy_ldpc_encoder_test DEPS gstack_phy)
+gstack_add_bench(phy_ldpc_encoder_bench DEPS gstack_phy)

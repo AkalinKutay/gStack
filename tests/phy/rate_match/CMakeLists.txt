@@ -1,0 +1,2 @@
+gstack_add_test(phy_rate_match_test DEPS gstack_phy SIMD)
+gstack_add_bench(phy_rate_match_bench DEPS gstack_phy)
