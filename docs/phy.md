@@ -285,7 +285,22 @@ DMRS konumları, tip A, l0 = 2, slot sonuna kadar uzanan tahsis ([211] Tablo 7.4
 | C-RNTI | Aynı | `true` |
 
 - `rate_match_ssb = false` iken tahsis SSB ile çakışıyorsa L1 PDSCH'i yayınlamaz ve `InvalidPdu` üretir.
-- Hiçbir PDSCH'te DMRS RE'si kapalı RE ile çakışamaz ([214] 5.1.4); aynı denetim uygulanır.
+- Hiçbir PDSCH'te DMRS RE'si kapalı RE ile çakışamaz ([214] 5.1.4); aynı denetim uygulanır. `n_cdm_groups_no_data = 2` iken kapalı RE, DMRS sembolünde boş bırakılan CDM grubuna da düşemez: gösterilen CDM grupları CSI-RS ile çakışamaz ([214] 5.1.6.2).
+- L1, PDU'nun alanlarını standartla da karşılaştırır; biri tutmazsa `InvalidPdu`:
+
+| Alan | Geçerli değer | Kaynak |
+|---|---|---|
+| `start_symbol`, `n_symbols` | Yalnız eşleme tipi A: S ≤ l0, L ≥ 3, S + L ≤ 14; l0 = `ConfigRequest.dmrs_type_a_position` | [214] Tablo 5.1.2.1-1 |
+| `dmrs_symbol_mask` | Tip A, tek sembol; bu l0 ve l_d = S + L için tablodaki pos0–pos3'ten biri (l0 = 3'te pos0–pos2 ve S + L ≥ 4) | [211] 7.4.1.1.2, Tablo 7.4.1.1.2-3 |
+| `css` ve `type0_css`'te (DCI 1_0) | pos2, `n_cdm_groups_no_data = 2`, `n_scid = 0`, serpiştirmede `vrb_bundle_size = 2` | [214] 5.1.6.2; [211] 7.3.1.6, 7.4.1.1.1 |
+| `ref_point` | `type0_css`'te `coreset0`, öbürlerinde `crb0`; `type0_css` yalnız SI-RNTI ile; SI- ve P-RNTI `dedicated` olamaz | [211] 7.4.1.1.2; [213] 10.1 |
+| `qam_order` | 2, 4, 6 veya 8; SI- ve P-RNTI'de 2 | [211] 7.3.1.2; [214] 5.1.3.1 |
+| `power_offset_db` | Sonlu; `CsiRsPdu`'da da | — |
+| `tb_scaling` | 0; 1 ve 2 yalnız `css`'te ve SI-RNTI dışında | [214] 5.1.3.2 |
+| `data_scrambling_id`, `n_scid` | 0–1023; 0–1 | [211] 7.3.1.1, 7.4.1.1.1 |
+| `n_layers`, `dmrs_type`, `dmrs_ports` | 1; 1; yalnız port 1000 | İlk sürüm (tablo, satır 9 ve 11) |
+| Tahsis | Boş değil; eşlenmiş her PRB BWP'nin, BWP taşıyıcının içinde | — |
+
 - **SSB slotunda tip A PDSCH, SSB'nin değdiği PRB'leri alamaz.** SSB indeksi 0, sembol 2–5'tedir (2.1); tip A'nın ilk DMRS sembolü l0 = 2 veya 3'tür ([211] 7.4.1.1.2) ve hep bu aralıktadır. SSB'li PRB'de DMRS RE'leri bu yüzden kapalı RE'lere düşer ([214] 5.1.4):
 
 | Konu | Kural |
@@ -296,11 +311,12 @@ DMRS konumları, tip A, l0 = 2, slot sonuna kadar uzanan tahsis ([211] Tablo 7.4
 | Sonuç | Biri bile yasak kümedeyse PDSCH yayınlanmaz, `InvalidPdu`. L2 bu PRB'leri vermez (`ran-protocols.md` 2.4) |
 
   `rate_match_ssb = true` bu yüzden, SSB indeksi 0'a değen hiçbir tip A tahsisini geçerli kılmaz. SSB'nin sembol 8–11'de olduğu tek indekslerde geçerli birleşimler vardır (örneğin l0 = 2 ve ek DMRS'siz); L1 onları destekler, `/tests/vectors/downlink` sınar.
-- SI-RNTI TBS üst sınırı 2976 bit ([214] 5.1.3.2).
+- CSI-RS RE'leri yalnız C-RNTI ve benzeri RNTI'lerin PDSCH'inde atlanır; SI-, P-, RA- ve TC-RNTI'de UE orada veri bekler ([211] 7.3.1.5). L2, SIB1, SI, çağrı, RAR ve Msg4'ü bu yüzden CSI-RS slotlarına (çift SFN, slot 11 ve 12) koymaz (`ran-protocols.md` 2.4).
+- SI-RNTI TBS üst sınırı 2976 bit ([214] 5.1.3.2); aşılırsa `InvalidPdu`.
 - `tb_size` ve `ldpc_base_graph` L2'den gelir. TBS kuralı [214] 5.1.3.2, BG kuralı [212] 7.2.2'dir.
-  - `new_data = true`: L1 ikisini yeniden hesaplar; uyuşmazlıkta `InvalidPdu`.
-  - `new_data = false`: yeniden hesaplanmaz. Ayrılmış MCS'te (tablo 1: 29–31, tablo 2: 28–31) TBS aynı TB'nin son geçerli DCI'sından ([214] 5.1.3.2), BG ilk iletimin R'sinden ([212] 7.2.2) gelir. L1 yalnızca bölütlemenin geçerliliğini denetler (BG ∈ {1, 2}, bölüt boyu tam sayı, C ≤ `kMaxCb`).
-  - Aynı kural PUSCH için geçerlidir ([214] 6.1.4.2, [212] 6.2.2).
+  - `new_data = true`: L1 ikisini yeniden hesaplar; uyuşmazlıkta `InvalidPdu`. Bölütlemenin geçerliliği (sonraki madde) burada da denetlenir.
+  - `new_data = false`: yeniden hesaplanmaz. Ayrılmış MCS'te (tablo 1: 29–31, tablo 2: 28–31) TBS aynı TB'nin son geçerli DCI'sından ([214] 5.1.3.2), BG ilk iletimin R'sinden ([212] 7.2.2) gelir. L1 yalnızca bölütlemenin geçerliliğini denetler (BG ∈ {1, 2}, bölüt boyu tam sayı, C ≤ `kMaxCb`, N_cb ≥ 24·Z_c (BG1) / 12·Z_c (BG2); PUSCH'ta `out_bits` 8'in katı; aksi `InvalidPdu`).
+  - Aynı kural PUSCH için geçerlidir ([214] 6.1.4.2, [212] 6.2.2). TBS hesabı DL ve UL'de ortaktır: `src/phy/common/tb_size.h`.
 
   L1'in yeniden hesabında iki girdi PDU'nun öbür alanlarından çıkmaz:
 
@@ -322,6 +338,7 @@ DMRS konumları, tip A, l0 = 2, slot sonuna kadar uzanan tahsis ([211] Tablo 7.4
 - Varsayılan: X_p = 20 (40 slot = 20 ms), tam BWP (karar).
 - Periyodik CSI-RS (TRS ve CQI kaynağı) `ConfigRequest.periodic_csi_rs` ile bir kez verilir ve L1 tarafından üretilir; `DlTtiRequest`'te tekrarlanmaz. PDSCH'in bu RE'lerden kaçınması `reserved` alanıyla L2'dedir. `CsiRsPdu` yalnızca periyodik olmayan kaynak içindir.
 - İlk sürümde zorunlu: TRS ve satır 2 NZP CSI-RS. CSI-IM ve ZP CSI-RS yalnızca rate matching deseni olarak işlenir.
+- Periyodik CQI raporu, kanal kaynağının yanında CSI-IM ister ([214] 5.2.1.4.1). `periodic_csi_rs` altı öğedir (karar, periyot 40 slot): slot 11 ve 12'de, sembol 4 ve 8'de dört TRS (satır 1); slot 11, sembol 12'de CQI için NZP (satır 2, alt taşıyıcı 0) ve ZP (satır 4, alt taşıyıcı 4–7). CSI-IM, ZP'nin RE'lerindedir. MAC altısını da `reserved` ile ayırır; L1 ZP'yi (tür 2) kabul eder ve o RE'lere bir şey yazmaz.
 
 ### 2.5 OFDM modülasyonu
 
@@ -383,7 +400,7 @@ CP-OFDM, tek katman. DFT-s-OFDM (transform precoding) ilk sürümde yoktur.
 | 4 | Frekansta süzme: τ giderildikten sonra gürültü/gecikme yayılmasına göre uzunluğu seçilen FIR, kenarlarda ayrı katsayılar | hedef yöntem |
 | 5 | Zamanda ara değerleme: DMRS sembolleri arasında doğrusal; CFO evresi önce giderilir | tek DMRS sembolünde sabit |
 | 6 | Gürültü varyansı: β_DMRS²·(LS ile süzülmüş kestirim farkının gücü), süzgeç serbestlik derecesiyle düzeltilir | σ² veri RE'leri içindir |
-| 7 | Eşitleme: n_rx antenli MRC/MMSE: x̂ = Σh*y / (Σ\|h\|² + σ²), yansız ölçekleme | n_rx = 1 çalışma, n_rx = 2 uygunluk testi |
+| 7 | Eşitleme: n_rx antenli MRC/MMSE: x̂ = Σh*y / (Σ\|h\|² + σ²), yansız ölçekleme. Eşitleme sonrası σ² = σ²/Σ\|h\|²; Σ\|h\|² = 0 ise x̂ = 0, σ² = ∞ (`demap` 0 verir) | n_rx = 1 çalışma, n_rx = 2 uygunluk testi |
 | 8 | Yumuşak demodülasyon: max-log LLR, `int8`, doymalı | [211] 5.1 yıldız kümeleri |
 | 9 | Ters karıştırma: c_init = n_RNTI·2¹⁵ + n_ID; LLR işaret çevirme. 1–2 bit HARQ-ACK / CSI taşıyan RE'lerde yer tutucular ayrı işlenir (aşağıda) | [211] 6.3.1.1 |
 | 10 | UCI ayrıştırma (PUSCH üzerinde UCI varsa) | [212] 6.2.7, 6.3.2 |
@@ -479,6 +496,7 @@ Uzunluk ve bit sınırları: [211] Tablo 6.3.2.1-1, [213] 9.2.2. RRC öncesi ort
 7. DTX, her bit sayısında iki ölçütle sınanır; biri eşiğin altındaysa `detection = Dtx`:
    - DMRS'in evre uyumlu gücü / kestirim gürültüsü.
    - 3–11 bit: ρ = \|C_kazanan\| / √(32·Σy²); y = birleştirilmiş 32 LLR, C = Hadamard çıkışı.
+   - 1–2 bit (PUSCH üstünde): ρ = \|C\| / √(n·Σy²); y yer tutucu x dışındaki ham LLR'ler, n sayıları. Eşik (karar): ρ > 2,6/√n; veri RE'leri okunduğunda bit başına yanlış ACK ≤ %1 (ölçüm: 1 bitte %0,50, 2 bitte %0,92). Gerçek ACK kaybını ≤ %2 tutmak için β, n ≥ 48 ve n·SNR ≥ 14 dB verecek seçilir. 3–11 bitte %1 için ρ eşikleri: 4 bitte 0,51, 9 bitte 0,63, 11 bitte 0,67.
    - 12 bit ve üstü: ρ'nun yerini CRC alır (`crc = Fail`), DMRS ölçütünün yerini tutmaz. SCL sekiz yolu da denediğinden saf gürültü CRC6'yı (A = 12–19) %12, CRC11'i (A ≥ 20) %0,4 olasılıkla geçer (ölçüm: `phy_polar_bench --benchmark_filter=false_alarm`).
    - DMRS eşiği, 12 bit ve üstü (karar): gürültüde yanlış alarm hedefi %5. Eşik, F dağılımının %95 noktasıdır; serbestlik dereceleri ν₁ = 2·N_atlama·n_rx, ν₂ = 2·n_rx·(N_DMRS − N_atlama). N_DMRS: anten başına DMRS RE sayısı; N_atlama: ayrı kestirilen atlama parçası sayısı. 1 RX, 2 PRB, atlamalı 2 sembolde N_DMRS = 16, eşik F(4, 28) = 2,71; atlamasız F(2, 30) = 3,32 (hesap).
    - Sonuç, A = 12–19: DTX→ACK ≈ 0,05 · 0,12 · 0,5 = %0,3 (hesap; 0,5: yanlış çözülen bitin ACK olması). P13 benzetimle doğrular.
@@ -548,7 +566,7 @@ Kenar sayıları [212] Tablo 5.3.2-2 ve 5.3.2-3 ayrıştırılarak sayıldı; sa
 | Paralellik | Z_c ekseninde `int8` şeritler: AVX2 32, NEON 16; Z_c = 384 → 12 / 24 vektör. CUDA: `orin-nx.md` |
 | Döngüsel kaydırma | Çalışma alanında sütun sonuna bir vektör boyu (AVX2 32, NEON 16 bayt) başlangıç kopyası; hizasız okuma. Z_c vektör boyunun katı değilse iki parçalı döndürme ve kısmi son vektör |
 | Kontrol düğümü | min1, min2, min1 indeksi, işaret çarpımı; ofset β tam sayı |
-| Nicemleme | LLR `int8`, aralık ve β simülasyonla seçilir; kontrol mesajı ayrıca sınırlanır |
+| Nicemleme | LLR `int8`, ölçek sabit 4 (`kLlrScale`); β orana ve modülasyona göre benzetimle seçilir; kontrol mesajı ayrıca sınırlanır |
 | Dolgu bitleri | +127 |
 | Delinmiş bitler | 0 |
 | Etkin satır kümesi | Satır 0–3 ve parite sütunundan en az bir bit alınmış satırlar; iletimlerin birleşimi (aşağıda) |
@@ -638,7 +656,7 @@ struct UlPlanTb {
   uint8_t  base_graph, n_cb;               // n_cb: yalnız çözülecek CB'ler; raise_ul'da kalan CB'ler
 };
 struct UlPlanSlot {                        // bir UL slotunun çözme işi
-  uint64_t deadline_ns;                    // bitişin plan sınırı: CpuL1'de t_son − 60 µs (5.4), CudaL1'de t_son
+  uint64_t deadline_ns;                    // bitişin plan sınırı: CpuL1'de t_son − 75 µs (5.4), CudaL1'de t_son
   StaticVector<UlPlanTb, kMaxPlanTb> tbs;  // L2'nin öncelik sırasıyla
   uint8_t  accepted;                       // çıktı; bit i: tbs[i] çözülür
   uint8_t  limit;                          // çıktı: yineleme sınırı; raise_ul'da girdi de: süren slotun sınırı
@@ -731,7 +749,8 @@ Sanal çağrı iş başınadır: bir `submit`, bir tamamlanma (UL slotunda en ç
   - DL: I_LBRM her zaman 1 ([212] 7.2.5); `tbs_lbrm_bytes = 0` ise `InvalidPdu`.
   - UL: I_LBRM yalnızca `rateMatching = limitedBufferRM` ise 1 ([212] 6.2.5); aksi halde L2 `tbs_lbrm_bytes = 0` verir ve N_cb = N.
   - Örnek (hesap, 1 katman, Q_m = 8, 106 PRB): TBS_LBRM = 122976 bit; C = 13'te N_cb = 14189.
-- Bit serpiştirme satır/sütun: E/Q_m sütun, Q_m satır ([212] 5.4.2.2). Çekirdekler (AVX2, NEON): DL'de paketli bitlerin bayta açılıp transpoze edilmesi; UL'de LLR için `int8` transpoze (Q_m = 2, 4, 6, 8 ayrı çekirdek).
+- Bit serpiştirme satır/sütun: E/Q_m sütun, Q_m satır ([212] 5.4.2.2). Çekirdekler (AVX2, NEON): DL'de bitler paketli kalır; 4 bitlik (skalerde 8 bitlik) tabloyla Q_m aralığa yayılıp birleştirilir. UL'de LLR için `int8` transpoze (Q_m = 2, 4, 6, 8 ayrı çekirdek).
+- HARQ toplama: Bir konuma düşen LLR'ler gönderim sırasıyla (e_k, k artan) tek tek eklenir ve her toplamada [−128, 127]'ye doyurulur; ilk iletimde başlangıç 0'dır, alınmayan ve dolgu konumları 0 kalır.
 
 ### 4.2 Polar ve kısa blok
 
@@ -769,7 +788,7 @@ Tablo 5.3.1.2-1 V17.13.0'dan betikle ayrıştırıldı: 0…1023'ün permütasyo
 - **Gold dizisi** ([211] 5.2.1): x1 ve x2, istenen konuma (N_C = 1600 dahil) `gold_tables.h`'deki tablolarla atlar: konumun her baytı bir basamaktır, dizi başına 5 × 256 adet D^n mod P(D) katsayısı vardır, sıfır olmayan her bayt en çok bir adımdır. x1(1600…) herkes için ortak ve önceden hesaplıdır. İlk 64 bayt 64 bitlik sözcüklerle, kalanı c(n)'nin 62. dereceden çarpım özyinelemesiyle (uzaklıklar 8, 16, …, 256 katı) bayt bayt üretilir; döngüyü derleyici vektörler.
 - **Karıştırma:** DL'de paketli bitlerde XOR; UL'de LLR işaret çevirme.
 - **Modülasyon:** Q_m bitlik indeksle tablo; `cf32` çıkış, güç ölçeği tabloya gömülü.
-- **Demodülasyon:** max-log parçalı doğrusal; 16 bit ara değer, `int8` çıkış.
+- **Demodülasyon:** tam max-log, `float` hesap, en yakına yuvarlama, `int8`'e ±127'de kırpma; ölçek 4 (`kLlrScale`, `phy/common/llr.h`).
 
 ### 4.4 Referans gerçeklemeler
 
@@ -899,19 +918,29 @@ Bu bölüm `CpuL1`'in (6.5) i7-1355U'daki düzenidir.
 |---|---|---|---|---|
 | OFDM modülasyon, 14 sembol, `cs16` dönüşümü dahil | P | ≤ 50 µs | 105 | FFT 31 µs |
 | PDSCH (CRC'den ızgaraya) | P | ≤ 100 µs | 210 | — |
-| PDCCH, DCI başına | P | ≤ 8 µs | 17 | — |
-| SSB (kodlama dahil) | P | ≤ 20 µs | 42 | — |
+| PDCCH, DCI başına | P | ≤ 8 µs | 17 | Aşağıda |
+| SSB (kodlama dahil) | P | ≤ 20 µs | 42 | Aşağıda |
 | OFDM demodülasyon | E | ≤ 130 µs/slot, ≤ 10 µs/sembol | 195 / 15 | FFT 87 µs/slot |
 | PUSCH kestirim + eşitleme + demodülasyon | P | ≤ 80 µs | 168 (hesap: 11 çevrim/RE) | — |
-| Ters RM + HARQ birleştirme | P | ≤ 40 µs | 84 (hesap: 0,7 çevrim/LLR) | — |
+| Ters RM + HARQ birleştirme | P | İlk iletim ≤ 60 µs, yeniden iletim ≤ 27 µs | 126 / 57 (hesap: RM_i, aşağıda) | 119 / 52 bin çevrim (`phy_rate_match_bench`, CPU 2, 4 koşunun ortancası) |
 | LDPC çözme, C = 14 | 1 P + 4 E | `pusch_due` tikine kadar | aşağıda | CB başına çevrim |
 | TB CRC, birleştirme, bildirim | P | ≤ 30 µs | 63 | — |
 | PUCCH F0/F1/F2, kaynak başına | P | ≤ 10 µs; UCI'de A ≤ 64 ve E ≤ 288 için, Polar çözmenin payı ≤ 8 µs. Daha uzun UCI hedef dışıdır | 21 | — |
 | PRACH, 22 kök | E | ≤ 150 µs | 225 | — |
 
 - DL toplamı, 2 DCI ve SSB ile: 50 + 100 + 16 + 20 = 186 µs ≤ 200 µs.
-- UL ön ucu (`l1-ul`): 10 (son sembol) + 37 (uyanma) + 10·n + 80 + 40 µs (n: aşağıda); ardından LDPC, sonra 30 + 37 µs bildirim.
+- PDSCH hedefi, serpiştirmesiz DL tip 1 tahsis içindir. Ölçülen en ağır durumlar (40 MHz, 8 `reserved`, CPU 2): serpiştirmeli 13 sembol 84–146 µs, 14 sembol 102–164 µs; her ikinci RB'yi alan bitmap 77–119 µs. L2 bunları üretmez (`ran-protocols.md` 2.4).
+- UL ön ucu (`l1-ul`): 10 (son sembol) + 37 (uyanma) + 10·n + 80 + Σ RM_i µs (n ve RM_i: aşağıda; tam bantta Σ RM_i ilk iletimde 60, yeniden iletimde 27 µs); ardından LDPC, sonra 30 + 37 µs bildirim.
 - 20 MHz'te PUCCH ve PDCCH dışındaki hedefler bu değerlerin yarısıdır.
+
+**SSB ve PDCCH ölçümü** (40 MHz, `release`; `taskset -c 2 phy_ssb_bench`, `taskset -c 2 phy_pdcch_bench`; çevrim ortancası, PDCCH'de DCI başına; süre hesaptır: çevrim / 2,1 GHz):
+
+| Durum | Bin çevrim | 2,1 GHz'te | Hedef |
+|---|---|---|---|
+| SSB | 4,9 | 2,3 µs | 20 µs |
+| PDCCH, AL ≤ 8 | ≤ 6,8 | 3,2 µs | 8 µs |
+| PDCCH, AL 16, 1 sembol | ≤ 10,5 | 5,0 µs | 8 µs |
+| PDCCH, AL 16, 3 sembol, geniş bant DMRS (`allContiguousRBs`; bugün kullanılmıyor) | 15,5 | 7,4 µs | 8 µs |
 
 **UL son teslim anı** (hesap). L = `dl_lead_slots` = 2; tik k, T(k) + d'de gelir ve slot k + L + 1'i çizelgeler. Bir PUSCH'un sonucu, zamanlayıcı aynı HARQ sürecinin yeniden iletim iznine karar verene kadar gerekir:
 
@@ -950,71 +979,74 @@ n: slottaki PUCCH ile UCI'lı PUSCH sayısının toplamı. Bir UE'nin UCI'si PUS
 
 | İki slottaki yük | Her uyanma | 20 MHz, slot 8 / 9 | Pay | 40 MHz, slot 8 / 9 | Pay |
 |---|---|---|---|---|---|
-| İlk iletim (4 satır), olağan | 37 | 353 / 343 | 1497 | 533 / 496 | 1317 |
-| 4. iletim (46 satır), olağan | 37 | 679 / 601 | 1171 | 1147 / 1273 | 577 |
-| 4. iletim, ağır | 37 | 1117 / 999 | 733 | 1471 / 1591 | **259** |
-| 4. iletim, ağır; CPU 8–9 yüklü, CPU 10–11 × 1,11 | 37 | 1117 / 999 | 733 | 1570 / 1631 (8 / 7 yineleme) | 219 |
-| 4. iletim, ağır; CPU 10–11 × 1,20 | 37 | 1117 / 999 | 733 | 1595 / 1645 (8 / 7 yineleme) | 205 |
-| 4. iletim, olağan | 150 | 974 / 884 | 876 | 1399 / 1612 | 238 |
-| 4. iletim, ağır | 150 | 1456 / 1248 | 394 | 1808 / 1824 (slot 9'un 3 CB'si süre sınırında kesilir, kural 5) | 26 |
+| İlk iletim (4 satır), olağan | 37 | 368 / 353 | 1482 | 759 / 546 | 1091 |
+| 4. iletim (46 satır), olağan | 37 | 672 / 594 | 1178 | 1119 / 1259 | 591 |
+| 4. iletim, ağır | 37 | 1110 / 985 | 740 | 1455 / 1563 | **287** |
+| 4. iletim, ağır; CPU 8–9 yüklü, CPU 10–11 × 1,11 | 37 | 1110 / 985 | 740 | 1556 / 1604 (8 / 7 yineleme) | 246 |
+| 4. iletim, ağır; CPU 10–11 × 1,20 | 37 | 1110 / 985 | 740 | 1568 / 1618 (8 / 7 yineleme) | 232 |
+| 4. iletim, olağan | 150 | 967 / 877 | 883 | 1392 / 1598 | 252 |
+| 4. iletim, ağır | 150 | 1449 / 1241 | 401 | 1794 / 1844 (slot 9'un 3 CB'si süre sınırında kesilir, kural 5) | 6 |
 
 - 37 µs, futex uyandırmanın p99,9 değeridir (`platform.md` 2.4); 150 µs, `platform.md` 2.7'nin kabul ettiği en büyük gecikmedir ve hesapta her uyanmaya birden uygulanır.
 - Son satırda plan 8 / 8 verir, çünkü uyanmayı 37 µs sayar. Her uyanma gerçekte 150 µs olunca slot 9'un üç CB'si süre sınırında kesilir; hiçbiri 4 yinelemenin altında kalmaz.
-- Hesaba giren `l1-ul` işleri: ön uç, plan (denetim başına 1,3 µs), TB başına ters RM ve gönderme, tamamlanmada 30 µs TB CRC ve bildirim (CPU 0'daki işçiyi keser). 20 MHz'te ön uç bütçeleri yarıdır.
+- 40 MHz'te ilk iletimde slot 8'in çözmesi, slot 9'un ön ucu CPU 0'da başladıktan sonra biter; bildirimi ön ucun bitmesini bekler. 759 µs bundandır.
+- Hesaba giren `l1-ul` işleri: ön uç, plan (denetim başına 1,3 µs), TB başına ters RM (RM_i, aşağıda) ve gönderme, tamamlanmada 30 µs TB CRC ve bildirim (CPU 0'daki işçiyi keser). 20 MHz'te ön uç bütçeleri yarıdır.
 - **CPU 8–9 yüklüyken** CPU 10–11 yavaşlar (5.3). Atama ölçülen hıza dayanır (aşağıda): iş CPU 0, 6 ve 7'ye kayar. Hız öğrenilmeseydi plan 8 / 8 seçer, × 1,20'de slot 9'un bir CB'si kesilirdi (hesap).
 - **Dört E işçisi birden yavaşlarsa** kaydırılacak yer yoktur; ortak plan sınırı indirir (40 MHz, iki slotta 4. iletim; slot 8 / 9; eski kural: tek TB'ye göre sınır, sığmayan CB başlatılmaz):
 
 | Yük | n, uyanma | Eski kural | Ortak plan | Pay |
 |---|---|---|---|---|
-| E × 1,11 | 32, 37 | 8 / 8 | 8 / 7 | 207 |
-| E × 1,20 | 32, 37 | 8 / 7, bir CB hiç çözülmez | 7 / 7 | 171 |
-| E × 1,20 | 32, 150 | 7 / 6, bir CB hiç çözülmez | 7 / 6, iki slotta birer CB kesilir | 24 |
-| E × 1,24 | 32, 37 | 8 / 6 | 7 / 6 | 251 |
-| `memcpy` yükü (5.3) | 4, 37 | 8 / 7 | 8 / 7 | 152 |
-| `memcpy` yükü | 32, 37 | 7 / 5 | 6 / 5 | 205 |
-| `memcpy` yükü | 4, 150 | 8 / 6, bir CB hiç çözülmez | 7 / 7 | 42 |
-| `memcpy` yükü | 32, 150 | 6 / 5, iki CB hiç çözülmez | 5 / 5, bir CB kesilir | 47 |
+| E × 1,11 | 32, 37 | 8 / 8 | 8 / 7 | 221 |
+| E × 1,20 | 32, 37 | 8 / 7 | 7 / 7 | 198 |
+| E × 1,20 | 32, 150 | 7 / 6 | 7 / 6, iki slotta birer CB kesilir | 37 |
+| E × 1,24 | 32, 37 | 8 / 6 | 7 / 6 | 278 |
+| `memcpy` yükü (5.3) | 4, 37 | 8 / 8, bir CB hiç çözülmez | 8 / 7 | 179 |
+| `memcpy` yükü | 32, 37 | 7 / 5 | 6 / 5 | 233 |
+| `memcpy` yükü | 4, 150 | 8 / 6 | 7 / 7 | 69 |
+| `memcpy` yükü | 32, 150 | 6 / 5, iki CB hiç çözülmez | 5 / 5 | 9 |
 
-  60 µs'lik plan payının (kural 4) bedeli, sınırdaki yüklerde bir yinelemedir: E × 1,11'de 8 / 8 yerine 8 / 7. 20 MHz'te bütün satırlar 8 / 8'dir, en küçük pay 251 µs.
+  75 µs'lik plan payının (kural 4) bedeli, sınırdaki yüklerde bir yinelemedir: E × 1,11'de 8 / 8 yerine 8 / 7, E × 1,24'te 7 / 7 yerine 7 / 6. 20 MHz'te bütün satırlar 8 / 8'dir, en küçük pay 258 µs.
 - **Tarama** (hesap): dört iletim türünün iki slottaki 16 bileşimi; slot başına d = 0, 50, 100, 150 µs; n = 4 ve 32; uyanma 37 ve 150 µs (plan 37 sayar); E çekirdeklerinde × 1,00–2,1 yavaşlama; 20 ve 40 MHz. İlk iletimin sınırı hepsinde 8'dir. **4 yinelemeden az alan** CB'si olan TB sayısı:
 
 | Durum | Eski kural | Ortak plan ve kural 5 | En küçük pay, k*'a |
 |---|---|---|---|
-| Hız biliniyor, 10 240 durum | 399 | **0** (plan payı 50 µs iken 9, 0 iken 23) | 0 µs |
-| Yavaşlama yeni başladı, 8192 durum: slot 8 eski hızla planlanır | 844 | 191; bir slotta en çok 6 CB | 0 µs |
-| Gerçek hız bilinenden %10 yavaş, 10 240 durum | — | 216; bir slotta en çok 3 CB | 0 µs |
-| Gerçek hız bilinenden %20 yavaş, 10 240 durum | — | 787; bir slotta en çok 4 CB | 0 µs |
+| Hız biliniyor, 10 240 durum | 362 | **0** (plan payı 60, 65 ve 70 µs iken 2, 0 iken 23) | 1 µs |
+| Yavaşlama yeni başladı, 8192 durum: slot 8 eski hızla planlanır | 778 | 192; bir slotta en çok 6 CB | 0 µs |
+| Gerçek hız bilinenden %10 yavaş, 10 240 durum | — | 155; bir slotta en çok 3 CB | 0 µs |
+| Gerçek hız bilinenden %20 yavaş, 10 240 durum | — | 689; bir slotta en çok 4 CB | 0 µs |
 
-- **Karar tiki k*:** uyanmalar 37 µs iken hiç aşılmaz; yavaşlamanın çözmenin rastgele bir anında başladığı 40 000 durumda en küçük pay 95 µs'dir. **Her uyanma 150 µs iken** aynı taramada 119 kez, en çok 34 µs aşılır: yavaşlama son yinelemede başlarsa çözme t_son'u en çok 35 µs aşar ve 180 µs'lik pay uyanma ve bildirimle tükenir. Hızın bilindiği, slot başına 1–8 TB'li 20 000 rastgele durumda da bir kez, 5 µs aşıldı (uyanma 150 µs). Aşımda sonuç atılmaz: `CrcEntry` geldiği tikte kullanılır, süreç o ana kadar meşguldür, yeniden iletim gerekiyorsa sonraki periyoda (u + 20) kalır (6.4 "Kaçırma davranışı").
+  Plan payı 60–70 µs iken kalan 2 TB: 40 MHz, `memcpy` yükü, slot 8'de 3., slot 9'da 4. iletim, n = 32, her uyanma 150 µs (plan 37 sayar). Slot 9'un birer CB'si hiç başlamaz; 75 µs'de başlar.
+
+- **Karar tiki k*:** uyanmalar 37 µs iken hiç aşılmaz; yavaşlamanın çözmenin rastgele bir anında başladığı 40 000 durumda en küçük pay 89 µs'dir. **Her uyanma 150 µs iken** aynı taramada 87 kez, en çok 34 µs aşılır: yavaşlama son yinelemede başlarsa çözme t_son'u en çok 35 µs aşar ve 180 µs'lik pay uyanma ve bildirimle tükenir. Hızın bilindiği, slot başına 1–8 TB'li 20 000 rastgele durumda aşılmadı (en küçük pay 4 µs). Aşımda sonuç atılmaz: `CrcEntry` geldiği tikte kullanılır, süreç o ana kadar meşguldür, yeniden iletim gerekiyorsa sonraki periyoda (u + 20) kalır (6.4 "Kaçırma davranışı").
 - İki slotun çözmesi üst üste biner: slot 9'un CB'leri geldiğinde slot 8'inkiler sürer. C ≤ 14 ve satır ≤ 46 olduğundan hiçbir tek TB 4. iletimden ağır değildir.
 - **Satır kümesinin etkisi** (hesap; MCS 27, tüm PRB'ler, iki UL slotunda aynı iletim; en küçük pay, µs; "eski" = en yüksek dolu sütuna kadar tüm satırlar):
 
 | Bant | İletim | Satır / kenar, eski → küme | Olağan, 37 µs | Ağır, 37 µs | Ağır, 150 µs |
 |---|---|---|---|---|---|
-| 20 MHz | 1. (RV 0) | 4 / 76, aynı | 1497 | 891 | 599 |
-| 20 MHz | 2. (+ RV 2) | 35 / 265 → 26 / 197 | 1306 → **1373** | 773 → **817** | 477 → **591** |
-| 20 MHz | 3. (+ RV 3) | 46 / 316 → 36 / 243 | 1171 → **1329** | 733 → **789** | 394 → **513** |
-| 20 MHz | 4. (+ RV 1) | 46 / 316 → 45 / 311 | 1171, aynı | 733 → 739 | 394 → 402 |
-| 40 MHz | 1. (RV 0) | 4 / 76, aynı | 1317 | 778 | 552 |
-| 40 MHz | 2. (+ RV 2) | 36 / 270 → 27 / 202 | 764 → **912** | 412 → **610** | 145 → **326** |
-| 40 MHz | 3. (+ RV 3) | 46 / 316 → 37 / 248 | 577 → **833** | 259 → **486** | 26 (3 CB kesilir) → **208** |
-| 40 MHz | 4. (+ RV 1) | 46 / 316, aynı | 577 | 259 | 26 (3 CB kesilir) |
+| 20 MHz | 1. (RV 0) | 4 / 76, aynı | 1482 | 842 | 616 |
+| 20 MHz | 2. (+ RV 2) | 35 / 265 → 26 / 197 | 1308 → **1375** | 787 → **831** | 484 → **598** |
+| 20 MHz | 3. (+ RV 3) | 46 / 316 → 36 / 243 | 1178 → **1331** | 740 → **803** | 401 → **520** |
+| 20 MHz | 4. (+ RV 1) | 46 / 316 → 45 / 311 | 1178, aynı | 740 → 748 | 401 → 409 |
+| 40 MHz | 1. (RV 0) | 4 / 76, aynı | 1091 | 738 | 512 |
+| 40 MHz | 2. (+ RV 2) | 36 / 270 → 27 / 202 | 778 → **926** | 440 → **638** | 159 → **340** |
+| 40 MHz | 3. (+ RV 3) | 46 / 316 → 37 / 248 | 591 → **847** | 287 → **514** | 6 (3 CB kesilir) → **222** |
+| 40 MHz | 4. (+ RV 1) | 46 / 316, aynı | 591 | 287 | 6 (3 CB kesilir) |
 
   - Yukarıdaki süre tablosu değişmez: 4 ve 46 satırlık satırları kümeyle de aynıdır. En kötü durum 4. iletimdir.
-  - İlk iletimin en ağırı MCS 27 değil MCS 20'dir: 13 satır, 144 kenar; 40 MHz'te 10, 20 MHz'te 5 CB. Pay 40 MHz'te 1111 / 792 / 474, 20 MHz'te 1449 / 891 / 626 µs'dir (aynı üç sütun). Z_c ≥ 208 olan tüm MCS'lerde ilk iletimin sınırı 8 yinelemede kalır.
-- **Gereken çözücü hızı** (hesap): ağır yükte, 37 µs uyanmayla, plan 8 / 8'i çözücü taslaktan 40 MHz'te 1,08, 20 MHz'te 1,87 kat yavaş olana kadar korur; daha yavaşında sınır iner.
-- 1P+2E yetmez: 40 MHz ağır yükte slot 9 2271 µs'de biter (sınırı 421 µs aşar), olağan yükte 1855 µs'de (5 µs aşar). CPU 10 ve 11 bu yüzden gerekir.
+  - Çözmesi en ağır ilk iletim MCS 27 değil MCS 20'dir: 13 satır, 144 kenar; 40 MHz'te 10, 20 MHz'te 5 CB. Pay 40 MHz'te 1101 / 772 / 464, 20 MHz'te 1444 / 886 / 616 µs'dir (aynı üç sütun). Z_c ≥ 208 olan tüm MCS'lerde ilk iletimin sınırı 8 yinelemede kalır.
+- **Gereken çözücü hızı** (hesap): ağır yükte, 37 µs uyanmayla, plan 8 / 8'i çözücü taslaktan 40 MHz'te 1,08, 20 MHz'te 1,86 kat yavaş olana kadar korur; daha yavaşında sınır iner.
+- 1P+2E yetmez: 40 MHz ağır yükte 8 yinelemeyle slot 9 2272 µs'de biter (sınırı 422 µs aşar); olağan yükte 1830 µs'de, yalnız 20 µs payla. CPU 10 ve 11 bu yüzden gerekir.
 - Kapasite: iki slotta da 46 satır ve 8 yinelemeyle slot başına ağır yükte (37 µs) 20 MHz'te 15, 40 MHz'te 14 CB; olağan yükte 19 / 18. Üstünde kural 4 sınırı indirir.
 
 **Kurallar (karar):**
 1. **İşçi düzeni 1P+4E:** `l1-worker` CPU 0, 6, 7, 10 ve 11'dedir (F60). CPU 10 ve 11 de yalıtılır ve derin uykuları kapatılır; işletim sistemi ve çekirdek ağ CPU 8–9'dadır. İşçi başına doluluk, yoklama dahil, ≤ %29'dur; × 1,11'de ≤ %32 (hesap).
    - **CPU 2'ye CB verilmez.** Başlamış CB başka işçiye taşınamaz ve CPU 2'de `ran-slot` ile `l1-dl` onu her tikte keser: tik 50 µs erken gelir ve sonraki tiklerde MAC 300 µs sürerse 40 MHz'te bir slotun çözmesi 2855 µs'ye uzar (hesap).
    - CPU 2'nin boşluğundan yararlanmak da kazanç getirmez. Tik k + 1 en erken T(k + 1)'dedir; tik k'nin işi 40 MHz'te T(k) + 450 µs'ye kadar sürer (150 + 100 + 200). Güvenli boşluk 50 µs'dir ve yalnızca 4 satırlık CB (37 µs) sığar. CB'yi yalnızca bu boşluğa koyan düzen 4. iletimde aynı payları verir (hesap).
-   - CPU 0 ve 6'da kesinti sınırlıdır ve hesaba katılmıştır: slot 9'un ön ucu (≤ 440 µs, bir kez) ve OFDM + PRACH.
+   - CPU 0 ve 6'da kesinti sınırlıdır ve hesaba katılmıştır: slot 9'un ön ucu (≤ 460 µs, bir kez) ve OFDM + PRACH.
 2. **Dağıtım:** işçi başına ayrı kuyruk, ölçülen hızla en erken bitirene atama (aşağıda). Plan, slotun ilk TB'si gönderilmeden kurulur (kural 4); kabul edilen TB'ler `UlTtiRequest.pusch` sırasıyla, ters RM'si biter bitmez gönderilir. Liste sırası L2'nin öncelik sırasıdır.
 3. **Yineleme:** üst sınır her TB'de `ldpc_max_iterations` = 8; CB CRC'si tutunca durur. Bir slotun bütün TB'leri aynı sınırla çözülür.
-4. **Aşırı yük, ortak plan:** t_son = T(`pusch_due`) − 180 µs (hesap: 30 bildirim + 150 uyanma); `LdpcJob.deadline_ns` budur (4.1). `l1-ul` her UL slotunda, PUSCH kestirimi ve UCI bitince (3.3, adım 10), `plan_ul`'u (4.1) o slot ve sonraki UL slotu için birlikte çağırır; planın sınırı t_son − 60 µs'dir. Kabul edilen TB'lerin sınırı plandan gelir, kabul edilmeyen TB yalnızca birleştirilir ve `deadline_hit` ile bildirilir. Son sınırı 8'in altında kalan her TB'de `ldpc_iter_capped` artar. 7 ve 6 yinelemenin bedeli 5.3'tedir: 37 ve 46 satırda ölçülen noktalarda 0; 28 satırda 1,5 dB'de BLER 0 → 0 / 0,040, 1,0 dB'de 0,405 → 0,848 / 0,995. Olağan işleyişte sınır 8 kaldığından bu bedel ödenmez.
-   - **60 µs plan payı** (karar) takvime yazılmayan üç şeyi karşılar: planın kendi süresi (yük sığarken ≤ 1,3 µs, en çok 45 µs; ilk TB'nin gönderilmesini geciktirir), önceki slotun TB CRC ve bildirimi (30 µs; CPU 0'daki işçiyi keser) ve çalmanın tahminden sapması. Üçünün toplamı 60 µs'yi aşabilir, ama ilk ikisi beş işçiden yalnız birini geciktirir. Hızın bilindiği 10 240 durumda 60 µs ile hiçbir CB 4 yinelemenin altında kalmaz, 50 µs ile 9 TB'de kalır (yukarıda).
+4. **Aşırı yük, ortak plan:** t_son = T(`pusch_due`) − 180 µs (hesap: 30 bildirim + 150 uyanma); `LdpcJob.deadline_ns` budur (4.1). `l1-ul` her UL slotunda, PUSCH kestirimi ve UCI bitince (3.3, adım 10), `plan_ul`'u (4.1) o slot ve sonraki UL slotu için birlikte çağırır; planın sınırı t_son − 75 µs'dir. Kabul edilen TB'lerin sınırı plandan gelir, kabul edilmeyen TB yalnızca birleştirilir ve `deadline_hit` ile bildirilir. Son sınırı 8'in altında kalan her TB'de `ldpc_iter_capped` artar. 7 ve 6 yinelemenin bedeli 5.3'tedir: 37 ve 46 satırda ölçülen noktalarda 0; 28 satırda 1,5 dB'de BLER 0 → 0 / 0,040, 1,0 dB'de 0,405 → 0,848 / 0,995. Olağan işleyişte sınır 8 kaldığından bu bedel ödenmez.
+   - **75 µs plan payı** (karar) takvime yazılmayan üç şeyi karşılar: planın kendi süresi (yük sığarken ≤ 1,3 µs, en çok 45 µs; ilk TB'nin gönderilmesini geciktirir), önceki slotun TB CRC ve bildirimi (30 µs; CPU 0'daki işçiyi keser) ve çalmanın tahminden sapması. Üçünün toplamı 75 µs'yi aşabilir, ama ilk ikisi beş işçiden yalnız birini geciktirir. Değer taramayla seçildi (hesap, RM_i ile; hızın bilindiği 10 240 durum): 60, 65 ve 70 µs'de 2 TB'nin birer CB'si hiç başlamaz, 75 µs'de her CB en az 4 yineleme alır. 60 µs'ye göre bedeli, ortalama yineleme sınırının 7,955'ten 7,950'ye inmesidir; hız %10 yanlış bilinirken 4 yinelemenin altında kalan TB 207'den 155'e iner.
 5. **Süre sınırı çözmenin bitişini kapsar.** Kararı, CB'yi alan işçide çalışan görev verir; havuz CB durumu yazmaz:
    - *Başlatma:* CB, güncel `iteration_limit` ile t_son'a yetişiyorsa başlar. Yetişmiyorsa ama 4 yinelemeyle yetişiyorsa yine başlar. 4 yinelemeyle de yetişmiyorsa görev onu `NotDecoded` yazar ve tamamlar. İşçi bu CB'yi almadan önce, onu yetiştirebilecek başka işçiye bırakır (işçi döngüsü, adım 1).
    - *Süren CB:* bir sonraki yineleme t_son'dan sonra bitecekse CB yineleme sınırında bırakılır, CRC'si tutmamışsa `NotDecoded` olur. Sonraki yinelemenin süresi iki değerin büyüğüdür: modeldeki yineleme süresi · r_i ([çevrim(8) − çevrim(4)]/4) ve bu CB'nin şimdiye kadarki en kısa yinelemesi. En kısası alınır, çünkü kesinti yalnız denk geldiği yinelemeyi uzatır.
@@ -1035,11 +1067,11 @@ Gönderimde her CB için, sırayla:
 |---|---|
 | Girdi | Slot ve TB sırasıyla gruplar: {hazır anı, P ve E çevrimi, CB sayısı}. Bir TB'nin CB'leri aynı maliyettedir; çevrim, slotun denenen sınırıyla maliyet modelinden gelir |
 | Başlangıç | İşçi i için son_i: önceki slotun kuyruktaki ve süren işleri böylece hesaba girer |
-| Hazır anı, slot u | TB t: şimdi + Σ_{i ≤ t} RM_i. RM_i = 0,7 çevrim · G_i / 2,1 GHz (G_i: TB'nin LLR sayısı; tam bant 40 MHz'te 40 µs). **İlk TB'nin hazır anı da kendi ters RM'sinden sonradır.** Plan süresi eklenmez, plan payındadır |
+| Hazır anı, slot u | TB t: şimdi + Σ_{i ≤ t} RM_i. RM_i = [500 + 0,45·G_i + (`new_data` ? 0,2·C_i·N_cb,i : 0)] çevrim / 2,1 GHz (G_i: TB'nin LLR sayısı; son terim yumuşak tamponun sıfırlanması). Ölçülen 20 noktanın üst sınırıdır (`phy_rate_match_bench` düzeni, tampon L3'ün dışında); tam bant 40 MHz'te ilk iletim 60, yeniden iletim 27 µs. **İlk TB'nin hazır anı da kendi ters RM'sinden sonradır.** Plan süresi eklenmez, plan payındadır |
 | 5 işçi, en erken bitene atama | Grubun her CB'si, takvim ve r_i ile b_i'si en küçük işçiye konur; yalnızca o işçinin b_i'si yeniden hesaplanır |
-| Hazır anı, slot u + 1 | **En erken varışla, d = 0:** T(u + 2) + 10 + 37 + 10·n + 80 + Σ_{i ≤ t} RM_i. Pay, gerekebilecek her durumda ayrılır. İşi olmayan işçide başlangıca 37 µs uyanma eklenir |
-| Takvim | **En geç varışla, d = 150 µs** (aşağıda). İki d bilerek farklıdır: takvim de d = 0 ile kurulsaydı pencereler gerçek kesintiden önce biter, hızın bilindiği 10 240 durumun 214 TB'sinde CB 4 yinelemenin altında kalırdı (hesap). Kesintiler planın içinde sayılır; takvimde olmayanlar plan payındadır (kural 4) |
-| Ölçüt | Her slotta son grubun bitişi ≤ t_son − 60 µs |
+| Hazır anı, slot u + 1 | **En erken varışla, d = 0:** T(u + 2) + 10 + 37 + 10·n + 80 + Σ_{i ≤ t} RM_i (aynı formül; `new_data` u + 1'in isteğinden). Pay, gerekebilecek her durumda ayrılır. İşi olmayan işçide başlangıca 37 µs uyanma eklenir |
+| Takvim | **En geç varışla, d = 150 µs** (aşağıda). İki d bilerek farklıdır: takvim de d = 0 ile kurulsaydı pencereler gerçek kesintiden önce biter, hızın bilindiği 10 240 durumun 135 TB'sinde CB 4 yinelemenin altında kalırdı (hesap). Kesintiler planın içinde sayılır; takvimde olmayanlar plan payındadır (kural 4) |
+| Ölçüt | Her slotta son grubun bitişi ≤ t_son − 75 µs |
 | İş çalma | Hesaba katılmaz: çalma koşulu (işçi döngüsü, adım 2) işi daha erken bitirecekse veya sahibi gecikmişse taşır. Gerçek bitişi az sayıda durumda geciktirir; plan payı ve kural 5 bunun içindir |
 | Ölçülen hız | r_i planda ve atamada aynıdır. Yavaşlama ilk CB'de öğrenilir: süren slot eski hızla planlanmıştır, sonraki slotun planı yenisiyle kurulur. Süren slotun sınırı düşürülmez, kural 5 sınırlar |
 | Yükseltme | Önceki slotun son `on_done`'ı veya `lost_samples` > 0 gelince, arka uçta tek slot kaldıysa `raise_ul`: kalan CB'ler (`cbs_left`) hiç başlamamış, bütün işçiler boş sayılır (`from_idle`); sınır artarsa `iteration_limit` yazılır. Bu kestirim **kesin üst sınır değildir**: iş fazla, dağılım iyimser sayılır, çünkü kuyruktaki CB'ler yeniden dağıtılmaz. Yavaş işçinin kuyruğunda kalan CB'yi adım 1'in ilk bakışı ve çalma P işçisine taşır; yine de sığmayan kural 5'e düşer |
@@ -1058,7 +1090,7 @@ Gönderimde her CB için, sırayla:
 | İstek elde, u + 1'in örnekleri kayıp | u + 1'in işi `NotProcessed` ile kapanır; süren slot u için `raise_ul` |
 | PUSCH DTX | u'nunkiler plandan önce bilinir ve girmez. u + 1'inkiler ayrılan payı kendi planında geri verir |
 
-Örnekler (hesap, 40 MHz, iki slotta 4. iletim, n = 32, uyanma 37 µs): `memcpy` yükünde plan 6 / 5'tir; u + 1'in isteği yoksa slot 8 8 yineleme alır; slot 8'in CB'leri 3. yinelemede tutarsa slot 9'un sınırı sürerken 5'ten 7'ye çıkar. E × 1,20'de plan 7 / 7'dir; u + 1'in örnekleri kaybolursa slot 8'in sınırı sürerken 7'den 8'e çıkar.
+Örnekler (hesap, 40 MHz, iki slotta 4. iletim, n = 32, uyanma 37 µs): `memcpy` yükünde plan 6 / 5'tir; u + 1'in isteği yoksa slot 8 8 yineleme alır; slot 8'in CB'leri 3. yinelemede tutarsa slot 9'un sınırı sürerken 5'ten 7'ye çıkar. E × 1,20'de plan 7 / 7'dir; u + 1'in örnekleri kaybolursa ön ucunun penceresi takvimden silinir ve slot 8'in sınırı sürerken 7'den 8'e çıkar (pencere kalsaydı 7'de kalırdı).
 
 **Maliyet modeli çevrim_i** (açılış ölçümü). Sabit tablo koda yazılmaz. Girdi satır sayısı değil **etkin satır kümesidir**: maliyet, kümedeki satır sayısı n ve kenar sayısı E ile doğrusaldır. İkisi birlikte satır derecesini kapsar: derecesi d olan satırın yineleme başına maliyeti q + r·d'dir.
 
@@ -1087,7 +1119,7 @@ struct LdpcCostModel {                 // çekirdek sınıfı (P, E) başına bi
 
 İşçi döngüsü:
 1. *Sığma:* şimdi + en az çevrim · r / frekans ≤ işin süre sınırı (LDPC'de en az çevrim 4 yinelemeninki, süre sınırı t_son'dur).
-   - **Önce diğer kuyrukların başlamamış ilk işine bakar.** İş sahibinde sığmıyorsa ve kendisinde sığıyorsa ya da hiçbir işçide sığmıyorsa alır; birden çoksa süre sınırı en yakın olanı. Bırakılan iş kuyruğun başındadır, 2. adım ise sona bakar: bu bakış olmasaydı iş arkasındakiler bitene kadar görünmez, gerçek hız bilinenden %10 ve %20 yavaşken k* 8 ve 88 durumda, en çok 176 µs aşılırdı (hesap, yukarıdaki 10 240 durum).
+   - **Önce diğer kuyrukların başlamamış ilk işine bakar.** İş sahibinde sığmıyorsa ve kendisinde sığıyorsa ya da hiçbir işçide sığmıyorsa alır; birden çoksa süre sınırı en yakın olanı. Bırakılan iş kuyruğun başındadır, 2. adım ise sona bakar: bu bakış olmasaydı iş arkasındakiler bitene kadar görünmez, gerçek hız bilinenden %20 yavaşken k* 68 durumda, en çok 152 µs aşılırdı (hesap, yukarıdaki 10 240 durum).
    - Sonra kendi kuyruğunun başındaki işe bakar. İş kendisinde sığıyorsa alır. Kendisinde sığmıyor ama başka bir işçide sığıyorsa kuyrukta bırakır ve 2. adıma geçer. Hiçbir işçide sığmıyorsa yine alır: her iş tam bir kez çalışır, `NotDecoded` kararını görev verir (kural 5).
 2. Kuyruğu boşsa veya başındaki işi bıraktıysa, diğer kuyrukların her birinin son başlamamış işine bakar; koşulu sağlayanlar arasında b'si en büyük olanı alır. Koşul: iş kendisinde sığar ve
    - şimdi + kendi süresi < max(b, şimdi + sahibinin süresi); ya da
@@ -1099,7 +1131,7 @@ struct LdpcCostModel {                 // çekirdek sınıfı (P, E) başına bi
 
 **Uyandırma:** yalnızca `submit` uyandırır, uyuyan tüm işçileri tek çağrıyla. Uyuyan işçi varken başlamamış CB kalmış olamaz: uyku koşulu `pending` = 0'dır, onu yalnızca `submit` artırır ve b sonradan değişmez. Yoklama en geç t_son'da biter. Tablodaki süreler bu kuralla hesaplanmıştır.
 
-Takvimi `l1-ul` her UL slotunda, plandan önce, en kötü bütçelerle ve gelmemiş slot için **en geç varışla (d = 150 µs)** yazar: CPU 0 → sonraki UL slotunun ön ucu, T(u + 2) + 150 + 47'den 10·n + 120 µs boyunca (n isteğinden; slot yoksa pencere yok); CPU 6 → u + 1'in UL sembolü başına, sembolün sonu + 150'den 10 µs OFDM ve T(u + 2) + 150 + 47'den 150 µs PRACH; CPU 7, 10, 11 → boş. Örnekleri gelmiş slotun penceresi gerçek varışla yazılır. 20 MHz'te 120, 10 ve 150 µs yarıya iner. Bütçe tutmazsa farkı işçi döngüsünün 2. ve 3. adımındaki çalma kapatır.
+Takvimi `l1-ul` her UL slotunda, plandan önce, en kötü bütçelerle ve gelmemiş slot için **en geç varışla (d = 150 µs)** yazar: CPU 0 → sonraki UL slotunun ön ucu, T(u + 2) + 150 + 47'den 10·n + 80 + Σ RM_i (u + 1) µs boyunca (n ve RM_i isteğinden; slot yoksa pencere yok); CPU 6 → u + 1'in UL sembolü başına, sembolün sonu + 150'den 10 µs OFDM ve T(u + 2) + 150 + 47'den 150 µs PRACH; CPU 7, 10, 11 → boş. Örnekleri gelmiş slotun penceresi gerçek varışla yazılır. 20 MHz'te 80, 10 ve 150 µs yarıya iner. Bütçe tutmazsa farkı işçi döngüsünün 2. ve 3. adımındaki çalma kapatır.
 
 ```cpp
 enum class CoreClass : uint8_t { P, E };
@@ -1240,6 +1272,8 @@ struct L1Control {                     // l1_ctl
 | `ind_rx` | `BufferRef` taşımaz | Eleman düşer, sayaç artar; `Rach` düşerse UE öndiziyi yeniden gönderir |
 | `ind_dl` | `BufferRef` taşımaz | Son boş yer `Control` içindir; `Error` düşer, sayaç artar |
 | `ind_tx` | `BufferRef` taşımaz | Eleman düşer, sayaç artar; L2 o slotun eksik geri bildirimini olağan DTX sayar |
+| `rx_chunk` | `BufferRef` taşımaz | Eleman yazılmaz; sığmayan aralık sonraki yazmada kayıp bildirilir, hücre yokken unutulur |
+| `tx_slot` | `BufferRef` taşımaz | Eleman düşer; slotu `radio-tx` `SlotMissed` ile bildirir |
 | `grid_free` | `BufferRef` taşımaz | Tasarım hatası (`fatal`): 4 numara 8 yere sığar |
 
 `ind_ul` derinliği (hesap): PUSCH başına en çok 3 eleman (Crc, RxData veya Error, Uci), PUCCH başına 2 (Uci, Error), mesaj başına 1 → UL slotunda 8·3 + 32·2 + 1 = 89, S slotunda 65. `ran-slot` durursa yeni istek de gelmez; boşaltılmamış sonuçlar en çok 8 ardışık slota (k − 4 … k + 3) aittir. DDDSU'da bu aralıkta 2 S + 2 UL slotu vardır: 308 < 512.
@@ -1280,7 +1314,7 @@ struct L1Control {                     // l1_ctl
 | `HarqRelease` | Etkisiz | Blok ve tampon hemen bırakılır | Kayıt ayrılır |
 
 - `new_data = false`, kaydı olmayan süreçte hata değildir: ilk iletim DTX, geç istek veya boş havuz nedeniyle kaydedilmemiş olabilir. L1 gelen RV ile çözer; RV 0 değilse çözülmeyebilir ve sonuç olağan `tb_ok = false`'tur. L2 kaydı olmayan süreçte RV 0 seçer (6.3, `DetState`).
-- `new_data = false` iken `tb_size_bytes` veya `ldpc_base_graph` kayıtla uyuşmazsa `InvalidPdu`, `NotProcessed`; kayıt değişmez.
+- `new_data = false` iken `tb_size_bytes`, `ldpc_base_graph` veya `tbs_lbrm_bytes` kayıtla uyuşmazsa `InvalidPdu`, `NotProcessed`; kayıt değişmez.
 - `tb_ul` boşsa `pusch.state = Present`, `tb_ok = false` ve `PoolExhausted`. LLR'ler korunduğundan L2 RV sırasını sürdürür.
 - **Etkin satır kümesi kayıttadır** (4.1). LLR'ler tampona yazıldığı anda o iletimin satırları kümeye eklenir; `tb_ul` boş olsa veya çözme süre sınırında kesilse de. Yeni kayıtta küme yalnız o iletimin satırlarıdır. DTX, `Late` ve `NotProcessed`'da LLR yazılmadığından küme değişmez. `LdpcJob.active_rows` gönderimde bu değerin kopyasıdır.
 - **Ayırma:** kayıt arama tablosundan hemen çıkar, aynı (RNTI, harq_id) yeni kayıt açabilir. `LdpcJob.cancel` konur; başlamamış CB'ler atlanır, süren CB yineleme sınırında bırakılır (CPU'da ≤ 37 µs; hesap: 438 bin çevrim / 8 / 1,5 GHz; her arka uçta ≤ 300 µs, 4.1). Arka uç bloka yazarken bellek bırakılmaz: tamamlanma gelince `l1-ul`, `CrcEntry`'yi (`NotProcessed`, `tb_ok = false`) yazar, `RxData` üretmez, sonra bloku ve tamponu bırakır.
@@ -1539,6 +1573,7 @@ static_assert(std::is_trivially_copyable_v<DlSlotRequest> && std::is_trivially_c
 
 - **VRB 0** ([214] 5.1.2.2, 6.1.2.2): PUSCH'ta ve `vrb_context = dedicated` PDSCH'te BWP'nin ilk RB'sidir. `css` ve `type0_css` PDSCH'te DCI'nin geldiği CORESET'in ilk RB'sidir; `coreset_start_prb`'yi **L1 ekler** (2.3). L2 her durumda DCI'nin RIV'indeki RB_start'ı olduğu gibi yazar; RAR, SIB1, çağrı ve Msg4'te ofset eklerse tahsis iki kez kayar.
 - Tip 0 (`vrb_bitmap`) yalnız `dedicated`'dadır, `vrb_interleaved = false` ve `freq_hopping = false` iken; DCI 1_0 ve 0_0 her zaman tip 1'dir. Aksi `InvalidPdu`.
+- **PDU'ların ayrıklığı L2'nin sorumluluğudur** (karar): bir slottaki SSB, PDCCH, PDSCH ve CSI-RS (periyodik olan dahil) ortak RE kullanamaz. L1 bunu denetlemez ve bu yüzden `InvalidPdu` üretmez; PDSCH'te aradığı çakışma yalnız SSB ile ve PDU'nun kendi `reserved` alanı iledir (2.3).
 - **PRACH:** `freq_start_crb` = UL BWP'nin ilk CRB'si + `msg1-FrequencyStart`. BWP başlangıcını L2 bir kez, yapılandırmayı kurarken ekler; `PrachPdu` BWP taşımaz. n_RA = `fd_occasion` anı, ızgaranın 12·(`freq_start_crb` + 12·n_RA − `offset_to_carrier`) + k̄ numaralı alt taşıyıcısından başlar (L_RA = 139, 30 kHz: 12 RB, k̄ = 2; [211] 5.3.2, Tablo 6.3.3.2-1). `/tests/vectors/uplink/prach.vec`'in bütün örnekleri, BWP'si taşıyıcının başında olmayan `a2_40mhz/fd1` dahil, bu formülle sınanır.
 - `second_hop_prb`, ikinci atlamanın ilk RB'sidir; PUSCH'ta (RB_start + RB_offset) mod `bwp_size` ([214] 6.3.1), hesabı L2 yapar. `freq_hopping = false` iken yok sayılır. Atlama slot içidir.
 
@@ -1564,6 +1599,7 @@ static_assert(std::is_trivially_copyable_v<DlSlotRequest> && std::is_trivially_c
 | `alpha_scaling` | 0–3: 0,5; 0,65; 0,8; 1 | [FAPI-M] `AlphaScaling` |
 
 - **`coreset_type` ve DMRS:** [FAPI-M]'in bu alandaki parantez içi DMRS açıklaması terstir (0'da CRB0, 1'de CORESET der) ve ona uyulmaz. Kural [211] 7.4.1.3.2'dedir: CORESET0'da CORESET'in ilk RB'si, diğerlerinde CRB0 (2.2).
+- **`DciPdu.scrambling_id`** hem karıştırmanın n_ID'si ([211] 7.3.2.3) hem DMRS'in N_ID'sidir ([211] 7.4.1.3.1). İkisi yalnız `pdcch-DMRS-ScramblingID` verilmiş bir CORESET'teki ortak arama uzayında ayrılır: n_ID hücre kimliği, N_ID o alandır. Mesaj bunu anlatamaz. Bu yüzden ortak arama uzayları yalnız CORESET 0'dadır (karar); CORESET 0 `ControlResourceSet` IE'siyle kurulmaz ([331] 6.3.2) ve iki kimliği de hücre kimliğidir.
 
 **Diğer alanlar:**
 
@@ -1583,6 +1619,8 @@ static_assert(std::is_trivially_copyable_v<DlSlotRequest> && std::is_trivially_c
 | `Pdsch` | `pdu_index` | `InvalidPdu` |
 | `Pdcch` | 256 · (`pdcch` listesindeki sıra) + (`dci` listesindeki sıra); liste `message`'a göre `DlTti` veya `UlDci`'dedir. CORESET geçersizse her DCI'si için bir tane | `InvalidPdu` |
 | `Ssb`, `CsiRs`, `Prach` | Listedeki sıra | `InvalidPdu` |
+
+**PDCCH'de `InvalidPdu`.** CORESET geçersizse her DCI'sı için: BWP taşıyıcının ya da CORESET BWP'nin dışında; RB yok; sembol sayısı 1–3 değil ya da slotu aşıyor; kodlu alan tanımsız; serpiştirmesizde L ≠ 6; serpiştirmelide L ∉ {2, 6} (1 sembol) ya da {sembol sayısı, 6} (2–3 sembol), R ∉ {2, 3, 6} ya da N_REG/(L·R) tam sayı değil ([211] 7.3.2.2); CORESET 0'da serpiştirmeli, L = 6, R = 2, REG demeti ve [213] Tablo 13-4'teki boylar dışı. Tek DCI için: AL ∉ {1, 2, 4, 8, 16}; `cce_index` AL'nin katı değil ya da CORESET'ten taşıyor; yük 12–140 bit dışında; AL 1'de yük 84 bitten uzun (K = A + 24 > E = 108; [212] 5.3.1). `shift_index` = N_ID ve 3 sembol için `pos3` koşulu denetlenmez; L2'nindir.
 
 Bu blok, 4.1, 5.4, 6.1 ve 6.5'teki bloklarla ve `platform.md` 4'ün bildirimleriyle birlikte g++ 11.4, `-std=c++20 -Wall -Wextra` ile derlenir (x86-64 ve aarch64). Boyutlar: `PhyIndication` 128, `DlSlotRequest` 4824, `UlTtiRequest` 2092, `UlSlotJob` 4208 bayt (`GSTACK_BUFFER_CHECK` = 0).
 
@@ -1725,9 +1763,11 @@ Bu bölümün süreleri ve son anları `L1Options.realtime = true` içindir; ad�
 | `UlDciErr` | MSG_UL_DCI_ERR | `UlDciRequest` biçimi geçersiz |
 | `TxErr` | MSG_TX_ERR | `TxDataRequest` biçimi geçersiz |
 | `LateRequest` | — | Mesaj süresinde gelmedi; slot başına bir kez. Sonradan gelirse yeniden üretilmez |
-| `InvalidPdu` | — | Tek PDU geçersiz (TBS/BG uyuşmazlığı, SSB veya DMRS çakışması); diğer PDU'lar işlenir. UL'de PDU `NotProcessed` ile kapatılır |
+| `InvalidPdu` | — | Tek PDU geçersiz (alan 2.3'teki kurallara uymuyor, TBS/BG uyuşmazlığı, SSB veya DMRS çakışması); diğer PDU'lar işlenir. UL'de PDU `NotProcessed` ile kapatılır |
 | `PoolExhausted` | — | `tb_ul` havuzu boş; LLR'ler birleştirildi, PUSCH çözülmedi |
 | `SlotMissed` | — | DL slotu yayın kesimine yetişmedi, sıfır gönderildi; `radio-tx` yazar |
+
+DCI'ların birbiriyle ve SSB ile çakışması denetlenmez; L2 ayırır. `SsbEncoder::encode` MIB'i denetlemez: önce `accepts` çağrılır, `false` ise `InvalidPdu` üretilir ve son geçerli MIB sürer. SSB'nin boş RE'lerine dokunulmaz; ızgara slot başında sıfırlanır. `SsbEncoder::create` şunlara bakmaz, `Config`'te denetlenir: SSB'nin GSCN rasterı (`arfcn_to_gscn`), `dl_point_a_arfcn`, `scs_mu`, SSB slotunun DL olması, `offset_to_carrier` ≤ 2199. `SsbPdu.block_index` de `encode`'a gitmez; ayrıca denetlenir.
 
 ### 6.5 L1 arka uçları
 
@@ -1764,7 +1804,7 @@ struct L1Ports {                       // src/gnb kurar; L1 sahibi değildir
   SpscRing<PhyIndication, 64>&    ind_dl;
   SpscRing<RxChunk, 128>&         rx_chunk;      // radio-rx → L1
   SpscRing<TxSlot, 8>&            tx_slot;       // L1 → radio-tx
-  std::span<cs16>   rx_samples, tx_samples;      // slot halkaları; bir slotun yeri: mutlak slot mod halka boyu
+  std::span<cs16>   rx_samples, tx_samples;      // slot halkaları; bir slotun yeri: mutlak slot mod halka boyu. Yazan, her slottan önce halkasının (rx_chunk, tx_slot) free_slots()'unu çağırır
   BufferPool&       tb_dl;                       // L1 yalnız okur; sahibi ran-slot
   BufferPool&       tb_ul;                       // sahibi L1'in ind_ul'a yazan thread'i
   const SlotClock&  clock;
@@ -1847,7 +1887,8 @@ Slot yolunda sanal çağrı yoktur: üreticiler iki `Notifier`'ı `open`'dan son
 ```
 /src/phy
   api/          L1–L2 mesaj türleri ve l1.h (Bölüm 6)
-  common/       kaynak ızgarası (resource_grid.h), L1 sabitleri (limits.h: kMaxCb, kMaxLdpcJobs, kMaxPlanTb), CbCrc (cb_crc.h),
+  common/       kaynak ızgarası (resource_grid.h), L1 sabitleri (limits.h: kMaxCb, kMaxLdpcJobs, kMaxPlanTb, kMaxCarrierRb), CbCrc (cb_crc.h),
+                LLR ölçeği (llr.h: kLlrScale), yeni TB'nin boyu (tb_size.h; DL ve UL ortak, 2.3; L2 kendi hesabını ayrıca yapar),
                 1.3'ün bağıntıları ve üç koşulu (frequency.h; L2 kendi hesabını ayrıca yapar)
   sequences/    Gold, DMRS ve CSI-RS c_init, PSS/SSS, düşük PAPR, PUCCH atlaması, Zadoff-Chu, PRACH öndizileri
     tables/     kısa düşük PAPR dizilerinin φ tabloları (üretilmiş)
@@ -1876,7 +1917,7 @@ Slot yolunda sanal çağrı yoktur: üreticiler iki `Notifier`'ı `open`'dan son
 | downlink | sequences, crc, ldpc, polar, modulation, common, api |
 | uplink | sequences, crc, ldpc, polar, modulation, ofdm, common, api |
 | processor | downlink, uplink, ofdm, ldpc, common, api |
-| cuda | common, api, `ldpc/row_set.h`, `ldpc/ul_plan.h`; yalnız tabloları: ldpc, polar (güvenilirlik dizisi, serpiştirme), sequences, crc |
+| cuda | common, api, `ldpc/segmentation.h`, `ldpc/rate_match.h` (N_cb, k0, E_r ve satır kümesi CPU'da hesaplanır), `ldpc/row_set.h`, `ldpc/ul_plan.h`; yalnız tabloları: ldpc, polar (güvenilirlik dizisi, serpiştirme), sequences, crc |
 
 Kurallar:
 - Bu tablonun makinece okunan hali `src/phy/CMakeLists.txt`'teki `GSTACK_PHY_DEPS_*` ve `GSTACK_PHY_HIDDEN_*` listeleridir; `#include` yönünü CMake yapılandırırken ve `scripts/dev/check_arch.py` denetler.
@@ -1952,6 +1993,7 @@ Aynı aşamadaki işler ayrı dizinlere yazar.
 | PSS, SSS, PBCH, SIB1 PDCCH | OAI nrUE eşzamanlama ve MIB/SIB1 çözme; telefon | MIB ve SIB1 alanları yayınlananla aynı |
 | PDCCH, PDSCH, CSI-RS | OAI nrUE; NR-TM (MathWorks varsa örnek düzeyinde) | nrUE'de CRC hatası yok (gürültüsüz) |
 | OFDM, faz telafisi | OAI nrUE; NR-TM üzerinde EVM | [104] Tablo 6.5.2.2-1 |
+| LLR üretimi | Testte tam log-MAP + toplam-çarpım çözücü, 8 yineleme | BLER = 10⁻²'de kayıp: 16QAM R ≈ 0,33 ve 64QAM R ≈ 0,43'te ≤ 0,15 dB, öbürlerinde ≤ 0,1 dB |
 | LDPC çözme | Sionna kod sözcükleri + AWGN; `/tests/reference` BP | BLER = 10⁻²'de, aynı yineleme sayısındaki BP'ye kayıp ≤ 0,3 dB; altı kodun her biri ayrı (aşağıda, "LDPC kaybı") |
 | Polar çözme | `/tests/reference` SC eğrileri | BLER = 10⁻²'de SC'ye kazanç, kayan noktalı SCL L = 8'inkinin en çok 0,2 dB altında; altı kodun her biri ayrı (aşağıda, "SCL kazancı") |
 | PUSCH alma | Sionna PUSCH vericisi; OAI nrUE | 8.4 |
@@ -1986,7 +2028,7 @@ Aynı aşamadaki işler ayrı dizinlere yazar.
 | `a3_12` | 2, 288 | 2808 / 14688 | 0,19 | **0,42 dB** |
 
 - Ön ölçüm: T3 denetiminin Python denemesi (betik depoda değil); `int8` katmanlı ofset min-sum, LLR ölçeği 4, β = 2 (0,5 LLR), 8 yineleme, SNR başına Z_c ≥ 200'de 400, altında 3000 blok. β = 1 altı kodun hepsinde daha kötüdür (0,13–0,52 dB).
-- Sabit ofset, BG2'nin düşük hızında (R < 0,25) sınırı aşabildiği için P6, ofseti ve LLR ölçeğini orana göre seçmeyi denemek zorundadır.
+- Sabit ofset, BG2'nin düşük hızında (R < 0,25) sınırı aşabildiği için P6, ofseti orana ve modülasyona göre seçmeyi denemek zorundadır.
 - `a3_12` bununla da 0,3 dB'yi tutmazsa yalnız bu kod için ≤ 0,5 dB kabul edilir; koşulu, aynı kodu kullanan G-FR1-A3-12'nin [104] sınırının 8.4'teki payla (≥ 0,5 dB) tutmasıdır.
 
 `L1` satırları adımlı kipte koşar (6.5): test halkaları doldurur, `step` çağırır, çıktıyı okur. Geç DL mesajı `step`'ten sonra yazılan mesajdır; süre sınırı, saat `step`'ten önce ileri alınarak sınanır.
@@ -2021,6 +2063,8 @@ Test düzeyleri: birim → vektör → kanal benzetimi (8.4) → ZMQ köprüsüy
 ### 8.4 Alıcı gereksinimleri
 
 [104] Bölüm 8, 1 RX için sınır vermez; en küçük alıcı sayısı 2'dir. Bu yüzden tüm alıcı zinciri `n_rx` ile parametriktir ve uygunluk, benzetimde `n_rx = 2` ile kanıtlanır. Kanal modelleri [104] Ek G.2 (TDLA30, TDLB100, TDLC300; düşük korelasyon). Test deseni 7D1S2U, 6:4:4.
+
+Benzetimde iki alıcı anten, aynı göndericiyi dinleyen iki `ChannelHub` ucudur (`platform.md` 3.2). Her bağlantı bağımsız söner; bu, düşük korelasyondur ([104] Tablo G.2.3.1.2-1: α = β = 0). UL ve DL ayrı bağlantılardır ve onlar da bağımsız söner: TDD kanal karşılıklılığı modellenmez. Her yol 32 dalganın toplamıdır; zaman ilintisinin J₀(2πf_Dτ)'ya uyumu 3 Doppler periyoduna kadar sınanır (`radio_fading_statistics_test`). 6–12 periyot arasında topluluk ilintisi 0,31'e çıkar, J₀ en çok 0,13'tür (hesap).
 
 PUSCH: tip A, 14 sembol, DMRS tip 1, pos1, 2 CDM grubu verisiz, en çok 4 HARQ iletimi, RV 0, 2, 3, 1; veri hızı ≥ %70 ([104] 8.2.1, [141] 8.2.1.5):
 

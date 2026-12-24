@@ -162,7 +162,7 @@ Boşluk olağan durumda ≈ 3 ms (hesap: 1 boşaltma + 1 ileri tarih + ≤ 0,5 h
 |---|---|---|
 | Çalışıyor | — | — |
 | Bozulmuş | 100 ms içinde ≥ 3 kayıp slot (TX) veya ≥ 1 RX taşması | İzleme bir kez dökülür (4.6), `warn` kaydı; `ran-cp` yeni UE kabulünü durdurur (`SetAdmission`, `ran-protocols.md` Bölüm 10). Yayın sürer. 1 s boyunca kayıp yoksa "Çalışıyor"a dönülür |
-| Yeniden başlatma | 1 s içinde ≥ 50 kayıp slot, 100 ms verisizlik, `radio-rx`'in 6 slottan uzun gecikmesi (2.6) veya USB hatası | Hücre durdurulur (`PhyControlRequest::Stop`), aygıt kapatılıp açılır, akış aynı `SampleTime` ekseninde yeni slot sınırından başlatılır, hücre yeniden açılır. 60 s içinde 3. başarısızlıkta süreç hata koduyla çıkar, systemd yeniden başlatır |
+| Yeniden başlatma | 1 s içinde ≥ 50 kayıp slot, 100 ms verisizlik, `radio-rx`'in 6 slottan uzun gecikmesi (2.6) veya USB hatası | Hücre durdurulur (`PhyControlRequest::Stop`), aygıt kapatılıp açılır, akış aynı `SampleTime` ekseninde yeni slot sınırından başlatılır, hücre yeniden açılır. 60 s içinde 3. başarısızlıkta süreç hata koduyla çıkar, systemd yeniden başlatır. Yeniden başlatılan akışın 60 s dolmadan düşmesi de başarısızlıktır; ilk akışın düşmesi sayılmaz. Kaydın bitmesi (`stream_ended`) yeniden başlatılmaz |
 
 Durum makinesi `src/gnb`'dedir (3.5).
 
@@ -296,7 +296,7 @@ Doluluk (hesap; 40 MHz, 5 ms TDD periyodu ortalaması, sabit frekans, iki UL slo
 
 | CPU | Bileşenler | Toplam |
 |---|---|---|
-| 0 | `l1-ul` 2 UL slotu · 190 µs + S slotu PUCCH 40 µs = %8; işçi ≤ %29 | ≤ %37 |
+| 0 | `l1-ul` 2 UL slotu · 177 µs (n = 4: 40 + 80 + RM_i 27 + 30) + S slotu PUCCH 40 µs = %8; işçi ≤ %29. İlk iletimde RM_i 60 µs'dir: 210 µs, %9, işçi payı daha küçük | ≤ %37 |
 | 2 | `ran-slot` 10 · 100 µs + `l1-dl` 8 · 200 µs | %52 |
 | 4 | USB kesmesi ve olayları (hedef) | ≤ %30 |
 | 5 | Dönüştürme 26 µs/slot; 18 paket/slot · ≤ 5 µs `recv`/`send` (hedef) | ≤ %23 |
@@ -308,20 +308,20 @@ Doluluk (hesap; 40 MHz, 5 ms TDD periyodu ortalaması, sabit frekans, iki UL slo
 - MAC her tikte en kötü süresinde (300 µs) çalışırsa CPU 2 = (10 · 300 + 8 · 200) / 5000 = %92'ye çıkar: ortalama sınır tutmaz. 300 µs, `ran-protocols.md` 11'de tek tek slotların en kötü değeridir; ortalaması ≤ 100 µs'dir. 100 ms penceresi bu ayrımı yapar.
 - Tek slotta `ran-slot` 300 + uyanma 20 + `l1-dl` 200 = 520 µs, slot süresini aşar. Bu sınır ihlali değildir: sonraki tik en çok 220 µs sıra bekler, `l1-dl` bitişi sınırın içinde kalır (2.6).
 
-**Aynı L2'yi paylaşan komşular.** CPU 4–7 bir L2'yi, CPU 8–11 başka bir L2'yi paylaşır. Komşu yük LDPC işçilerini yavaşlatır; `WorkerPool` her işçinin ölçülen hızıyla atama yaptığından iş yavaşlamayan işçilere kayar (`phy.md` 5.4). 8 yinelemede çevrim çarpanı ve 40 MHz ağır yükte UL payı:
+**Aynı L2'yi paylaşan komşular.** CPU 4–7 bir L2'yi, CPU 8–11 başka bir L2'yi paylaşır. Komşu yük LDPC işçilerini yavaşlatır; `WorkerPool` her işçinin ölçülen hızıyla atama yaptığından iş yavaşlamayan işçilere kayar (`phy.md` 5.4). 8 yinelemede çevrim çarpanı; 40 MHz ağır yükteki UL payı, `phy.md` 5.4 tablolarının son sütunda adı geçen satırındadır:
 
-| Komşu yük | Yavaşlayan | Çarpan | UL payı |
+| Komşu yük | Yavaşlayan | Çarpan | UL payı (`phy.md` 5.4) |
 |---|---|---|---|
-| Boş; ya da CPU 9'da hücre tepe hızında UDP + NAT (A.9) | — | 1,00 | 285 µs |
-| CPU 8 ve 9'da derleme (A.9) | CPU 10–11 | 1,11 | 163 µs |
-| | CPU 10–11 | 1,20 | 163 µs |
-| CPU 4 ve 9'da sürekli LDPC (`phy.md` 5.3) | Dört E işçisi | 1,21–1,24 | 115 µs, slot 9'da 7 yineleme |
+| Boş; ya da CPU 9'da hücre tepe hızında UDP + NAT (A.9) | — | 1,00 | "4. iletim, ağır", uyanma 37 µs |
+| CPU 8 ve 9'da derleme (A.9) | CPU 10–11 | 1,11 | "CPU 10–11 × 1,11" |
+| | CPU 10–11 | 1,20 | "CPU 10–11 × 1,20" |
+| CPU 4 ve 9'da sürekli LDPC (`phy.md` 5.3) | Dört E işçisi | 1,21–1,24 | "E × 1,24", uyanma 37 µs |
 | CPU 4–5'te yapay USB + radyo yükü, 40 MHz hızı (A.13) | CPU 6–7 | ≤ 1,04 | hesaplanmadı |
 | Aynısı, iki kat hız (A.13) | CPU 6–7 | ≤ 1,11 | hesaplanmadı |
 
 - CPU 6–7, USB ve radyo thread'leriyle (CPU 4–5) aynı L2'dedir. Gerçek USB yükünün etkisi ölçülmedi: A.13 aygıtın DMA yazmalarını içermez. Test planı 7.5'tedir.
 - Bu CPU'da önbellek bölüştürme (RDT/CAT) yoktur (CPUID yaprak 7 EBX bit 15 = 0, ölçüm A.2); paylaşım donanımla sınırlanamaz.
-- **Karar:** 40 MHz kabul testlerinde CPU 8–9'da derleme ve kıyaslama yapılmaz. `ldpc_cycle_ratio{cpu}` 1,2'yi aşarsa `warn` yazılır: dört E işçisi birden bu değerdeyken 8 yinelemenin payı 4 µs'ye iner (`phy.md` 5.4).
+- **Karar:** 40 MHz kabul testlerinde CPU 8–9'da derleme ve kıyaslama yapılmaz. `ldpc_cycle_ratio{cpu}` 1,2'yi aşarsa `warn` yazılır: dört E işçisi birden bu değerdeyken ortak plan 40 MHz ağır yükte sınırı 7 yinelemeye indirir (`phy.md` 5.4).
 
 **CPU 8–9 yeterli mi?** Kapasite 2 · %100, 1,5 GHz'te:
 
@@ -454,7 +454,7 @@ L1'in kesime (−270) kalan en küçük payı; 40 MHz, eşit öncelik ve sıra b
 | Olağan | Slot k − 1'in son örneğini içeren paket alınınca |
 | Veri gecikti | T(k) + 250 µs'de `recv()` zaman aşımına uğrar; tik `SlotClock`'tan üretilir, eksik örnekler gelince işlenir |
 | RX taşması | `recv()` UHD içinde ≥ 1 ms bloklanır (1.3). Bu sürede tik gecikir: kaçan tikler dönüşte sırayla yazılır, zamanı geçmiş slotlar için L1 `LateRequest` üretir. Ardından akış yeniden hizalanırken tikler `SlotClock`'tan sürer |
-| `radio-rx` 6 slottan uzun geciktiyse | Kaçan tikler yazılmaz, "Yeniden başlatma" durumuna geçilir (1.3). `ind_slot` derinliği 8 olduğundan taşmaz |
+| `radio-rx` 6 slottan uzun geciktiyse | Kaçan tikler topluca yazılmaz, "Yeniden başlatma" durumuna geçilir (1.3); tikler gecikmeyle sürer (3.5). `ind_slot` derinliği 8 olduğundan taşmaz |
 
 - Taşma, kuyruktaki 64 paketin (3,56 / 5,33 ms) tükenmesi demektir; UHD'nin 1 ms'lik boşaltması bu gecikmeye eklenir. Bu sırada `l1-dl` kesim anına kadar mesaj almazsa slotu kendi durumundan üretir (SSB, TRS); yayın durmaz.
 - Boşluğa düşen UL slotları `lost_samples > 0` ile işaretlenir; L1 bunları `NotProcessed` bildirir.
@@ -485,17 +485,7 @@ pusch_due   |                                                  8         9
 
 (o OFDM, P PRACH, 8/9 o slotun ön ucu veya LDPC'si, b TB bildirimi, M `ran-slot`, D `l1-dl`.)
 
-| 40 MHz, 1P+4E | Slot 8 sonucu | Slot 9 sonucu | Pay (1850 µs'ye göre) |
-|---|---|---|---|
-| 1. iletim, olağan (4 UCI), uyanma 37 µs | 561 µs | 496 µs | 1289 µs |
-| 4. iletim, olağan, 37 µs | 1187 | 1271 | 579 |
-| 4. iletim, ağır (32 UCI), 37 µs | 1467 | 1565 | **285** |
-| Aynısı, CPU 10–11 × 1,11 (CPU 8–9'da derleme) | 1566 | 1687 | **163** |
-| Aynısı, CPU 10–11 × 1,20 | 1589 | 1687 | 163 |
-| Aynısı, dört E işçisi × 1,24 (CPU 4 ve 9 da dolu) | — | slot 9'da 7 yineleme | **115** |
-| 4. iletim, ağır, her uyanma 150 µs | 1815 | 1835, slot 9'da 7 yineleme | **15** |
-
-- 20 MHz'te pay: olağan 1499 / 1187 µs, ağır 735 µs (CPU 10–11 × 1,20'ye kadar aynı), ağır ve her uyanma 150 µs iken 396 µs (`phy.md` 5.4).
+- Sonuç süreleri ve paylar `phy.md` 5.4'tedir ("Sonuç: 8 tam yineleme sığar" ve "Dört E işçisi birden yavaşlarsa" tabloları). 40 MHz ağır yükte 8 yineleme sığar, komşu yük CPU 10–11'i yavaşlatınca slot 9'un sınırı 7'ye iner; 20 MHz'te o tabloların bütün yüklerinde sınır 8 kalır.
 - **DL etkilenmez:** CPU 2'de LDPC işçisi yoktur, CPU 5'te de yoktur; `ran-slot`, L1 sonucunu beklemeden tikle çalışır.
 - 7D1S2U'da 10 slotun 2'si UL'dir; iki UL slotunun çözme yükü sonraki slotlara yayılır. Slot başına 500 µs sınırı konmaz.
 - Süreye sığmayan TB'de yineleme sınırı kendiliğinden iner (en az 4), sığmazsa `deadline_hit` ile yine zamanında bildirilir (`phy.md` 5.4, kural 4–5).
@@ -518,8 +508,8 @@ Ubuntu 22.04'te PREEMPT_RT:
 
 | # | Ölçülen | Sınır | Sınırın dayanağı |
 |---|---|---|---|
-| 1 | Her CPU'da p99,9 | ≤ 37 µs | `phy.md` 5.4 modelinin varsayımı; 40 MHz ağır yükte pay 285 µs |
-| 2 | Her CPU'da en çok | ≤ 150 µs | Her uyanma 150 µs olsa 40 MHz payı 15 µs kalır, slot 9 7 yinelemeye iner |
+| 1 | Her CPU'da p99,9 | ≤ 37 µs | `phy.md` 5.4 modelinin varsayımı; 40 MHz ağır yükün oradaki payı buna dayanır |
+| 2 | Her CPU'da en çok | ≤ 150 µs | Her uyanma 150 µs olsa 40 MHz ağır yükte pay neredeyse biter ve slot 9'un CB'leri süre sınırında kesilir (`phy.md` 5.4) |
 | 3 | Tik gecikmesi: slot sonu → `ran-slot` başlangıcı, p99,99 / en çok | ≤ 150 / ≤ 400 µs | d; 400 µs'lik tek tikte L1'e teslim payı `ran-slot` en kötüsünde 310 µs kalır (hesap: 560 − 250) |
 | 4 | `sched_late`, `dl_slot_missed`, `slot_lost_tx` | 0 | 2.6 |
 | 5 | `ldpc_iter_capped` (yineleme sınırı 8'in altına indi), `deadline_hit` | 0 | `phy.md` 5.4, kural 4–5 |
@@ -527,7 +517,7 @@ Ubuntu 22.04'te PREEMPT_RT:
 | Sonuç | 20 MHz | 40 MHz |
 |---|---|---|
 | 1–5 tutuyor | Kabul | Kabul |
-| 1 tutmuyor, 2–5 tutuyor | Kabul (her uyanma 150 µs iken pay 396 µs) | Kabul edilmez: 285 µs'lik pay 37 µs varsayımına bağlıdır; uyanmalar uzadıkça pay 15 µs'ye iner ve yineleme kısılır |
+| 1 tutmuyor, 2–5 tutuyor | Kabul (her uyanma 150 µs iken de 8 yineleme payla sığar, `phy.md` 5.4) | Kabul edilmez: ağır yükün payı 37 µs varsayımına bağlıdır; uyanmalar uzadıkça pay neredeyse biter ve CB'ler süre sınırında kesilir (`phy.md` 5.4) |
 | 2 veya 3 tutmuyor | Kabul edilmez; kaynak bulunur | Kabul edilmez; kaynak bulunur |
 
 - Kaynak arama: `trace-cmd` ile `osnoise`/`timerlat` (çekirdekte derlenmiş). Kaynak çekirdeğin kesilemeyen bölümü ise RT çekirdeğe geçilir; aygıt kesmesi veya donanım (SMI) ise RT çekirdek çözmez, kaynak kaldırılır.
@@ -537,7 +527,7 @@ Ubuntu 22.04'te PREEMPT_RT:
 
 Uygulama `scripts/host/rt.sh` ile yapılır: `check <plan>`, `apply [--runtime] [--dry-run] <plan>`, `revert [--runtime] [--dry-run]`. Betik yalıtılacak CPU'ları ve frekansları `configs/host/<makine>.yaml`'dan okur; `check` root istemez ve sapmaları listeler. `--runtime` önyükleme girdisine dokunmaz. `--dry-run` hiçbir şey yazmadan, değişecek her dosyayı, değeri ve koşulacak her komutu sırasıyla listeler; root istemez. Önyükleme parametrelerinin yeri plandaki `boot` anahtarıyla seçilir: dizüstünde ayrı bir GRUB girdisi (normal önyükleme değişmez), Orin NX'te `extlinux.conf`. `check` yalnızca planda bulunan ayarları denetler; Orin çekirdeğinde olmayan `nohz_full` ve `rcu_nocbs` o planda yer almaz (`orin-nx.md` 2.6). Önyükleme sonrası ayarları `gstack-rt.service` uygular (Bölüm 9).
 
-**Kurulum.** `gstack-rt.service` betiği root olarak çalıştırır; betiği, planı ya da üstlerindeki bir dizini yazabilen herkes root olur. Bu yüzden ikisi de root'a ait `/opt/gstack` altına kurulur ve oradan çalıştırılır; kullanıcıya yalnızca Kamailio'nun kurulduğu alt dizin aittir. Deponun kökünde, betik veya plan her değiştiğinde yeniden:
+**Kurulum.** `gstack-rt.service` betiği root olarak çalıştırır; betiği, planı ya da üstlerindeki bir dizini yazabilen herkes root olur. Bu yüzden ikisi de root'a ait `/opt/gstack` altına kurulur ve oradan çalıştırılır. Kullanıcının bu ağaçta yazabildiği dizin yoktur; `CAP_NET_ADMIN` ile koşan Kamailio da root'a ait kurulur (`ims.md` 6.2). Deponun kökünde, betik veya plan her değiştiğinde yeniden:
 
 ```sh
 sudo install -d -o root -g root -m 755 /opt/gstack /opt/gstack/scripts /opt/gstack/scripts/host \
@@ -545,7 +535,6 @@ sudo install -d -o root -g root -m 755 /opt/gstack /opt/gstack/scripts /opt/gsta
 sudo install -o root -g root -m 755 scripts/host/rt.sh /opt/gstack/scripts/host/
 sudo install -o root -g root -m 644 scripts/host/boot/*.py scripts/host/boot/*.sh /opt/gstack/scripts/host/boot/
 sudo install -o root -g root -m 644 configs/host/i7-1355u.yaml /opt/gstack/configs/host/
-sudo install -d -o "$USER" -g "$(id -gn)" -m 755 /opt/gstack/kamailio
 ```
 
 `rt.sh --runtime`, yani birimin kullandığı kip, kendi dosyalarından biri, plan ya da üst dizinlerinden biri root dışında birine aitse veya grup ya da diğerleri yazabiliyorsa hiçbir şey yapmadan durur.
@@ -568,6 +557,7 @@ sudo install -d -o "$USER" -g "$(id -gn)" -m 755 /opt/gstack/kamailio
 | `RLIMIT_NICE` / `LimitNICE=` | −10 | 0: negatif nice verilemez (ölçüm A.1) | systemd.exec(5) |
 | `vm.nr_hugepages` (2 MB) | 128 | 0 | — |
 | `kernel.sched_rt_runtime_us` | 950000 (dokunulmaz) | 950000 | [RTGRP] |
+| `net.core.rmem_max` | ≥ 4 194 304 | 50 000 000 (`sysctl net.core.rmem_max`) | N3 alma tamponu, `ran-protocols.md` 7.3 |
 | SDR ile aynı xHCI'deki diğer aygıtlar | Kamera, Bluetooth ve Logitech alıcısı hücre çalışırken kullanılmaz | Üçü de Bus 001'de; SDR'nin USB3 yolu Bus 002, denetleyici ve IRQ 125 ortak | ölçüm A.1 |
 | `irq/<xhci>-…` thread'inin önceliği, yalnız `PREEMPT_RT` çekirdekte (`/sys/kernel/realtime` = 1) | F96 | — (thread yok) | 2.7 |
 | Güç | Şebeke | şebeke | — |
@@ -682,6 +672,7 @@ Sözleşme:
 - **`stop`:** kurulum thread'inden, `radio-*` thread'leri dururken çağrılır. Adımlı kipte `receive` süre sınırı olmadan bekler ve kendi başına bitemez; bu yüzden `loopback` ve `file` sürücülerinde `stop` başka bir thread'den, bekleme sürerken de çağrılabilir: bekleyen `receive` ve `transmit` `stopped` döner, `stop` onlar bitince döner.
 - `receive`: `time`, her zaman istenen aralığın gerçek başlangıcıdır. `gap`: aralığın tamamı veya bir kısmı kayıptır, sıfırla doldurulur ve `lost_samples` döner; birden çok paketlik boşluk, çağrı başına bir paket olarak verilir. `restarted`: akış yeniden başlatıldı; **veri taşımaz**, `dst` değişmez, `time` yeni akışın ilk örneğidir. Sürücü, zamanını doğruladığı ilk paketi kendi tamponunda tutar ve sonraki `receive` çağrısında verir. Taşma işlenirken `deadline_ns` aşılabilir (1.3).
 - `transmit` her slot için çağrılır, sessiz slotta `n_active = 0`. `active` aralıkları burst payını (`tx_lead`, `tx_tail`) içerir ve `TddPattern`'den açılışta hesaplanır; pay örnekleri sıfırdır. UHD sürücüsü burst sınırlarını `active` ve `burst_continues`'tan, adımlı sürücü zaman ilerlemesini çağrıdan çıkarır.
+- **Burst payı.** Her burst, slot başından `tx_lead` önce başlayan sıfır örneklerle açılır. Payı kimin verdiği iki duruma ayrılır: burst içinde `late` dönen slottan sonra **sürücü** verir ve sonraki slot yayınlanır (1.3), çünkü slotun çağrısı bitmiştir ve `src/gnb` payı artık gönderemez; diğer bütün burst'lerde (hücre açılışı, yeniden başlatma, geç kalan pay) **`src/gnb`** verir: önceki slotun `active` aralığı [N − `tx_lead`, N), `burst_continues = true`. Pay yetişmezse o slot feda edilir, `SlotMissed` yazılır ve burst bir sonraki DL slotuyla açılır. Sürücü, payla açılmış burst'e ikinci pay eklemez.
 - `TxStatus::late` ile `RadioEvent::tx_late` ayrıdır: ilki konakta, `send()` öncesinde saptanır ve örnek gönderilmez; ikincisi FPGA'nın geç bulduğu pakettir. İkisi de slot başına bir kez `slot_lost_tx`'e girer (1.3). `late` yalnız kendi slotunu kaybettirir; burst içindeyse aynı slot için `tx_underflow` da gelebilir.
 - `wait_event` bloklar: UHD'de `recv_async_msg(md, 0.1)`. Bekleme sırasında kilit tutulmaz. Kapanışta `radio-evt` en geç 100 ms'de döner.
 - `receive`/`transmit` bellek ayırmaz ve istisna atmaz.
@@ -744,6 +735,21 @@ struct HubSettings {                           // configs/radio dosyasının `lo
 
 - **ZMQ köprüsü** (`src/radio/zmq/`): `ChannelHub`'a bağlı ayrı bir uçtur, `Radio` sürücüsü değildir. Bağımsız test UE'sini (OAI nrUE, ayrı süreç) kanala bağlar; UE başına bir REQ/REP çifti vardır, örnekler `cf32`'dir. DL bütün uçlara gider, UL toplanır; kayıp, kazanç ve gecikme hub'dan gelir. gNB tarafı `loopback` sürücüsüyle çalışır ve köprüyü bilmez. Yalnızca testte derlenir (`GSTACK_ENABLE_ZMQ`; iş paketi F5, `phy.md` 8.1).
 - Uç çifti başına gecikme, kazanç, CFO, AWGN, TDL sönümleme (`tdl_profile` 0: düz kanal). Rastgelelik tohumu yapılandırmadan gelir; aynı tohum aynı sonucu verir. Bağlantısı kurulmayan uçlar birbirini duymaz.
+- **TDL sönümleme:** `tdl_profile` 1 = TDLA30, 2 = TDLB100, 3 = TDLC300 ([104] Tablo G.2.1.1-2, -3, -4); Doppler spektrumu klasiktir. Ortalama güç kazancı 1'dir: `gain_db` bağlantının ortalama kazancı kalır.
+  - **Gecikme:** yollar örneklerin arasına düşer ve 16 katsayılı süzgeçle yerleştirilir. İlk yol bu yüzden `delay_samples` + 7 örnekte oluşur (`kFadingDelay`; 20 MHz'te 304 ns, 40 MHz'te 152 ns, hesap). Zaman ölçen testler (P8, P9, TA) bu 7 örneği beklenen gecikmeye ekler; düz kanalda ek gecikme yoktur.
+  - **Doppler sınırı:** `doppler_hz` ≤ fs / 16 384 (tam sayıya aşağı yuvarlanır: 20 MHz'te 1406, 40 MHz'te 2812 Hz; hesap). 0 kanalı dondurur.
+  - **Güç doğruluğu:** |f| ≤ 0,414 · fs içinde her frekansta 0,1 dB (hesap: en çok 0,08 dB); 40 MHz'te 106 RB'nin kenarı 19,08 / 46,08 = 0,414'tür (hesap). Bandın dışında süzgeç zayıflatır. Bant ortalamasında ölçülen sapma ≤ 0,02 dB (`radio_fading_statistics_test`).
+  - **Tap sınırı 64:** 122,88 MS/s'de TDLC300 74 tap ister ve bağlantı reddedilir.
+  - **Hız:** alıcının 0,5 ms'lik bir slotu, gürültüyle, µs: ölçülen (P çekirdeği, 3,6 GHz) / sabit frekansta (2,1 GHz, 2.2; hesap: · 3,6 / 2,1). `radio_fading_bench`, `release`, CPU 2'ye sabit, CPU 3 boş, 5 yinelemenin ortancası.
+
+    | | Düz | TDLA30 | TDLB100 | TDLC300 | TDLC300, CFO ile |
+    |---|---|---|---|---|---|
+    | 20 MHz | 20 / 33 | 86 / 147 | 97 / 167 | 158 / 271 | 236 / 405 |
+    | 20 MHz, 2 bağlantı | — | 159 / 273 | 180 / 309 | 302 / 518 | — |
+    | 40 MHz | 42 / 71 | 220 / 377 | 267 / 458 | 379 / 650 | 590 / 1011 |
+    | 40 MHz, 2 bağlantı | — | 396 / 679 | 501 / 859 | 723 / 1239 | — |
+
+    Süreler bağlantı başınadır ve alıcıya gelen bağlantılarla toplanır. 40 MHz'te 1 gNB + 2 UE (gNB alıcısında iki bağlantı) sabit frekansta hiçbir TDL profilinde gerçek zamana (500 µs) sığmaz ve adımlı kipte koşulur; 3,6 GHz'te yalnız TDLA30 sığar.
 - **Belirlenimcilik:** kanal hesabı tam sayılıdır ve yalnızca örnek zamanına bağlıdır. Aynı tohum ve girdi; mimariden, paket boyundan ve thread sayısından bağımsız olarak bayt bayt aynı sonucu verir.
 - **Seviye:** 0 dBFS, karmaşık örneğin ortalama gücünün |x|² = 32768² olmasıdır. `noise_dbfs` alıcıda, bütün örnekleme bandındaki gürültü gücüdür; bir alıcıya gelen bağlantıların gürültüleri güç olarak toplanır. Verilmezse gürültü yoktur. S sinyalin aynı ölçekteki gücü ise RE başına SNR = S − N + 10 · log10(N_FFT / N_SC) dB'dir (hesap: gürültü N_FFT, sinyal N_SC alt taşıyıcıya dağılır; 20 MHz, 51 RB: 768 / 612 → +0,99 dB).
 - **Sınırlar:** gecikme ≤ 65 536 örnek; bir alıcıya gelen kazançların genlik toplamı ≤ 32 (30 dB); bir alıcının toplam gürültüsü ≤ 10 dBFS; en çok 64 uç.
@@ -766,6 +772,7 @@ struct HubSettings {                           // configs/radio dosyasının `lo
 - **Adımlı kipte her uç her slotu verir.** Yayını olmayan uç da `transmit`'i `n_active = 0` ile çağırır; vermeyen uç, `stop` edilene kadar herkesi bekletir. Bütün uçlar başlamadan hiçbiri ilerlemez.
 - **Açılış.** İlk tikin hedef slotundan önceki slotlar için `tx_slot` hiç gelmez. `radio-tx` bu slotları beklemeden sessiz gönderir. Beklerse `radio-rx` kendi ucunun yayınını, `radio-tx` de ilk tiki bekler ve ikisi açılışta kilitlenir.
 - **Olaylar** örnek zamanıyla ilerlemez. Adımlı sürücü onları döngüsünün sabit bir yerinde `wait_event(…, 0)` ile, boşalana kadar çeker; ayrı `radio-evt` thread'i beklerse olayın hangi slotta işleneceği thread zamanlamasına bağlı kalır.
+- Adımlı kipte `transmit` `device_error` verirse bekleyen `receive`'i `radio-tx`, `Radio::stop()` ile bitirir. Slot s'nin olayı duruma slot s + `dl_lead_slots` + 3'te girer.
 - **Adımlı sürücü.** `stepped` kipte `radio-rx`'in gövdesi (`src/gnb/front_end/`) her slot k için sırayla:
   1. Slot k − 1'in örneklerini alır, `rx_chunk`'a yazar, `clock.observe` çağırır.
   2. `ran-slot`'un boşta olmasını bekler (`Control` onu uyandırmış olabilir), sonra tik k'yi yazar (`running` açıksa).
@@ -830,7 +837,9 @@ tik(k): running açıksa ind_slot ← Slot{target = k + dl_lead_slots + 1, …};
 
 - **Saatin başlangıcı.** `src/gnb`, `SlotClock`'u radyo açılmadan önce, radyo dosyasındaki `delivery_delay_ns` ile kurar (4.10). İlk `observe`'a kadar saat örnek 0'ı kendi kuruluş anı sayar ve aygıtın eksenini bilmez: `slot_start_ns` geçmişi gösterir, `son` ve `kesim` hemen dolar, döngü veri gelmeden tik üretirdi. Bu yüzden `src/gnb`, `start(first_rx)` döndükten sonra ve `radio-*` thread'leri başlamadan önce bir kez `clock.observe(first_rx + spp)` çağırır; `start` ilk paketi almadan dönmez (3.1). Thread'lerin başlaması kadar geç kalan bu değeri ilk paketler düzeltir. Aygıt yeniden açılınca (1.3) aynı adım yinelenir. Adımlı kipte çağrı zararsızdır.
 - Her k için tam bir tik üretilir, sıra bozulmaz (2.6). Zaman aşımı `next_tick`'i ilerlettiğinden sonraki `receive` gelecekteki bir ana kadar uyur; `radio-rx` (F90) aynı CPU'daki `radio-tx`'i (F88) aç bırakmaz.
+- Aygıt bırakılınca tikler saatten sürer. 6 slottan çok gecikmede kaçanlar topluca yazılmaz: sıra atlanmadan, slot başına bir tik, aynı gecikmeyle sürer; hücre durunca tik kesilir.
 - Geç gelen örnekler kendi slotuna yazılır; tiki verilmiş slot için ikinci tik üretilmez.
+- Tik k yazılırken k − 9'dan eski, verisi gelmemiş UL slotları L1'e kayıp bildirilir; böylece bir adıma en çok 4 UL/S slotu düşer ve `phy_ul` dolmaz.
 - Kayıp elemanı: `RxChunk{slot, time, first_sample, count, lost = count}`, slotun kalan örneklerini kapsar; bellek yazılmaz. L1 o slotun PDU'larını `NotProcessed` ile kapatır (`phy.md` 6.1).
 - Döngü sanal zamanlı benzetimle sınandı (ölçüm A.16; 20 ve 40 MHz): 30 paketlik kayıp, 2,2 ms gecikme, taşma, iki geç `START` ve `end_of_burst`'süz durma. Tikler hep sıralı ve tektir; UHD'nin 1 ms'lik iç boşaltması dışında en geç T(k) + 250 µs'de, taşmada en geç 1055 µs'de üretilir. Hiçbir slot bildirimsiz kalmaz. `son` değeri `slot(t)`'ye bağlı olsaydı 2,2 ms'lik gecikmede döngü beklemeden dönerdi (aynı benzetim).
 
@@ -838,7 +847,8 @@ tik(k): running açıksa ind_slot ← Slot{target = k + dl_lead_slots + 1, …};
 
 ```
 her slot n için, sırayla:
-  DL sembolü yoksa (TddPattern): transmit(sessiz ya da yalnız burst payı); tx_slot beklenmez
+  DL sembolü yoksa (TddPattern): transmit(sessiz ya da yalnız burst payı); tx_slot beklenmez. Hücre yokken kesim beklenir:
+                       o sırada açılan hücrenin ilk burst'ü payını bu slotta alabilir (3.1)
   kesim = clock.slot_start_ns(n) − 250 µs
   tx_slot'tan al, kesime kadar bekle (radio_tx.wait_until):
     eleman.slot < n  : at; örnekleri kullanılmaz, ikinci bildirim yazılmaz
@@ -851,6 +861,7 @@ her slot n için, sırayla:
 
 - `ind_tx`: `SpscRing<PhyIndication, 16>`, `radio-tx` → `ran-slot` (`phy.md` 6.1). `src/gnb` kurar; `L1Ports`'ta yer almaz, çünkü L1 bu halkayı görmez. `ran-slot`'u uyandırmaz, sonraki tikte boşaltılır.
 - Slot başına en çok bir `SlotMissed` yazılır. Halka doluysa eleman düşer ve `ind_tx_dropped` artar.
+- `SlotMissed` ve `dl_slot_missed`, ilk tikin hedefinden önce ve hücre yokken yazılmaz. UL slotunda `late` yalnız burst payı varsa `slot_lost_tx`'e girer. Tik geciktiyse `SlotMissed`, o slotu hedefleyen tikten önce gelebilir; L2 o slota çizelgeleme yapmaz.
 - Geç yazılan `tx_slot`'un örnek alanı 20 slot sonra yeniden kullanılır; `radio-tx` onu okumadığından L1'in geç yazması yayını bozmaz.
 
 ---
@@ -1197,6 +1208,7 @@ struct Config {
   std::string path; uint64_t rotate_bytes; uint32_t keep_files; bool console;
   std::array<Level, static_cast<size_t>(Module::count_)> levels;
 };
+void bind(ConfigNode&, Config&);                           // 4.7'deki `log` bölümü
 Result<void> init(const Config&, const rt::ThreadSpec& writer);
 void attach_thread(std::string_view name);                 // thread'in halkasını ayırır; rt::Thread çağırır
 void set_level(Module, Level) noexcept;
@@ -1210,33 +1222,45 @@ void shutdown() noexcept;                                  // halkaları boşalt
 - Argüman türleri: aritmetik, `enum`, `bool`, `std::string_view` (kopyalanır ve kesilir). Başka tür ve 128 baytı aşan sabit boy derleme hatasıdır.
 - Biçim dizgesi derleme anında denetlenir (`fmt` 8.1.1, `fmt::format_string`). GCC 11 libstdc++'ta `std::format` yoktur ([GCC11-LIB]).
 - Halka doluysa kayıt düşer, `log_dropped{thread}` artar; çağıran beklemez.
-- Düzeyler modül başına çalışma anında değişir. `trace` ve `debug` `release` derlemesinde RT modüllerde derlenmez.
-- Çıktı: dosya (döner), isteğe bağlı konsol. Biçim: `2026-12-23T11:40:22.123456 [slot 512.7] [PHY] [W] mesaj`.
+- Halkası olmayan thread'in kaydı düşer, `log_dropped{unattached}` artar. Sığmayan metin `...` ile kesilir, denetim karakterleri `\xNN` yazılır.
+- **Sıra:** `log::init`, `metrics::start`, `trace::init` bu sırayla ve diğer thread'lerden önce çağrılır; kapanışta önce diğer thread'ler durur, sonra `trace`, `metrics`, `log` kapatılır. `main` kapatmadan dönerse üçü süreç sonunda kendiliğinden kapanır.
+- Düzeyler modül başına çalışma anında değişir. `trace` ve `debug` `release` derlemesinde RT modüllerde (`radio`, `phy`, `mac`, `rlc`, `pdcp`, `gnb`) derlenmez: `GSTACK_LOG_RT_DEBUG`, `release` preset'inde `OFF`, diğerlerinde `ON`'dur.
+- Argümanla verilen genişlik ve kesinlik (`{:{}}`) derleme anında denetlenemez; `log` thread'i hatalı mesajın yerine ham biçim dizgesini ve hatayı yazar.
+- Çıktı: dosya (döner), isteğe bağlı konsol. Biçim: `2026-12-23T11:40:22.123456 [slot 512.7] [PHY] [W] mesaj`; slotu olmayan thread'de `[slot -]`.
+- Konsol (stderr) dosyadan sonra ve beklemeden yazılır (`O_NONBLOCK` ile ayrıca açılır, sokette `MSG_DONTWAIT`; paylaşılan stderr'in bayrakları değişmez): okunmayan terminal `log` thread'ini durdurmaz. Ayrıca açılamayan terminale yazılmaz. En çok 256 KiB bekler; sığmayan satır konsola yazılmaz, sayısı bildirilir.
 - Mesajlar İngilizce, tek satır, `anahtar=değer` alanlıdır.
 
 ### 4.5 Metrikler
 
 ```cpp
 namespace metrics {
-class Counter   { public: void add(uint64_t n = 1) noexcept; };
-class Gauge     { public: void set(double) noexcept; };
-class Histogram { public: void record(uint64_t) noexcept; };        // 64 log2 kovası
+class Counter   { public: void add(uint64_t n = 1) noexcept; uint64_t value() const noexcept; };   // value: thread'lerin toplamı
+class Gauge     { public: void set(double) noexcept; double value() const noexcept; };
+class Histogram {                                                   // 64 log2 kovası
+ public:
+  struct Snapshot { std::array<uint64_t, 64> buckets; uint64_t count, sum, max; };
+  void record(uint64_t) noexcept;
+  Snapshot snapshot() const noexcept;
+};
 Counter&   counter(std::string_view name, std::string_view label = {});     // yalnız açılışta; aynı (ad, etiket) aynı nesne
 Gauge&     gauge(std::string_view name, std::string_view label = {});
 Histogram& histogram(std::string_view name, std::string_view label = {});
 struct Config { std::string jsonl_path, socket_path; uint32_t period_ms; };
-Result<void> start(const Config&, const rt::ThreadSpec& collector);
+void bind(ConfigNode&, Config&);                                            // 4.7'deki `metrics` bölümü
+Result<void> start(const Config&, const rt::ThreadSpec& collector);         // iki yol da boşsa thread açılmaz
+void shutdown() noexcept;                                                   // son satırı yazar
 }  // namespace metrics
 ```
 
 - Yazma: `rt::thread_index()` ile seçilen, thread'e özel önbellek satırında `relaxed` atomik; kilit yoktur. `Gauge` tek değerdir, son yazan kalır.
 - Nesneler açılışta alınır ve başvuru olarak saklanır; RT yolunda ada göre arama yapılmaz.
-- `metrics` thread'i 1 s'de bir toplar; JSON Lines dosyasına ve yerel Unix soketine yazar. Test betikleri aynı dosyayı okur.
+- `metrics` thread'i 1 s'de bir toplar; JSON Lines dosyasına ve yerel Unix soketine yazar. Test betikleri aynı dosyayı okur. Satırın düzeni `metrics.h`'dedir.
+- `value()` ve `snapshot()` toplayıcı ve testler içindir. Toplam ve en büyük değer kovaların yanında tutulur: log2 kovası, 7.2'deki süre sınırlarını tek başına ayıramaz.
 - Zorunlu metrikler:
 
 | Alan | Metrikler |
 |---|---|
-| Radyo | `slot_lost_tx`, `tx_host_late`, `tx_late`, `tx_underflow`, `tx_seq_error`, `rx_overflow`, `rx_seq_error`, `lost_samples`, `radio_state`, `ref_unlocked` |
+| Radyo | `slot_lost_tx`, `tx_host_late`, `tx_late`, `tx_underflow`, `tx_seq_error`, `rx_overflow`, `rx_seq_error`, `lost_samples`, `radio_state`, `ref_unlocked`, `lo_unlocked` |
 | Slot | `dl_slot_missed`, `ind_tx_dropped`, `sched_late` (L1'e teslim sınırı aşıldı, 2.6), `tick_latency_us`, `stage_us{stage}` (2.6'daki her adım), `ul_due_margin_us` (sonuç ile `pusch_due` arası), `deadline_hit` |
 | LDPC | `ldpc_iter_capped`, `ldpc_cycle_ratio{cpu}`, `pool_steals{cpu}`, `pool_reject` |
 | Thread | `wake_latency_us{thread}`, `rt_load{cpu}` (100 ms penceresinin en büyüğü, 2.4), `queue_depth_max{queue}`, `pool_exhausted`, `log_dropped` |
@@ -1250,10 +1274,13 @@ namespace trace {
 enum class Phase : uint8_t { begin, end, instant };
 struct EventId { uint16_t v; };
 struct Config { std::string dir; uint32_t ring_mib, dump_ms, min_dump_interval_s; };   // 16, 200, 10
-Result<void> init(const Config&, const rt::ThreadSpec& writer);
+void bind(ConfigNode&, Config&);                           // 4.7'deki `trace` bölümü
+Result<void> init(const Config&, const rt::ThreadSpec& writer);   // dir boşsa izleme kapalıdır
+void shutdown() noexcept;                                  // önceki tetikleri işler, thread'i bitirir
 EventId event(std::string_view name);                      // yalnız açılışta
 void emit(EventId, Phase, uint32_t slot, uint32_t arg = 0) noexcept;
-void trigger(const char* reason) noexcept;                 // bayrak koyar; dökümü trace thread'i yapar
+void trigger(const char* reason) noexcept;                 // bayrak koyar; dökümü trace thread'i yapar. Sinyal işleyicisinden çağrılabilir
+bool dump_and_wait(const char* reason, int64_t timeout_ns) noexcept;   // en kısa aralığa bakmaz, dökümün bitmesini bekler; ölümcül hata içindir (4.8)
 class Scope {                                              // begin / end çifti
  public:
   Scope(EventId, uint32_t slot) noexcept;
@@ -1279,6 +1306,7 @@ class ConfigNode {
  public:
   static Result<ConfigNode> load(const std::string& path);
   ConfigNode child(std::string_view key);                                      // yoksa boş düğüm; hata alttaki required'da
+  bool has(std::string_view key) const;                                        // anahtar dosyada var mı; kayıt ve hata üretmez
   std::vector<ConfigNode> items();                                             // dizi elemanları, sırayla; anahtar yoksa hatasız boş, dizi değilse hata
   // T: sayı, bool, std::string. Aralık yalnızca sayıda verilebilir
   template <ConfigScalar T> void required(std::string_view key, T& out);
@@ -1324,6 +1352,20 @@ cell:
   coreset0_index: 12                    # 20 MHz'te 11, 12; 40 MHz'te 10, 11, 12 geçerli
 ```
 
+Günlük, metrik ve izleme bölümleri gNB ve çekirdek dosyalarında aynıdır; hepsi isteğe bağlıdır, değerler varsayılanlardır. Boş yol o çıktıyı kapatır:
+
+```yaml
+log:
+  path: ""                              # dosya; path.1 en yeni eski dosyadır
+  console: true                         # stderr
+  rotate_mib: 64                        # 0: dosya döndürülmez
+  keep_files: 8
+  level: info                           # trace | debug | info | warn | error | fatal
+  levels: {}                            # modüle özel düzey, ör. { phy: debug, core: warn }
+metrics: { jsonl_path: "", socket_path: "", period_ms: 1000 }
+trace: { dir: "", ring_mib: 16, dump_ms: 200, min_dump_interval_s: 10 }
+```
+
 | Anahtar | Değer | Etki |
 |---|---|---|
 | `host_plan` | dosya yolu | Thread planı ve sistem ayarları (4.9). gNB ve çekirdek aynı dosyayı gösterir |
@@ -1336,6 +1378,40 @@ cell:
 | `ngap.local_address` | IPv4 | N2'nin yerel adresi, tek arayüz; zorunlu. 0.0.0.0 reddedilir (`ran-protocols.md` 7.1) |
 | `ngap.amf_address` | IPv4 | AMF'nin N2 adresi (çekirdekte `n2.address`); zorunlu. 0.0.0.0 reddedilir |
 
+`rrc/cell`'in okuduğu anahtarlar (yukarıdaki iki N2 adresi dışında):
+
+| Anahtar | Değer | Varsayılan |
+|---|---|---|
+| `cell.band`, `cell.scs_khz` | 78; 30 | zorunlu |
+| `cell.bandwidth_mhz` | 20, 40 | zorunlu |
+| `cell.dl_carrier_center_arfcn` | çift; 20 MHz 620668–652666, 40 MHz 621334–652000 | zorunlu |
+| `cell.gscn`, `cell.coreset0_index` | 7711–8051; 10–12 | `phy.md` 1.3 seçim kuralı |
+| `cell.phys_cell_id` | 0–1007 | zorunlu |
+| `cell.plmn.mcc`, `.mnc` | 3; 2 veya 3 hane, metin | zorunlu |
+| `cell.tac` | 1–0xFFFFFF, 0xFFFFFE hariç | zorunlu |
+| `cell.cell_id` | 0 … 2^(36 − `gnb_id_bits`) − 1; NR Cell Identity = `gnb_id` ‖ `cell_id` | zorunlu |
+| `cell.slices[]` | en çok 8; `sst` 0–255, `sd` 24 bit (0xFFFFFF: yok) | `[{sst: 1}]` |
+| `cell.max_ue` | 1–32 | 32 |
+| `cell.prach_root_sequence_index` | 0–137 | 1 |
+| `cell.tx_power_dbm` | −30…60; antendeki toplam ortalama güç | zorunlu |
+| `cell.dl_rms_dbfs` | −44…−6; kartın aldığı örneklerin ortalama düzeyi, 0 dBFS = 32768² (`phy.md` 2.5) | −14 |
+| `cell.preamble_target_power_dbm` | −202…−60, çift | −104 |
+| `cell.p0_nominal_pusch_dbm`, `cell.p0_nominal_pucch_dbm` | −202…24, çift | −96, −100 |
+| `cell.q_rx_lev_min_dbm` | −140…−44, çift | −130 |
+| `cell.default_paging_cycle_frames` | 32, 64, 128, 256 | 128 |
+| `cell.ims_emergency_support` | bool | false |
+| `cell.sib2.enabled`, `.period_frames`, `.window_slots` | bool; 8…512 (2'nin katları); 5·2ⁿ, 5…1280, periyottan uzun olamaz | false, 32, 20 |
+| `cell.ul_max_cb_per_slot` | 1–255 | 14 |
+| `mac.ul_proactive_grant`, `mac.rlf_dtx_count` | bool; 1–10000 | true, 100 |
+| `mac.pf_time_constant_ms`, `mac.olla_step_db`, `mac.olla_target_bler` | 1–10000; 0,01–3; 0,001–0,5 | 100; 0,5; 0,1 |
+| `rrc.inactivity_timer_ms`, `rrc.procedure_guard_ms`, `rrc.gbr_load_limit` | 1000–3 600 000; 100–10000; 0–1 | 10000; 1000; 0,7 |
+| `security.ciphering_order`, `security.integrity_order` | NEA0–2; NIA0–2 (NIA0 yalnız testte), yinelenmez | `[NEA2, NEA1, NEA0]`, `[NIA2, NIA1]` |
+| `ngap.amf_port`, `ngap.gnb_id_bits` | 1–65535; 22–32 | 38412; 22 |
+| `ngap.gnb_id` | `gnb_id_bits` bit | zorunlu |
+| `ngap.ran_node_name` | PrintableString, 1–150 | `gstack-gnb` |
+| `n3.address` | IPv4; 0.0.0.0 reddedilir | 127.0.0.2 |
+
+- `cell.dl_rms_dbfs` aralığı (hesap): sınırların dışında örneklerin kendisi, 256QAM'in %3,5'lik EVM sınırını (`phy.md` 2.5) tüketir. Üstte I ve Q'nun kırpılması, Gauss dağılımlı sinyalde EVM² = 2·((1 + a²)·Q(a) − a·φ(a)), a = √2·10^(−L/20): L = −6'da %2,8, −5,6'da %3,5. Altta DAC'ın 12 biti ([B206]), EVM² = 2·(2⁻¹¹)²/12 / 10^(L/10): −44'te %3,2, −44,9'da %3,5.
 - İstenen arka uç derlenmemişse (`l1_backend: cuda` için `GSTACK_ENABLE_CUDA=ON` gerekir) süreç başlamaz.
 - Türetilen alanlar (`ssb_arfcn`, `dl_point_a_arfcn`, `offsetToPointA`, k_SSB) dosyada verilmez; `phy.md` 1.3 kuralıyla hesaplanır. Geçersiz üçlü başlatmayı durdurur.
 - **Etkin yapılandırma** varsayılanlarıyla birlikte günlüğe yazılır. `ConfigNode`, `required`, `optional`, `value` ve `choice` çağrılarının `out`'ta bıraktığı değeri kaydeder; modüller ikinci bir anahtar listesi yazmaz. Süreç, `finish()` ve `log::init`'ten sonra bir kez çağırır:
@@ -1345,7 +1421,7 @@ cell:
   void log_config(std::string_view file, std::span<const ConfigEntry>);   // info; anahtar başına bir satır: "config <dosya> key=<yol> value=<değer> source=file|default"
   ```
 
-  Gizli değer taşıyan anahtar `secret()` ile işaretlenir ve `***` olarak yazılır. Dosya yolu gizli sayılmaz (`db.key_file`): anahtarın kendisi yapılandırmada durmaz (`core-network.md` 5).
+  Gizli değer taşıyan anahtar `secret()` ile işaretlenir ve `***` olarak yazılır. `secret()` altındaki bütün anahtarları gizler; `fail()` yalnız kendi düğümünün değerini gizler, modül gizli değeri iletiye koymaz. Dosya yolu gizli sayılmaz (`db.key_file`): anahtarın kendisi yapılandırmada durmaz (`core-network.md` 5).
 - Çalışma anında yeniden yükleme yoktur; değişiklik yeniden başlatma ister.
 
 ### 4.8 Hata işleme
@@ -1354,7 +1430,7 @@ cell:
 |---|---|
 | Beklenen başarısızlık (yapılandırma, bozuk PDU, kaynak yok) | `Result<T>` veya durum enum'u; `[[nodiscard]]` |
 | Başlatma hatası | `Result` yukarı taşınır; `main` mesajı yazar, sıfırdan farklı kodla çıkar |
-| Programlama hatası | `GSTACK_ASSERT` her derlemede açıktır: günlük boşaltılır, izleme dökülür, `abort` |
+| Programlama hatası | `GSTACK_ASSERT` her derlemede açıktır. Ölümcül hatada sıra: stderr, günlük (en çok 2 s), iz dökümü (en çok 3 s), `abort` |
 | Ağdan gelen veri | Hiçbir zaman assert ile denetlenmez; `Result` ile reddedilir ve sayılır |
 | Dış kütüphane istisnası | Kütüphane sınırındaki tek dosyada yakalanır, `Error`'a çevrilir |
 | RT yolunda hata | Slot veya UE düzeyinde yalıtılır; süreç durmaz, sayaç + olay |
@@ -1757,6 +1833,8 @@ ASN.1 derleyicisi mouse07410/asn1c'dir, commit `2483a0168f2c6854f7cd59f39fd18fd9
 | Gerçek zaman | `rt` | `gstack-rt-probe`, `realtime` loopback | Yalnız yerel |
 | Donanım | `hw` | B206mini-i: akış, geri besleme, telefon | Yalnız yerel |
 | Dayanıklılık | `soak` | 1 s / 24 s hücre çalışması | Yalnız yerel |
+
+`gstack_add_test()` her test programına `cmake/test_core_limit.cpp`'yi ekler: yumuşak `RLIMIT_CORE` `main()`'den önce 1 bayt olur ve ölüm testleri `core_pattern`'deki çökme raporlayıcısını (Ubuntu'da apport) başlatmaz. Boruya dökümde sınır 0 bunu önlemez (core(5), "Piping core dumps to a program"), 1 önler ([Linux 6.8, `do_coredump()`](https://github.com/torvalds/linux/blob/v6.8/fs/coredump.c#L591)).
 
 ### 7.2 Başarı ölçütleri
 

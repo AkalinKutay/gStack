@@ -599,12 +599,12 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 
 | | |
 |---|---|
-| Amaç | Sabit commit'ten ve yamayla derlenen Kamailio; üç CSCF'nin betikleri ve birimleri. |
+| Amaç | Sabit commit'ten ve on dört yamayla derlenen Kamailio; üç CSCF'nin betikleri ve birimleri. |
 | Yazar | `configs/kamailio/`, `scripts/ims/`, `scripts/host/systemd/gstack-ims-pcscf.service`, `scripts/host/systemd/gstack-ims-icscf.service`, `scripts/host/systemd/gstack-ims-scscf.service`, `scripts/host/systemd/gstack-core.service.d/ims.conf`, `tests/ims/alg_select/`, `tests/ims/cscf/` |
 | Bağımlı | K22, K23 |
 | Belge | `ims.md` 2.3, 2.4, 2.5, 2.6, 3.2, 6; `platform.md` 6.3, 9; `core-network.md` 6.7 |
-| Arayüz | `build_kamailio.sh` (commit `45d57b250b` + `scripts/ims/patches/`'teki algoritma seçimi yaması); P-, I-, S-CSCF yapılandırması; `configs/kamailio/site.yaml`; `scripts/ims/gen_site.py`: `core.yaml` ve `site.yaml`'dan `/run/gstack-ims/`'i üretir, `--check` farkı yazar. P-CSCF, telefondan gelen ilk isteklere (SUBSCRIBE dahil) P-Asserted-Identity ekler: S-CSCF'nin `can_subscribe_to_reg`'i onsuz aboneliği reddeder. Açık: P-CSCF'nin kendi 100'ü ve `port_pc` taşıyan Via ile Record-Route (`ims.md` 6.4). Denenmiş başlangıç yapılandırması: `.work/scratch/ims/k22-lab/smoke` Rx kuralları (`ims.md` 6.4): `Rx_AAR` yalnızca SDP'li yanıtta (`has_body("application/sdp")`) çağrılır, oturum yenileyen SDP'siz UPDATE'in yanıtında çağrılmaz; PCF her AAR'ı tam liste sayar ve eksik bileşenin kurallarını siler. `c=0.0.0.0` ile bekletmede (RFC 3264 §8.4) de `Rx_AAR` çağrılır, SDP değiştirilmez ve istek reddedilmez: PCF 2001 döner ve o bileşenin kurallarını olduğu gibi tutar. |
-| Test, bağımsız referans | `ims.md` 6.7'deki deneylerin tümü `ims_client` (K22) ve sahte Rx/Cx ucuyla (K23) yinelenir. `ims_client`, `sip.tolerate`'te 6.4'teki beş sapmayla koşar; giderilen her sapma listeden çıkarılır ve deney katı kipte geçer. Yama ayrıca sınanır: UE'nin sunduğu her algoritma sırası için P-CSCF'nin seçtiği birleşim denetlenir; yamasız derlemede aynı test başarısız olur. SIPp'in `register.xml` ve `caller.xml` senaryoları (K23), `ims.require_ipsec` kapalıyken Kamailio'ya karşı koşar; kayıt ve arama tamamlanır. |
+| Arayüz | `build_kamailio.sh` (commit `45d57b250b` + `scripts/ims/patches/`'teki on dört yama, `ims.md` 6.2; kullanıcı olarak derler, `/opt` altına yazmaz); P-, I-, S-CSCF yapılandırması; `configs/kamailio/site.yaml`; `scripts/ims/gen_site.py`: `core.yaml` ve `site.yaml`'dan `/run/gstack-ims/`'i üretir, `--check` farkı yazar. P-CSCF, telefondan gelen ilk isteklere (SUBSCRIBE dahil) P-Asserted-Identity ekler: S-CSCF'nin `can_subscribe_to_reg`'i onsuz aboneliği reddeder. Denenmiş başlangıç yapılandırması: `.work/scratch/ims/k22-lab/smoke` Rx kuralları (`ims.md` 6.4): `Rx_AAR` yalnızca SDP'li yanıtta (`has_body("application/sdp")`) çağrılır, oturum yenileyen SDP'siz UPDATE'in yanıtında çağrılmaz; PCF her AAR'ı tam liste sayar ve eksik bileşenin kurallarını siler. `c=0.0.0.0` ile bekletmede (RFC 3264 §8.4) de `Rx_AAR` çağrılır, SDP değiştirilmez ve istek reddedilmez: PCF 2001 döner ve o bileşenin kurallarını olduğu gibi tutar. |
+| Test, bağımsız referans | `ims.md` 6.7'deki deneylerin tümü `ims_client` (K22) ve sahte Rx/Cx ucuyla (K23) yinelenir. `ims_client` katı kipte koşar (`sip.tolerate` boş): 6.4'teki beş sapma yamalarla giderilmiştir. Her yama ayrıca sınanır: `build_kamailio.sh -x <no>` ile o yama ve üzerine kurulu olanlar olmadan derlenince kendi testi başarısız olur. Algoritma yaması için UE'nin sunduğu her sırada P-CSCF'nin seçtiği birleşim denetlenir. SIPp'in `register.xml` ve `caller.xml` senaryoları (K23), `ims.require_ipsec` kapalıyken Kamailio'ya karşı koşar; kayıt ve arama tamamlanır. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. `/opt/gstack` için H1'i bekler; `libmnl-dev` ve `sip-tester` geliştirmede kullanıcı dizinine açılır, gerçek kurulumları H1'dedir; commit veya yama uymuyorsa betik durur; birimler `systemd-analyze verify`'dan geçer; `gen_site.py` bozuk `site.yaml`'da çıktıyı siler ve 1 döner; günlükte `ck`, `ik` ve nonce yok |
 
 #### J1 · `CudaL1` temeli: tanımlayıcı, çizge, konak yürütücüsü
@@ -642,7 +642,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Bağımlı | P2, C5, T1, T3, T4 |
 | Belge | `phy.md` 4.1, 5.3, 5.4, 8.2; `platform.md` 5, 5.1 |
 | Arayüz | `LdpcDecoder`'ın CPU gerçeklemesi (`ldpc_backend: avx2`): açılışta ölçülen maliyet modeli, `fits` (ortak planın CPU ölçütü), sürerken yükselen `iteration_limit`, süre sınırı, iptal, CRC ile erken durdurma, ölçülen hız oranı |
-| Test, bağımsız referans | Bağımsız referans: T3'ün BP çözücüsü; Sionna kod sözcükleri + AWGN. Kayıp, `ldpc_bler.vec`'in altı kodunun her birinde ayrı ölçülür: bizim 8 yineleme ↔ BP 8 yineleme (`phy.md` 8.2, "LDPC kaybı"). BG2'nin düşük hızı (R < 0,25) için ofset ve LLR ölçeğinin orana göre seçimi denenir. Ortak plan, testin verdiği çevrim tablosuyla (`phy.md` 5.4, "Dört E işçisi birden yavaşlarsa"): iki slotta 4. iletimde 8 satırın sınır çiftleri, 60 µs plan payıyla ve takvimde d = 150, u + 1'in hazır anında d = 0 ile yeniden üretilir. |
+| Test, bağımsız referans | Bağımsız referans: T3'ün BP çözücüsü; Sionna kod sözcükleri + AWGN. Kayıp, `ldpc_bler.vec`'in altı kodunun her birinde ayrı ölçülür: bizim 8 yineleme ↔ BP 8 yineleme (`phy.md` 8.2, "LDPC kaybı"). LLR ölçeği sabit 4'tür (`phy/common/llr.h`); β orana ve modülasyona göre seçilir (T4 ile ölçüldü: 64QAM R = 0,43'te β = 1 0,12 dB, QPSK R = 0,19'da β = 2 0,15 dB iyi). Ortak plan, testin verdiği çevrim tablosuyla (`phy.md` 5.4, "Dört E işçisi birden yavaşlarsa"): iki slotta 4. iletimde 8 satırın sınır çiftleri, 75 µs plan payıyla ve takvimde d = 150, u + 1'in hazır anında d = 0 ile yeniden üretilir. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 4.1 sözleşmesinin 8 kuralı testli. Kural 5 (`phy.md` 5.4): sınırıyla yetişmeyen CB 4 yinelemeyle yetişiyorsa başlar, yetişmiyorsa `NotDecoded` olur; süren CB, r_i'li model ile kendi en kısa yinelemesinin büyüğüne göre bırakılır. `iteration_limit` sürerken yükselince CB yeni sınıra kadar sürer, yayımlanmış `PoolTask` değişmez. `cbs_left` `complete_one`'dan önce eksilir: işi hemen yeniden kullanan testte TSan uyarısı ve bozuk sayaç 0; BLER = 10⁻²'de aynı yinelemeli BP'ye kayıp altı kodun her birinde ≤ 0,3 dB; yalnız `a3_12`'de, orana göre seçim de yetmezse ve TS 38.104 alıcı sınırı payla tutuyorsa ≤ 0,5 dB (`phy.md` 8.2); T4 ile ölçülen CB çevrimi `phy.md` 5.3 tablosunu aşmaz; skaler ve AVX2 bit bit aynı |
 
 #### P7 · Polar ve kısa blok kod
@@ -848,8 +848,8 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Bağımlı | P3, P5, P6, P7, P8, T3 |
 | Belge | `phy.md` 3.3, 6.1, 6.3 |
 | Arayüz | `PuschReceiver` (ön uç ve CB işleri ayrı), `HarqBuffer`, `UciPart` üretimi |
-| Test, bağımsız referans | T3 ve Sionna PUSCH vericileri; başarım taraması P16'dadır. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. Yer tutucu tablosunun her satırı ve DTX ölçütü testli; UCI, LDPC beklemeden çıkar |
+| Test, bağımsız referans | T3 ve Sionna PUSCH vericileri; yer tutucular `tests/vectors/uplink/pusch_uci.vec` ile sınanır. Başarım taraması P16'dadır. |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. Yer tutucu tablosunun her satırı ve DTX ölçütü testli; UCI, LDPC beklemeden çıkar; `out_bits`'i 8'in katı olmayan PUSCH `InvalidPdu` ile kapanır (`phy.md` 2.3), testli |
 
 #### P13 · PUCCH alıcısı
 
@@ -1101,9 +1101,9 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Yazar | `src/ran/mac/slot/`, `src/ran/mac/pcap/`, `tests/ran/mac_slot/` |
 | Bağımlı | R3, R11, R12 |
 | Belge | `ran-protocols.md` 2.1, 2.12, 9, 10.2, 10.3, 11, 13.1, 13.3; `phy.md` 6.1, 6.4 |
-| Arayüz | `ran-slot` iş işlevi, `IPhyPort` kullanıcısı, Wireshark MAC-NR çerçevesi. UL PDU'sunun `Error`'ı `Crc`'den (PUCCH'te `Uci`'den) önce gelir (`phy.md` 6.1) |
+| Arayüz | `ran-slot` iş işlevi, `IPhyPort` kullanıcısı, Wireshark MAC-NR çerçevesi. UL PDU'sunun `Error`'ı `Crc`'den (PUCCH'te `Uci`'den) önce gelir (`phy.md` 6.1). `ran-slot`, tik sonunda tüketici başına en çok bir `notify()` yapar (`ran-protocols.md` 11). Çizelgeleme sırası (`ran-protocols.md` 2.1, adım 6): `begin_slot` → yayın → `hold_ul_places` → `RandomAccess::schedule_dl(…, held)` → `Scheduler::schedule_dl` → `schedule_msg3_repetition(…, held)` → `Scheduler::schedule_ul` → `build` |
 | Test, bağımsız referans | 10⁶ slot: rastgele UE, HARQ hatası, SR/BSR, `LateRequest` ve `SlotMissed`; R8'in çakışma denetçisi. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 13.1'in zamanlayıcı, HARQ ve bağlantı kopması satırları geçer; `RadioLinkFailure` kopma başına bir kez, `RadioLinkRecovered` UE duyulunca yazılır; `Dtx`'ten sonra süren HARQ süreçleri aynı NDI ile devam eder, `TimingAlignment`'tan sonra her süreç yeni TB ve çevrilmiş NDI ile başlar (2.12), ikisi de testli; `SlotMissed` alan slotun `Dtx`'i OLLA, AL ve bağlantı hatası sayacına yazılmaz; slot işi ≤ 100 µs ortalama, ≤ 300 µs en kötü (hedef) ölçüldü |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 13.1'in zamanlayıcı, HARQ ve bağlantı kopması satırları geçer; `RadioLinkFailure` kopma başına bir kez, `RadioLinkRecovered` UE duyulunca yazılır; `Dtx`'ten sonra süren HARQ süreçleri, Msg3'ün bıraktığı UL süreç 0 dışında, aynı NDI ile devam eder, `TimingAlignment`'tan sonra yalnız UL süreçleri yeni TB ve çevrilmiş NDI ile başlar, ACK almamış DL TB'leri aynı NDI ve RV 0 ile yinelenir (2.12), hepsi testli; `SlotMissed` alan slotun `Dtx`'i OLLA, AL ve bağlantı hatası sayacına yazılmaz; slot işi ≤ 100 µs ortalama, ≤ 300 µs en kötü (hedef) ölçüldü |
 
 #### V2 · Zamanlayıcı: GBR ve DRX
 
@@ -1212,8 +1212,15 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Bağımlı | K14 |
 | Belge | `core-network.md` 6.6, 6.7; `ims.md` 6.6, 10.1; `platform.md` 2.8, 9 |
 | Arayüz | `net.sh {check\|apply\|revert}`; `netns.sh`: TUN, `veth`, nftables ve XFRM'i `unshare -Urn` içinde kurar |
-| Test, bağımsız referans | `net.sh` ad alanında koşar; Docker, ufw ve yabancı `policy drop` zinciri taklit edilir; birimler `systemd-analyze verify` ile denetlenir. Makineye uygulama H11'dedir. |
+| Test, bağımsız referans | `net.sh` ad alanında koşar; Docker, ufw ve yabancı `policy drop` zinciri taklit edilir; her TUN için `iifname "<tun>" udp dport 2152 drop` kuralı forward ve input zincirlerine, `iifname "<tun>" sctp dport 38412 drop` input zincirine yazılır; `ims.enabled` açıksa `gstun1`'de P-CSCF'nin korumalı portlarına (5100–5163, 6100–6163; UDP ve TCP) `meta secpath missing drop` kuralı input zincirine yazılır, ESP'siz paketin atıldığı ve ESP'li kaydın sürdüğü denetlenir; UE'den gNB'nin 2152'sine, UPF'nin arayüz adresindeki 2152'ye ve AMF'nin 38412'sine gönderilen paketle sınanır (`core-network.md` 6.7); birimler `systemd-analyze verify` ile denetlenir. Makineye uygulama H11'dedir. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. `apply` iki kez koşunca fark üretmez, `revert` sonrası iz kalmaz |
+
+**`core.yaml`'ın kurulumu.** `gstack-core.service` ve `gen_site.py` (`ims.md` 6.3) aynı dosyayı okur: `/opt/gstack/configs/core/core.yaml`. K14'ün yazdığı dosya root'a ait kurulur. `platform.md` 2.8'deki komutlardan sonra deponun kökünde, dosya her değiştiğinde yeniden:
+
+```sh
+sudo install -d -o root -g root -m 755 /opt/gstack/configs/core
+sudo install -o root -g root -m 644 configs/core/core.yaml /opt/gstack/configs/core/
+```
 
 #### K18 · IMS'in çekirdek sürecine bağlanması
 

@@ -65,7 +65,7 @@ Kod işi değildir; root, donanım, SIM, telefon veya kullanıcı kararı ister.
 
 | # | Adım | Bekleyen | Dayanak |
 |---|---|---|---|
-| H1 | Dizüstüne paket kurulumu (root): `libpcap-dev`, `libmnl-dev`, `tshark`, `sip-tester`; `cuda-nvcc-13-2` ve `cuda-cudart-dev-13-2`. Ayrıca `platform.md` 2.8'deki `install` komutları: root'a ait `/opt/gstack`, içinde root'a ait `scripts/host` ve `configs/host`, kullanıcıya ait yalnızca `/opt/gstack/kamailio`. Ardından `ims.md` 6.2'deki `install` komutları: root'a ait `scripts/ims/gen_site.py` ve `configs/kamailio` | K16 (ardından K15, K18, K17, V4), V5, K23, J7 (ardından J11); I3 (ardından I4, J10, E2) | `platform.md` 2.8, 6.3, 10 (P3); `ims.md` 6.2, 10.1; `core-network.md` 9.2; `orin-nx.md` 7.4 |
+| H1 | Dizüstüne paket kurulumu (root): `libpcap-dev`, `libmnl-dev`, `tshark`, `sip-tester`; `cuda-nvcc-13-2` ve `cuda-cudart-dev-13-2`. Ayrıca `platform.md` 2.8'deki `install` komutları: root'a ait `/opt/gstack`, içinde `scripts/host` ve `configs/host`. Ardından `ims.md` 6.2'deki komutlar: `build_kamailio.sh`'ın kullanıcı olarak derlediği Kamailio, `scripts/ims/gen_site.py` ve `configs/kamailio`. Hepsi root'a aittir, kullanıcı `/opt/gstack` altında hiçbir şeyi yazamaz | K16 (ardından K15, K18, K17, V4), V5, K23, J7 (ardından J11); I3 (ardından I4, J10, E2) | `platform.md` 2.8, 6.3, 10 (P3); `ims.md` 6.2, 10.1; `core-network.md` 9.2; `orin-nx.md` 7.4 |
 | H2 | free5GC 4.3.0 UPF'sinin `gtp5g` çekirdek modülü (root) | I2'nin free5GC kısmı | `ran-protocols.md` 13.3, 15 (K3); [FREE5GC-BLD] |
 | H3 | Konak ayarları (root, yeniden başlatma), sırası aşağıda: ayrı GRUB girdisi, `rt.sh apply`; ardından 1 saatlik uyanma gecikmesi kabulü | E1'in kabulü, H5 | `platform.md` 2.7, 2.8 |
 | H4 | Telefon modeli, SIM türü ve ADM anahtarı, PLMN; SIM'in programlanması | H7, H8 | `core-network.md` 4.1, 4.2, 10; `ims.md` 5, 11 |
@@ -86,7 +86,7 @@ Kod işi değildir; root, donanım, SIM, telefon veya kullanıcı kararı ister.
   5. RT girdisinde yeniden `sudo /opt/gstack/scripts/host/rt.sh apply $P` (3. adımın ayarları yeniden başlatmada sıfırlandı), sonra `sudo prlimit --pid $$ --nice=30:30` (bu kabukta nice −10'a izin verir) ve `/opt/gstack/scripts/host/rt.sh check $P`: sapma kalmamalı. Uykudan uyanınca yine `check`.
   6. Kabul: aynı kabukta `gstack-rt-probe $P` (1 saat) ve `cyclictest` (`platform.md` 2.7).
   7. Bitince `sudo /opt/gstack/scripts/host/rt.sh revert`: ayarlar ve girdi kalkar. Yalnız ayarlar için `revert --runtime`; hücreyi birimlerle çalıştırınca bunu `gstack-rt.service` yapar.
-- Root istemeyen karşı uçları (OAI nrUE, `nr_pucchsim`, UERANSIM, PacketRusher, Sionna, Open5GS, free5GC) kullanıcı kurmaz; T5 derler. Kamailio'yu da K16 derler, kullanıcıdan yalnızca `/opt/gstack/kamailio` istenir.
+- Root istemeyen karşı uçları (OAI nrUE, `nr_pucchsim`, UERANSIM, PacketRusher, Sionna, Open5GS, free5GC) kullanıcı kurmaz; T5 derler. Kamailio'yu da K16 derler, kullanıcıdan yalnızca root'a ait kurulumu istenir (H1).
 - Depoya gönderme kullanıcı adımı değildir: denetimden geçen her iş otomatik gönderilir, CI her gönderimde koşar (`platform.md` 7.4).
 - H3–H9 x86 dizüstündedir ve sırayladır. H10 onlardan bağımsızdır; O-1, O-2 ve O-5 için `CudaL1`'in bitmesi beklenmez (J7 yeter).
 - H7 ve H8, standartla değil gerçek telefonla uyumu sınar; bulunan her hata önce başarısız olan bir testle depoya girer (`platform.md` 8.3, madde 2).

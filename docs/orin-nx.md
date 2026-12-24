@@ -396,7 +396,7 @@ SCL hesabı: budama yok, (2N − 2) ardışık f/g adımı · 100 çevrim + K ya
 
 | Bellek | Yazan düğümler | Neden güvenli |
 |---|---|---|
-| DL ızgarası | `grid_clear`; `ctrl_map`, `rm_mod_map` | Kenar; son ikisi ayrık RE'lere yazar. Ayrıklığı `l1-dl` denetler: çakışan PDU `InvalidPdu` olur (`phy.md` 2.3) |
+| DL ızgarası | `grid_clear`; `ctrl_map`, `rm_mod_map` | Kenar; son ikisi ayrık RE'lere yazar. Ayrıklığı L2 sağlar, L1 denetlemez (`phy.md` 6.3) |
 | `tx_samples` | `ofdm_mod` | Tek yazan; örnek başına bir slot |
 | UL ızgarası, kanal, LLR | `rx_ofdm`; `pusch_chest`; `pusch_eq_demod` | Zincir; her biri tek yazan |
 | Yumuşak tampon | `rate_recover` (slot u) yazarken süren `G_LD` (önceki UL slotu) okur | Aynı HARQ süreci iki işte birden olamaz (`phy.md` 6.1: çözülürken gelen yeniden iletim `InvalidPdu`); `new_data` yeni tampon alır |
@@ -421,7 +421,7 @@ Bu tablo `graph_spec.cpp`'de veridir: her düğüm **okuduğu ve yazdığı** be
 | `rx_ofdm` | `rx_samples`'tan `cs16` okur; CP atma, FFT, faz telafisi, ızgara |
 | `pusch_chest` | LS, τ, CFO, süzme, gürültü, DTX kararı |
 | `pusch_eq_demod` | Eşitleme, max-log LLR (`int8`), ters karıştırma, UCI RE'lerinin ayrılması |
-| `rate_recover` | Ters serpiştirme, ters rate matching, yumuşak tampona doymalı toplama veya ilk iletimde üzerine yazma |
+| `rate_recover` | Ters serpiştirme, ters rate matching, yumuşak tampona doymalı toplama veya ilk iletimde üzerine yazma. Bir konuma düşen LLR'ler gönderim sırasıyla (e_k, k artan) tek tek eklenir ve her toplamada [−128, 127]'ye doyurulur; ilk iletimde başlangıç 0'dır, alınmayan ve dolgu konumları 0 kalır. CPU ile aynı kuraldır (`phy.md` 4.1) |
 | `pucch` | 32 kaynağa kadar F0, F1, F2; ≤ 11 bitte sonuç, ≥ 12 bitte LLR |
 | `uci_decode` | PUSCH üzerindeki HARQ-ACK, CSI (≤ 11 bit); PUSCH'un ölçüm sonuçları |
 | `prach_corr`, `prach_detect` | `rx_samples`'tan PRACH penceresi FFT'si, kök çarpımı, 512 noktalı IDFT, güç profili, eşik |
@@ -815,7 +815,7 @@ struct DlResult { Mailbox dl_done; uint32_t clipped; };   // clipped: kırpılan
 
 | `DlDesc` | Kural |
 |---|---|
-| Kapalı RE maskesi | Slotta tektir: PDSCH'ler ayrık RE'lerdedir (çakışan PDU `InvalidPdu`), her bit o RE'nin sahibi olan PDSCH'e göre kurulur. `rate_match_ssb` ve `reserved` yalnızca o PDU'nun PRB'lerinde uygulanır |
+| Kapalı RE maskesi | Slotta tektir: PDSCH'ler ayrık RE'lerdedir (L2 sağlar, L1 denetlemez; `phy.md` 6.3), her bit o RE'nin sahibi olan PDSCH'e göre kurulur. `rate_match_ssb` ve `reserved` yalnızca o PDU'nun PRB'lerinde uygulanır |
 | PDCCH eşlemesi | REG demeti CORESET'in bütün sembollerini kapsar, bu yüzden aday bir PRB kümesidir (`rb_mask`); QPSK sembolleri DMRS dışındaki RE'lere önce frekans, sonra zaman sırasıyla konur ([TS211] 7.3.2.2, 7.3.2.5) |
 | CSI-RS | İlk sürümde satır 1 ve 2 (`phy.md` 2.4): dizi indeksi, CRB n için ⌊n · yoğunluk⌋ + RB içindeki sıra ([TS211] 7.4.1.5.3) |
 | Sabit tablolar | PSS, SSS, PBCH'in Polar bilgi konumları, faz telafisi, twiddle, DL RMS ölçeği Config'te kurulur; tanımlayıcıda yoktur |
