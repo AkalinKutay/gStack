@@ -1,0 +1,1 @@
+gstack_add_fuzz(fuzz_mac_pdu DEPS gstack_ran_mac)

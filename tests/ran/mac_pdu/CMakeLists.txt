@@ -1,0 +1,2 @@
+gstack_add_test(ran_mac_pdu_test DEPS gstack_ran_mac)
+gstack_add_bench(ran_mac_pdu_bench DEPS gstack_ran_mac)
