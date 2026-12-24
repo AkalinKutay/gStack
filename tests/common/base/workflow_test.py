@@ -18,6 +18,8 @@ PACKAGES = re.search(r"^  APT_PACKAGES: >-\n((?:    .*\n)+)", WORKFLOW, re.M).gr
 PYTHON_PACKAGES = {"numpy": "python3-numpy", "yaml": "python3-yaml"}
 # What find_program() of src/ asks for, where the package has another name.
 PROGRAM_PACKAGES = {"autoreconf": "autoconf"}
+# Programs that a script below scripts/host calls and its test does not replace.
+HOST_PROGRAM_PACKAGES = {"grub-script-check": "grub-common"}
 
 # Stands for sudo in load_sctp.sh. modprobe finds the module if $MODULE is "there", or "extra" and
 # the package was installed.
@@ -77,6 +79,13 @@ class Workflow(unittest.TestCase):
                 setting = "sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"
                 self.assertIn(setting, text, name)
                 self.assertLess(text.index(setting), text.index("ctest"), name)
+
+    def test_every_part_of_clang_tidy_runs(self):
+        text = jobs()["tidy"]
+        parts = [int(part) for part in re.search(r"part: \[([^\]]*)\]", text).group(1).split(",")]
+        self.assertEqual(parts, list(range(1, len(parts) + 1)))
+        self.assertIn("tidy.sh --part ${{ matrix.part }}/${{ strategy.job-total }}\n", text)
+        self.assertNotRegex(text, r"exclude:|include:|continue-on-error|\n +(?:- )?if:")
 
     def test_variables_do_not_reach_the_tools(self):
         # make, configure and cmake read INSTALL, CC, CFLAGS, LDFLAGS, MAKEFLAGS, DESTDIR, V and more.
@@ -166,6 +175,20 @@ class Workflow(unittest.TestCase):
         self.assertIn("patch", programs)
         for program in programs:
             self.assertIn(PROGRAM_PACKAGES.get(program, program), PACKAGES)
+
+    def test_programs_of_the_host_scripts_are_installed(self):
+        texts = [p.read_text(encoding="utf-8") for p in (REPO / "scripts/host").rglob("*") if p.is_file()]
+        for program, package in HOST_PROGRAM_PACKAGES.items():
+            if any(program in text for text in texts):
+                self.assertIn(package, PACKAGES, program)
+
+    def test_builds_show_every_error(self):
+        # One target is built only for the next step, which needs it.
+        builds = [line for line in re.findall(r"run: (cmake --build .*)", WORKFLOW)
+                  if "--target" not in line]
+        self.assertTrue(builds)
+        for build in builds:
+            self.assertRegex(build, r" -- -k 0$")
 
 
 if __name__ == "__main__":

@@ -5,13 +5,14 @@
 #   gstack_add_bench(<name> [SOURCES <file>...] [DEPS <target>...] [REQUIRES <imported target>...])
 #   gstack_add_fuzz(<name> [SOURCES <file>...] [DEPS <target>...] [REQUIRES <imported target>...])
 #
-# A *.cpp with a kernel suffix next to a test must be listed in gstack_add_kernels(<name> ...).
+# A *.cpp with a kernel suffix in the directory must be listed in gstack_add_kernels(<name> ...), and
+# not only if(TARGET <name>): a build without the benchmark or fuzz target checks the list too.
 # Default SOURCES: the other *.cpp of the directory, except *_bench.cpp and *_fuzz.cpp;
 # *_bench.cpp for gstack_add_bench, <name>.cpp for gstack_add_fuzz. Tests and benchmarks get their
 # main(). SIMD runs the test once per GSTACK_SIMD value (platform.md 5). Test code sees the
 # repository root as include directory and GSTACK_VECTORS_DIR.
 
-set(GSTACK_TEST_LABELS unit sim rt hw soak)
+set(GSTACK_TEST_LABELS unit sim rt hw soak peer)
 
 # GCC 11 TSan and clang 14 sanitizer binaries fail at startup with full ASLR (platform.md 6.2).
 set(GSTACK_TEST_LAUNCHER)
@@ -30,7 +31,14 @@ set(GSTACK_TEST_ENVIRONMENT
     "UBSAN_OPTIONS=print_stacktrace=1"
     "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1")
 
+function(_gstack_find_test_kernels)
+  file(GLOB kernels CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
+  list(FILTER kernels INCLUDE REGEX "${GSTACK_KERNEL_REGEX}")
+  set_property(GLOBAL APPEND PROPERTY GSTACK_FOUND_TEST_KERNELS ${kernels})
+endfunction()
+
 macro(_gstack_parse_test_args default_glob)
+  _gstack_find_test_kernels()
   cmake_parse_arguments(PARSE_ARGV 1 arg "SIMD" "LABEL;TIMEOUT" "SOURCES;DEPS;REQUIRES")
   if(arg_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "${name}: unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
@@ -57,10 +65,6 @@ endfunction()
 
 function(gstack_add_test name)
   _gstack_parse_test_args(*.cpp)
-  # Only here: this build may lack the benchmark or fuzz target that lists the kernels.
-  file(GLOB kernels CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
-  list(FILTER kernels INCLUDE REGEX "${GSTACK_KERNEL_REGEX}")
-  set_property(GLOBAL APPEND PROPERTY GSTACK_FOUND_TEST_KERNELS ${kernels})
   if(NOT arg_LABEL)
     set(arg_LABEL unit)
   elseif(NOT arg_LABEL IN_LIST GSTACK_TEST_LABELS)

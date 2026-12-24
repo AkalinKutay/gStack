@@ -36,7 +36,7 @@ VIOLATIONS = [
     ("src/common/buffer/a.h", '#include "phy/api/l1.h"\n', "src/common may include only common"),
     ("src/radio/api/a.h", '#include "phy/api/l1.h"\n', "src/radio may include only common, radio"),
     ("src/phy/a.h", '#include "radio/api/radio.h"\n', "src/phy may include only common, phy"),
-    ("src/ran/a.h", '#include "phy/common/limits.h"\n', "src/ran may include only common, phy/api, ran"),
+    ("src/ran/mac/a.h", '#include "phy/common/limits.h"\n', "src/ran may include only common, phy/api, ran"),
     ("src/core/amf/a.h", '#include "ran/api/l3.h"\n', "src/core may include only common, core"),
     ("src/phy/crc/a.h", '#include "../../ran/api/l2.h"\n', "src/phy may include only common, phy"),
     ("src/gnb/app/a.cpp", '#include "core/amf/api.h"\n', "src/gnb may include only"),
@@ -44,6 +44,14 @@ VIOLATIONS = [
     ("src/ims/a.h", "\n", "not in a directory of platform.md 9"),
     ("src/gnb/app/a.cpp", '#include "phy/processor/cpu_l1.h"\n',
      "src/gnb may include only common, gnb, phy/api, radio, ran"),
+    # Headers that no #include shows.
+    ("src/phy/crc/CMakeLists.txt", "target_compile_options(x PRIVATE -include ${y}/ran/api/l2.h)\n",
+     "-include: headers are included with #include only"),
+    ("src/phy/CMakeLists.txt", 'set(CMAKE_CXX_FLAGS "-O2 # -Wp,-imacros,x.h")\n', "-imacros: headers"),
+    ("cmake/arch_x86_64.cmake", "add_compile_options(SHELL:--include=x.h)\n", "--include: headers"),
+    ("tests/phy/CMakeLists.txt", "target_precompile_headers(gstack_phy PRIVATE x.h)\n",
+     "target_precompile_headers: headers"),
+    ("CMakePresets.json", '{"CMAKE_CXX_FLAGS": "-include x.h"}\n', "-include: headers"),
     # File types and places the check would not read.
     ("src/phy/a.inl", "\n", "a.inl:1: unknown file type"),
     ("src/phy/a.ipp", "\n", "unknown file type"),
@@ -61,7 +69,7 @@ VIOLATIONS = [
     ("src/phy/a.cpp", '#include "phy/x/body.sql"\n', "only .h files are included"),
     ("src/phy/a.cpp", "#include <phy/x/body.py>\n", "only .h files are included"),
     ("src/phy/a.cpp", '#include "b.cpp"\n', "only .h files are included"),
-    ("src/ran/a.cpp", '#include "common/x"\n', "only .h files are included"),
+    ("src/ran/mac/a.cpp", '#include "common/x"\n', "only .h files are included"),
     # Spellings of #include.
     ("src/phy/a.cpp", '#define X "ran/api/l2.h"\n#include X\n', "a.cpp:2: #include X: only"),
     ("src/phy/a.cpp", '#include_next "phy/api/l1.h"\n', "#include_next"),
@@ -133,6 +141,38 @@ CORE_INCLUDES = [
     ("billing/a.cpp", "<vector>", "src/core/billing has no GSTACK_CORE_DEPS_billing"),
 ]
 
+# As src/ran/CMakeLists.txt.
+RAN_LISTS = """set(GSTACK_RAN_DEPS_api "")
+set(GSTACK_RAN_DEPS_mac api)
+set(GSTACK_RAN_DEPS_rrc api mac/pdu/pdu.h)
+set(GSTACK_RAN_LIBS_mac "")
+set(GSTACK_RAN_LIBS_rrc asn1
+    crypto)
+set(GSTACK_RAN_MODULES api mac rrc)
+set(GSTACK_RAN_LIBRARIES asn1 crypto sctp)
+"""
+
+# file, #include operand, whether it is allowed
+RAN_INCLUDES = [
+    ("mac/a.cpp", '"ran/api/l2.h"', True),
+    ("mac/a.cpp", '"ran/mac/pdu/x.h"', True),
+    ("mac/pdu/a.cpp", '"../x.h"', True),
+    ("mac/a.cpp", '"phy/api/l1.h"', True),
+    ("mac/a.cpp", '"common/buffer/pool.h"', True),  # gstack_common
+    ("mac/a.cpp", '"common/types.h"', True),
+    ("rrc/a.cpp", '"common/asn1/asn1.h"', True),
+    ("rrc/a.cpp", "<common/crypto/kdf/kdf.h>", True),
+    ("rrc/a.cpp", '"ran/mac/pdu/pdu.h"', True),
+    ("rrc/a.cpp", '"ran/mac/pdu/x.h"', False),
+    ("mac/a.cpp", '"ran/rrc/x.h"', False),
+    ("mac/pdu/a.cpp", '"../../rrc/x.h"', False),
+    ("api/a.h", '"ran/mac/x.h"', False),
+    ("mac/a.cpp", '"ran/x.h"', False),
+    ("mac/a.cpp", '"common/asn1/asn1.h"', False),
+    ("rrc/a.cpp", '"common/sctp/sctp.h"', False),
+    ("api/a.h", "<common/../common/crypto/cipher.h>", False),
+]
+
 # As src/phy/CMakeLists.txt.
 PHY_LISTS = """set(GSTACK_PHY_DEPS_api "")
 set(GSTACK_PHY_DEPS_common "")
@@ -193,6 +233,10 @@ PHY_INCLUDE_DIRECTORIES = [
     ("<repository/src/phy/ldpc/cpu/dec.h>", "src/phy/uplink must not include it"),
     ('"queues.h"', "src/phy/uplink must not include it"),
     ('"l2.h"', "src/phy may include only common, phy"),
+    ('"tests/phy/support.h"', "outside of src/"),
+    ("<support.h>", "outside of src/"),
+    ("<table.inc>", "outside of src/"),
+    ('"body.sql"', "only .h files are included"),
     ('"common/l3.h"', "src/phy may include only common, phy"),
     ('"decoder.h"', None),
     ('"pusch.h"', None),
@@ -229,14 +273,16 @@ ALLOWED = [
     ("src/phy/a.cpp", "// _mm256_add_epi8, asm, __x86_64__, cudaMalloc\n/* __m256i */\n"
                       "const char* s = \"asm __rdtsc() vqaddq_s8(a)\"; int n = 1'000'000; int value_u8 = 'a';\n"),
     ("cmake/arch_x86_64.cmake", "set(X -march=x86-64-v3 -mavxvnni)\n"),
-    ("cmake/kernels.cmake", "# see -mavx2\nset(Y a-march b-m32 -max_total_time=60)\n"),
+    ("cmake/kernels.cmake", "# see -mavx2, -include\nset(Y a-march b-m32 -max_total_time=60)\n"
+                            "target_include_directories(x SYSTEM PUBLIC ${out}/include)\n"),
     ("scripts/host/rt.sh", "mkdir -m 755 x\n"),
     ("build/dev/x.cmake", "set(X -march=native)\n"),
 ]
 
 
 def check(files, links=()):
-    files = [("src/core/CMakeLists.txt", CORE_LISTS), ("src/phy/CMakeLists.txt", PHY_LISTS), *files]
+    files = [("src/core/CMakeLists.txt", CORE_LISTS), ("src/phy/CMakeLists.txt", PHY_LISTS),
+             ("src/ran/CMakeLists.txt", RAN_LISTS), *files]
     with tempfile.TemporaryDirectory() as root:
         for name, content in files:
             path = Path(root) / name
@@ -311,6 +357,36 @@ class CheckArch(unittest.TestCase):
         self.assertEqual(output, "src/phy/sidelink/a.cpp:1: src/phy/sidelink has no "
                                  "GSTACK_PHY_DEPS_sidelink in src/phy/CMakeLists.txt\n")
 
+    def test_ran_modules(self):
+        for name, operand, allowed in RAN_INCLUDES:
+            with self.subTest(file=name, include=operand):
+                output = check([(f"src/ran/{name}", f"#include {operand}\n")])[1]
+                expected = (f"src/ran/{name}:1: {operand[1:-1]}: src/ran/{name.split('/')[0]} "
+                            "must not include it (ran-protocols.md 12)")
+                self.assertEqual(output, f"{'check_arch: ok' if allowed else expected}\n")
+        for file, missing in (("src/ran/sdap/a.cpp", "sdap"), ("src/ran/a.cpp", "a.cpp")):
+            self.assertEqual(check([(file, "\n")])[1], f"{file}:1: src/ran/{missing} has no "
+                             f"GSTACK_RAN_DEPS_{missing} in src/ran/CMakeLists.txt\n")
+        # The rules of the spellings and of include directories are the same for every layer.
+        files = [("src/ran/rrc/x/y.h", "\n"), ("src/ran/mac/a.cpp", '# /*\n*/ include "y.h"\n')]
+        self.assertIn("src/ran/mac must not include it", check(files)[1])
+
+    def test_lists_of_the_ran_are_read(self):
+        file = SCRIPT.parents[2] / "src/ran/CMakeLists.txt"
+        if file.is_file():
+            text = file.read_text(encoding="utf-8")
+            for name in ("api", "mac", "rlc", "pdcp", "sdap", "gtpu", "up", "rrc", "ngap"):
+                self.assertRegex(text, rf"(?m)^set\(GSTACK_RAN_DEPS_{name} ")
+            output = check([("src/ran/CMakeLists.txt", text),
+                            ("src/ran/pdcp/a.cpp", '#include "common/crypto/cipher.h"\n'
+                                                   '#include "common/asn1/asn1.h"\n'),
+                            ("src/ran/rlc/a.cpp", '#include "ran/pdcp/pdcp.h"\n')])[1]
+            self.assertEqual(output.splitlines(), [
+                "src/ran/pdcp/a.cpp:2: common/asn1/asn1.h: "
+                "src/ran/pdcp must not include it (ran-protocols.md 12)",
+                "src/ran/rlc/a.cpp:1: ran/pdcp/pdcp.h: "
+                "src/ran/rlc must not include it (ran-protocols.md 12)"])
+
     def test_no_spelling_hides_an_include_of_the_phy(self):
         for text, line in PHY_SPELLINGS:
             with self.subTest(text=text):
@@ -319,6 +395,8 @@ class CheckArch(unittest.TestCase):
 
     def test_include_directories_of_a_module_hide_nothing(self):
         others = [("src/ran/api/l2.h", "\n"), ("src/core/nas/common/l3.h", "\n"),
+                  ("tests/phy/support.h", "\n"), ("scripts/table.inc", "\n"),
+                  ("src/phy/uplink/x/body.sql", "\n"),
                   ("src/phy/CMakeLists.txt", PHY_LISTS + 'set(GSTACK_PHY_DEPS_processor "")\n')]
         for operand, expected in PHY_INCLUDE_DIRECTORIES:
             with self.subTest(include=operand):

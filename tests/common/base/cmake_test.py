@@ -33,15 +33,11 @@ TREE = {
                                 "gstack_add_kernels(phy_test t_avx2.cpp)\n",
     "tests/phy/phy_test.cpp": "#include <gtest/gtest.h>\nTEST(A, B) {}\n",
     "tests/phy/t_avx2.cpp": "#include <gtest/gtest.h>\nTEST(A, C) {}\n",
-    # Targets that some presets do not have, with kernels: guarded, and next to a test unguarded.
+    # Targets that some presets do not have, with kernels: alone, and next to a test.
     "tests/bench/phy/CMakeLists.txt": "gstack_add_bench(phy_bench DEPS gstack_phy)\n"
-                                      "if(TARGET phy_bench)\n"
-                                      "  gstack_add_kernels(phy_bench b_avx2.cpp b_neon.cpp)\n"
-                                      "endif()\n",
+                                      "gstack_add_kernels(phy_bench b_avx2.cpp b_neon.cpp)\n",
     "tests/fuzz/phy/CMakeLists.txt": "gstack_add_fuzz(phy_fuzz DEPS gstack_phy)\n"
-                                     "if(TARGET phy_fuzz)\n"
-                                     "  gstack_add_kernels(phy_fuzz f_avx2.cpp f_neon.cpp)\n"
-                                     "endif()\n",
+                                     "gstack_add_kernels(phy_fuzz f_avx2.cpp f_neon.cpp)\n",
     "tests/mixed/CMakeLists.txt": "gstack_add_test(mixed_test SOURCES mixed_test.cpp)\n"
                                   "gstack_add_bench(mixed_bench)\n"
                                   "gstack_add_kernels(mixed_bench mb_avx2.cpp mb_neon.cpp)\n"
@@ -94,6 +90,8 @@ VIOLATIONS = [
     ({"tests/phy/lost_neon.cpp": "\n", "tests/phy/CMakeLists.txt":
       TREE["tests/phy/CMakeLists.txt"].replace("DEPS", "SOURCES phy_test.cpp DEPS")},
      "lost_neon.cpp is not built"),
+    ({"tests/bench/phy/lost_avx2.cpp": "\n"}, "lost_avx2.cpp is not built"),
+    ({"tests/fuzz/phy/lost_avx2.cpp": "\n"}, "lost_avx2.cpp is not built"),  # dev has no fuzz targets
     ({"tests/phy/CMakeLists.txt":
       TREE["tests/phy/CMakeLists.txt"].replace("DEPS", "SOURCES missing.cpp DEPS")}, "missing.cpp"),
 ]

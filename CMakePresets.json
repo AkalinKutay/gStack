@@ -193,7 +193,7 @@
       },
       "filter": {
         "exclude": {
-          "label": "^(bench|rt|hw|soak)$"
+          "label": "^(bench|rt|hw|soak|peer)$"
         }
       }
     },
@@ -241,6 +241,21 @@
       "name": "orin-release",
       "inherits": "default",
       "configurePreset": "orin-release"
+    },
+    {
+      "name": "peer",
+      "configurePreset": "dev",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      },
+      "filter": {
+        "include": {
+          "label": "^peer$"
+        }
+      }
     },
     {
       "name": "bench",

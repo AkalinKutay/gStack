@@ -4,9 +4,9 @@
 usage: check_arch.py [--root DIR]
 
 Kernel suffixes come from cmake/arch_*.cmake, the dependency direction from cmake/layers.cmake and
-the module boundaries of the core (core-network.md 8.2) and of the PHY (phy.md 7) from
-src/core/CMakeLists.txt and src/phy/CMakeLists.txt of the checked tree, so the build and this check
-cannot disagree. Prints file:line: message; exit status 1 on a finding.
+the module boundaries of the core (core-network.md 8.2), the PHY (phy.md 7) and the RAN
+(ran-protocols.md 12) from src/{core,phy,ran}/CMakeLists.txt of the checked tree, so the build and
+this check cannot disagree. Prints file:line: message; exit status 1 on a finding.
 """
 
 import argparse
@@ -24,6 +24,7 @@ SKIP_IN_ROOT = {"build", "docs", "plan"}
 ARCH = ("src/common/arch/",)
 SIMD = ("src/common/simd/",)
 CUDA_FILE = "src/phy/cuda/cuda_runtime.cu"
+MODULE_RULES = {"phy": "phy.md 7", "ran": "ran-protocols.md 12"}
 
 TOKEN = re.compile(
     r"""//[^\n]*|/\*.*?\*/                                  # comments
@@ -81,6 +82,9 @@ CUDA_CODE = re.compile(r"\bcuda[A-Z]\w*")
 ARCH_FLAG = re.compile(r"(?<![\w-])-m(?:arch|tune|cpu)=\S*")
 # GCC has no -m option with an underscore; libFuzzer has -max_total_time.
 MACHINE_FLAG = re.compile(r"(?<![\w-])-m[a-z0-9][a-z0-9.=+-]*(?!\w)")
+# Headers that no #include shows. Precompiled ones reach the compiler as -include, too.
+FORCED_INCLUDE = re.compile(r"(?<![\w-])--?(?:include|imacros)|\w*(?i:precompile_headers)\b")
+CMAKE_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|#[^\n]*', re.S)
 
 
 def read_cmake_sets(files, prefix):
@@ -147,16 +151,19 @@ class Checker:
     def __init__(self, root):
         self.root = root
         self.findings = []
-        self.headers = [file.relative_to(root).as_posix() for file in sorted(root.glob("src/**/*.h"))]
+        self.files = []
 
         def sets(layer, prefix):
             file = root / f"src/{layer}/CMakeLists.txt"
             return read_cmake_sets([file] if file.is_file() else [], prefix)
 
         self.core_callbacks = sets("core", "GSTACK_CORE_CALLBACKS_")
-        self.phy_hidden = sets("phy", "GSTACK_PHY_HIDDEN_")
+        self.hidden = {"phy": sets("phy", "GSTACK_PHY_HIDDEN_")}
+        self.ran_libs = sets("ran", "GSTACK_RAN_LIBS_")
+        self.ran_libraries = sets("ran", "GSTACK_RAN_").get("LIBRARIES", [])
         self.module_deps = {"core": sets("core", "GSTACK_CORE_DEPS_"),
-                            "phy": sets("phy", "GSTACK_PHY_DEPS_")}
+                            "phy": sets("phy", "GSTACK_PHY_DEPS_"),
+                            "ran": sets("ran", "GSTACK_RAN_DEPS_")}
 
     def report(self, path, text, position, message):
         line = text.count("\n", 0, position) + 1
@@ -204,7 +211,7 @@ class Checker:
         layer = path.split("/")[1]
         allowed = LAYER_DEPS.get(layer, []) + [layer]
         for place in places:
-            if existing and not place.startswith("src/"):
+            if not place.startswith("src/") and (self.root / place).is_file():
                 report(f"{name}: outside of src/")
                 return
             if not in_layer(place):
@@ -218,8 +225,10 @@ class Checker:
             message = None
             if layer == "core" and place.startswith("src/core/"):
                 message = self.core_boundary(path, place)
-            elif layer == "phy" and place.startswith("src/phy/"):
-                message = self.phy_boundary(path, place)
+            elif layer in ("phy", "ran") and place.startswith(f"src/{layer}/"):
+                message = self.path_boundary(path, place)
+            elif layer == "ran" and place.startswith("src/common/"):
+                message = self.library_boundary(path, place)
             if message:
                 report(f"{name}: {message}")
                 return
@@ -236,22 +245,29 @@ class Checker:
             report(f"{name}: only in {CUDA_FILE} (5.1)")
 
     def with_name(self, name):
-        """The headers that an include directory, whatever it is, can make out of the name."""
+        """The files that an include directory, whatever it is, can make out of the name."""
         tail = "/" + re.sub(r"^(?:\.\./)+", "", os.path.normpath(name))
-        return [file for file in self.headers
+        return [file for file in self.files
                 if f"/{file}".endswith(tail) or tail.endswith(f"/{file}")]
 
-    def phy_boundary(self, path, header):
-        """The reason why a file of the PHY must not include a header of the PHY, or None."""
-        here = module(path)
+    def path_boundary(self, path, header):
+        """The reason why a file of the PHY or the RAN must not include a header of its layer."""
+        layer, here = path.split("/")[1], module(path)
 
         def below(prefixes):
-            return any(f"{header}/".startswith(f"src/phy/{prefix}/") for prefix in prefixes)
+            return any(f"{header}/".startswith(f"src/{layer}/{prefix}/") for prefix in prefixes)
 
-        allowed = [here, *self.module_deps["phy"].get(here, [])]
-        if not here or (below(allowed) and not below(self.phy_hidden.get(here, []))):
+        allowed = [here, *self.module_deps[layer].get(here, [])]
+        if not here or (below(allowed) and not below(self.hidden.get(layer, {}).get(here, []))):
             return None
-        return f"src/phy/{here} must not include it (phy.md 7)"
+        return f"src/{layer}/{here} must not include it ({MODULE_RULES[layer]})"
+
+    def library_boundary(self, path, header):
+        """The reason why a file of the RAN must not include a header of src/common, or None."""
+        here, library = module(path), module(header)
+        if library not in self.ran_libraries or library in self.ran_libs.get(here, []):
+            return None
+        return f"src/ran/{here} must not include it ({MODULE_RULES['ran']})"
 
     def core_boundary(self, path, header):
         """The reason why a file of the core must not include a header of the core, or None."""
@@ -289,6 +305,8 @@ class Checker:
             self.findings.append(f"{path}:1: not in a directory of platform.md 9")
             return
         name = module(path)
+        if layer == "ran" and not name:  # unlike the others it has no files outside of the modules
+            name = os.path.basename(path)
         if name and name not in self.module_deps.get(layer, [name]):
             self.findings.append(f"{path}:1: src/{layer}/{name} has no "
                                  f"GSTACK_{layer.upper()}_DEPS_{name} in src/{layer}/CMakeLists.txt")
@@ -312,10 +330,14 @@ class Checker:
             self.search(path, code, CUDA_CODE, f"only in {CUDA_FILE} (5.1)")
 
     def check_flags(self, path, text):
+        cmake = path.endswith((".cmake", "CMakeLists.txt"))
+        if cmake:
+            text = CMAKE_COMMENT.sub(lambda m: blank(m) if m.group()[0] == "#" else m.group(), text)
+        if cmake or path == "CMakePresets.json":
+            self.search(path, text, FORCED_INCLUDE, "headers are included with #include only (3.5)")
         if re.fullmatch(r"cmake/arch_\w+\.cmake", path):
             return
-        if path.endswith((".cmake", "CMakeLists.txt")):
-            text = re.sub(r"#[^\n]*", blank, text)
+        if cmake:
             pattern = MACHINE_FLAG
         elif path == "CMakePresets.json":
             pattern = MACHINE_FLAG
@@ -344,8 +366,10 @@ class Checker:
                               if d == ".github" or not (d in SKIP_IN_ROOT or d.startswith("."))]
             subdirs.sort()
             links = [d for d in subdirs if os.path.islink(os.path.join(directory, d))]
-            for name in sorted(files + links):
-                self.check_file(os.path.normpath(os.path.join(relative, name)))
+            self.files += [os.path.normpath(os.path.join(relative, name))
+                           for name in sorted(files + links)]
+        for path in self.files:
+            self.check_file(path)
         return self.findings
 
 
