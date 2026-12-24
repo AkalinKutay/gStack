@@ -452,7 +452,7 @@ L1'in kesime (−270) kalan en küçük payı; 40 MHz, eşit öncelik ve sıra b
 | Durum | Davranış |
 |---|---|
 | Olağan | Slot k − 1'in son örneğini içeren paket alınınca |
-| Veri gecikti | T(k) + 250 µs'de `recv()` zaman aşımına uğrar; tik `SlotClock`'tan üretilir, eksik örnekler gelince işlenir |
+| Veri gecikti | T(k) + 250 µs'de `recv()` zaman aşımına uğrar; tik `SlotClock`'tan üretilir, eksik örnekler gelince işlenir; 9 slottan eskisi kayıp bildirilir (3.5) |
 | RX taşması | `recv()` UHD içinde ≥ 1 ms bloklanır (1.3). Bu sürede tik gecikir: kaçan tikler dönüşte sırayla yazılır, zamanı geçmiş slotlar için L1 `LateRequest` üretir. Ardından akış yeniden hizalanırken tikler `SlotClock`'tan sürer |
 | `radio-rx` 6 slottan uzun geciktiyse | Kaçan tikler topluca yazılmaz, "Yeniden başlatma" durumuna geçilir (1.3); tikler gecikmeyle sürer (3.5). `ind_slot` derinliği 8 olduğundan taşmaz |
 
@@ -1004,6 +1004,8 @@ class BufferPtr {                                          // tek hakkın RAII s
   void reset() noexcept;
   void set_window(uint32_t offset, uint32_t len) noexcept; // blok içindeki geçerli aralık
   std::span<uint8_t> bytes() const noexcept;
+  const BufferBlock* block() const noexcept;               // salt okur: hak alınıp verilmez
+  uint32_t offset() const noexcept;
   explicit operator bool() const noexcept;
 };
 class BufferView {                                         // kopyalanır; her kopya bir hak tutar

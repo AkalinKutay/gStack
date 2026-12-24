@@ -157,7 +157,7 @@ Bağıntılar (hesap; 1 ARFCN adımı = 15 kHz; N_grid,start = `offsetToCarrier`
 
 - TX: sembol l, `exp(−j2π·f0·(t_start,l + N_CP,l·Tc))` ile çarpılır.
 - RX: eşlenik katsayı uygulanır.
-- f0 = `dl_carrier_center_arfcn` frekansı. Bir alt çerçevedeki 28 katsayı yapılandırma anında hesaplanır.
+- f0 = `dl_carrier_center_arfcn` frekansı. Bir alt çerçevedeki 28 katsayı yapılandırma anında hesaplanır. Merkez ARFCN çift olduğundan ikinci 14 katsayı ilkinin aynısıdır; tablo yine 28'dir.
 - Telafi frekans alanında, IFFT öncesi ızgara ölçeklemesiyle birleştirilir.
 - PRACH'e uygulanmaz: [211] 5.4 PRACH için sembol başına faz sıfırlaması tanımlamaz.
 
@@ -343,9 +343,9 @@ DMRS konumları, tip A, l0 = 2, slot sonuna kadar uzanan tahsis ([211] Tablo 7.4
 ### 2.5 OFDM modülasyonu
 
 1. Izgara → IFFT girişine eşleme (DC merkezli, k = 0…12·N_RB−1). Faz telafisi ve güç ölçeği bu adımda çarpılır.
-2. N noktalı IFFT (FFTW3f, `FFTW_PATIENT`, hizalı bellek, plan açılışta kurulur).
+2. N noktalı IFFT (FFTW3f, hizalı bellek). Giriş ve çıkış ayrı dizidir, plan `FFTW_PATIENT | FFTW_NO_BUFFERING`; planlama 1536 için 2–3 s, modülatör + demodülatör için ≈ 8 s'dir, yalnız açılışta.
 3. CP ekleme ([211] 5.3.1).
-4. Kırpma sayacı ile `cs16` dönüşümü. RMS seviyesi yapılandırılır; varsayılan −14 dBFS (hedef, EVM ölçümüyle ayarlanır).
+4. Kırpma sayacı ile `cs16` dönüşümü. RMS seviyesi yapılandırılır; varsayılan −14 dBFS. −14 dBFS ölçümle doğrulandı: 256QAM EVM sc16 %0,006, sc12 %0,09, kırpma 0; kırpma −11 dBFS'te başlar.
 5. DL sembolü olmayan aralıkta sıfır örnek üretilir ve `tx_active` sembol maskesi verilir.
 
 EVM üst sınırları: QPSK %17,5; 16QAM %12,5; 64QAM %8; 256QAM %3,5 ([104] Tablo 6.5.2.2-1).
@@ -356,7 +356,7 @@ EVM üst sınırları: QPSK %17,5; 16QAM %12,5; 64QAM %8; 256QAM %3,5 ([104] Tab
 
 ### 3.1 OFDM demodülasyonu
 
-`cs16` → `cf32` → CP atma → FFT → faz telafisi → ızgara. FFT penceresi CP'nin içinde, varsayılan CP/2 kadar erken açılır (karar); oluşan doğrusal faz, ızgara yazımında düzeltilir. PRACH bu yoldan geçmez (3.2).
+`cs16` → `cf32` → CP atma → FFT → faz telafisi → ızgara. FFT penceresi CP'nin içinde, varsayılan CP/2 kadar erken açılır (karar). Erken pencerenin doğrusal fazı, örnekler FFT girişine döngüsel kaydırılarak giderilir; ızgarada ek çarpma yoktur. UL ızgarası tam ölçek birimindedir: |RE|² o elemanın dBFS gücü, sembol toplamı örneklerin ortalama gücüdür (0 dBFS = 32768²). PRACH bu yoldan geçmez (3.2).
 
 ### 3.2 PRACH
 
@@ -1620,7 +1620,7 @@ static_assert(std::is_trivially_copyable_v<DlSlotRequest> && std::is_trivially_c
 | `Pdcch` | 256 · (`pdcch` listesindeki sıra) + (`dci` listesindeki sıra); liste `message`'a göre `DlTti` veya `UlDci`'dedir. CORESET geçersizse her DCI'si için bir tane | `InvalidPdu` |
 | `Ssb`, `CsiRs`, `Prach` | Listedeki sıra | `InvalidPdu` |
 
-**PDCCH'de `InvalidPdu`.** CORESET geçersizse her DCI'sı için: BWP taşıyıcının ya da CORESET BWP'nin dışında; RB yok; sembol sayısı 1–3 değil ya da slotu aşıyor; kodlu alan tanımsız; serpiştirmesizde L ≠ 6; serpiştirmelide L ∉ {2, 6} (1 sembol) ya da {sembol sayısı, 6} (2–3 sembol), R ∉ {2, 3, 6} ya da N_REG/(L·R) tam sayı değil ([211] 7.3.2.2); CORESET 0'da serpiştirmeli, L = 6, R = 2, REG demeti ve [213] Tablo 13-4'teki boylar dışı. Tek DCI için: AL ∉ {1, 2, 4, 8, 16}; `cce_index` AL'nin katı değil ya da CORESET'ten taşıyor; yük 12–140 bit dışında; AL 1'de yük 84 bitten uzun (K = A + 24 > E = 108; [212] 5.3.1). `shift_index` = N_ID ve 3 sembol için `pos3` koşulu denetlenmez; L2'nindir.
+**PDCCH'de `InvalidPdu`.** CORESET geçersizse her DCI'sı için: BWP taşıyıcının ya da CORESET BWP'nin dışında; RB yok; `freq_domain_bitmap`'in 45–63. bitlerinden biri dolu; sembol sayısı 1–3 değil ya da slotu aşıyor; kodlu alan tanımsız; serpiştirmesizde L ≠ 6; serpiştirmelide L ∉ {2, 6} (1 sembol) ya da {sembol sayısı, 6} (2–3 sembol), R ∉ {2, 3, 6} ya da N_REG/(L·R) tam sayı değil ([211] 7.3.2.2); CORESET 0'da serpiştirmeli, L = 6, R = 2, REG demeti ve [213] Tablo 13-4'teki boylar dışı. Tek DCI için: AL ∉ {1, 2, 4, 8, 16}; `cce_index` AL'nin katı değil ya da CORESET'ten taşıyor; yük 12–140 bit dışında; AL 1'de yük 84 bitten uzun (K = A + 24 > E = 108; [212] 5.3.1). `shift_index` = N_ID ve 3 sembol için `pos3` koşulu denetlenmez; L2'nindir.
 
 Bu blok, 4.1, 5.4, 6.1 ve 6.5'teki bloklarla ve `platform.md` 4'ün bildirimleriyle birlikte g++ 11.4, `-std=c++20 -Wall -Wextra` ile derlenir (x86-64 ve aarch64). Boyutlar: `PhyIndication` 128, `DlSlotRequest` 4824, `UlTtiRequest` 2092, `UlSlotJob` 4208 bayt (`GSTACK_BUFFER_CHECK` = 0).
 
@@ -1838,14 +1838,14 @@ Result<std::unique_ptr<L1>> make_l1(std::string_view backend, const L1Options&);
 |---|---|
 | Yumuşak tamponlar | (`max_ul_harq` · `max_ue` + 16) · C_max · 25344 bayt (528 · 14 · 25344 = 187 MB). C_max: `max_carrier_n_rb`'de 256QAM'in en büyük TB'sinin CB sayısı (106 PRB: 14; 51 PRB: 7) |
 | UL ızgaraları | `kUlGrids` · `max_n_rx` · 14 · 12·`max_carrier_n_rb` · 8 bayt (0,57 MB) |
-| FFT planları | `max_fft_size`'a kadar desteklenen her boy (768, 1536; 1.2) |
+| FFT planları | `max_fft_size`'a kadar desteklenen her boy (768, 1024, 1536; 1.2) |
 | `LdpcJob`, `UlSlotJob` | `kMaxLdpcJobs` 32, `ul_job` derinliği 8 |
 
 `ConfigRequest` bir üst sınırı aşarsa reddedilir: `ControlResponse{Config, InvalidConfig}`; önceki yapılandırma değişmez. Denetlenen çiftler: `max_ue` ↔ `max_ue`; `ul_harq_processes` ↔ `max_ul_harq`; `carrier_n_rb` ↔ `max_carrier_n_rb`; `fft_size` ↔ `max_fft_size`; `sample_rate_hz` ↔ `max_sample_rate_hz`; `n_tx`, `n_rx` ↔ `max_n_tx`, `max_n_rx`. Daha küçük değer kabul edilir: 40 MHz için açılmış L1, 20 MHz hücreyi yeniden açılmadan çalıştırır.
 
 Slot yolunda sanal çağrı yoktur: üreticiler iki `Notifier`'ı `open`'dan sonra bir kez alır. (`step` slot başına bir sanal çağrıdır, ama yalnız adımlı kiptedir.)
 
-**Adımlı kip** (`L1Options.realtime = false`; `platform.md` 3.3). Sonuç makine hızına bağlı olamaz; iki kaynağı kaldırılır: duvar saatine bağlı son anlar ve sonuçların halkaya ne zaman düştüğü.
+**Adımlı kip** (`L1Options.realtime = false`; `platform.md` 3.3). Sonuç makine hızına bağlı olamaz; üç kaynağı kaldırılır: duvar saatine bağlı son anlar, sonuçların halkaya ne zaman düştüğü ve ölçümle seçilen FFT planı.
 
 | Konu | Kural |
 |---|---|
@@ -1856,6 +1856,7 @@ Slot yolunda sanal çağrı yoktur: üreticiler iki `Notifier`'ı `open`'dan son
 | DL'nin son anı | `step` çağrısının kendisidir. `dl_due`'ya kadar mesajı gelmemiş DL slotları, sırayla, 6.4'teki gibi L1'in durumundan kurulur ve `LateRequest` yazılır; sonradan gelen mesajları işlenmez. `Notifier::wait_until` ve "T(n) − 270 µs geçmiş" denetimi kullanılmaz; L1 hiçbir slotu gecikmeden dolayı atlamaz |
 | UL | Geç istek denetimi (6.4) slot sırasına dayandığından aynen geçerlidir |
 | Süre | L1 süre ölçmez, zamanı yalnız `L1Ports.clock`'tan okur ve o, `step` sırasında ilerlemez. İş zaman almaz: işçi havuzu işçisizdir (`platform.md` 4.3), ortak plan her TB'yi kabul eder, yineleme sınırı `ldpc_max_iterations`'tır. `deadline_hit` yalnız çağıran saati `pusch_due`'nun sınırından ileri aldıysa oluşur. Tek istisna, `HostRuntime`'a testin verdiği süre tablosudur (`orin-nx.md` 7.3): sanal bitişi `clock.now_ns()`'ten sonra olan işi `step` beklemez, sonucunu saat oraya geldikten sonraki `step` yazar |
+| FFT planı | `realtime = false` iken `FftPlanning::Estimated`, true iken `Measured` seçilir |
 | İlk slot | Start'ı işleyen `step`'in `dl_due`'sundan sonraki ilk DL slotudur |
 | Çağıran | Tek thread (`src/gnb`'nin adımlı sürücüsü veya test). Çağrı sürerken halkalara kimse yazmaz, `ind_*`'yi kimse okumaz (`tx_slot` okunabilir). `rx_chunk` yalnız tam slotlar taşır. `dl_due` geri gitmez. `realtime = true` iken çağrılması tasarım hatasıdır (`fatal`) |
 | Belirlenimcilik | Aynı girdi ve aynı `step` dizisi, halka içi sıra dahil aynı çıktıyı verir. İki arka ucun aynı sırayı vermesi istenmez |
@@ -2059,6 +2060,8 @@ Test düzeyleri: birim → vektör → kanal benzetimi (8.4) → ZMQ köprüsüy
 | EVM | %17,5 / 12,5 / 8 / 3,5 (QPSK / 16 / 64 / 256QAM) | [104] Tablo 6.5.2.2-1 |
 | Frekans hatası | ±0,1 ppm (orta menzil, yerel alan) | [104] Tablo 6.5.1.2-1 |
 | Test dalga biçimleri | NR-FR1-TM1.1, 2, 2a, 3.1, 3.1a, 3.2, 3.3 | [141] 4.9.2.2 |
+
+Pencereleme yok: sayısal ACLR 42,5 / 41 dB (20 / 40 MHz), yerel alanın mutlak sınırına dayanılır ([104] 6.6.3.3); çıkış ≈ 19 dBm'i aşarsa (dış yükselteç) 8 örneklik WOLA gerekir (hesap: 56 / 50 dB).
 
 ### 8.4 Alıcı gereksinimleri
 

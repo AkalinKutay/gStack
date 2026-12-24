@@ -187,6 +187,7 @@ Kararlar:
   2. UL izni yazıldıktan sonraki DL slotlarında, onayı o UL slotuna düşen PDSCH o UE'ye verilmez; K1 başka slota kaydırılmaz. Erken verilen UL izni bu yüzden UE'nin aradaki DL slotlarını kapatır: slot 8'e DL slotu 0'da verilen izin, 1–3'ü (hesap).
 - **PUCCH önceliği:** PUCCH, ızgaraya PUSCH'tan önce yazılır. PUCCH bandı (2.13) bir PUSCH'a yalnızca iki koşul birlikte tutarsa açılır (karar): o slotta başka kullanıcının PUCCH'i yoktur; o slota onay ekleyebilecek DL slotu kalmamıştır. İkincisi slot 8'de DL slotu 3'ten, slot 9'da DL slotu 7'den itibaren sağlanır (hesap: yukarıdaki K1 kararı). Böylece verilmiş bir PUSCH hiçbir HARQ-ACK'in yerini almaz.
 - **Ortak onay slotunda PUSCH yok** (karar): UE'nin ortak PUCCH kaynağında onayı (Msg4) olan UL slotunda ona PUSCH verilmez; UE onayı PUSCH'a bindirirdi ([213] 9). Kural `UlGrid::pusch_free()`'dedir, onayı kimin yazdığına bakmaz. TB değişirse veya DL slotu yayına çıkmamışsa engel kalkar.
+- **DCI 0_0 ile onay aynı slota düşmez** (karar): 0_0'da UL DAI yoktur; UE, PUSCH'a aldığı DCI sayısı kadar onay biti koyar ([213] 9.1.3.2). Son DL DCI'yı kaçırmışsa gNB eksik biti göremez ve L1 yanlış ACK okuyabilir. Bu yüzden UE'nin onayı olan UL slotuna 0_0 izni, 0_0 izni olan slota onay verilmez. İki yön de ızgaradadır: `UlGrid::pusch_free(…, has_ul_dai)` ve `PucchAllocator::find_ack()`; `add_pusch()` ilkini yeniden denetler. Yalnız geri dönüş DCI'sıyla çizelgelenen UE'de onaylar TDD periyodunun bir UL slotuna, 0_0 izinleri ötekine gider.
 - **PDSCH zaman listesi:** {S = 1, L = 13} normal slot, {S = 1, L = 5} özel slot; tip A, K0 = 0. SIB1'den önce varsayılan tablo A kullanılır; satır 1: S = 2, L = 12 ([214] Tablo 5.1.2.1.1-2).
 
 ### 2.3 HARQ
@@ -231,7 +232,7 @@ Kurallar:
 - 4 iletim de başarısızsa süreç boşaltılır, kayıp RLC AM'e bırakılır. UL'de bu süreç için `HarqRelease` gönderilir. MAC, RLC'ye `harq_failure` bildirmez; RLC kendi durum raporuyla kurtarır.
 - **DL'de TB, UE'nin DCI'sını aldığı kanıtlanmadan bırakılmaz** (karar). UE yeni TB'yi yalnız NDI'nin değişmesinden anlar; daha önce çözdüğü TB'yi ACK'ler ama yeniden teslim etmez ([321] 5.3.2.2). UE bir TB'nin hiçbir DCI'sını almadan TB bırakılsaydı, süreçteki sonraki TB'nin NDI'si UE'dekiyle aynı olurdu: UE onu eski TB'nin yinelemesi sayar, ACK gönderir ve TB sessizce kaybolurdu.
   - Kanıt: ACK veya DCI'nın kendisine verilmiş NACK. PUCCH'te yalnızca UE'nin o slota düşen son DCI'sının NACK'i, o kaynağı başka DCI veya CSI göstermiyorsa kanıttır. Öbür NACK'ler, UE'nin almadığı DCI'nın DAI boşluğuna yazılmış olabilir ([213] 9.1.3.1); PUSCH'ta boyu UL DAI belirleyebildiğinden hiçbiri kanıt değildir. Msg4'ün ortak kaynaktaki NACK'i her zaman kanıttır.
-  - Kanıt yokken 4 iletim dolsa da TB yinelenir, RV 0, 2, 3, 1, 0, … diye döner. `Dtx` ve `NotProcessed` kanıt değildir ve TB'yi bırakmaz.
+  - Kanıt yokken sınır 8 NACK'tir; RV 0, 2, 3, 1, 0, … diye döner. UL'de sürekli verisi olan UE'nin bütün onayları PUSCH'ta gider ve kanıt hiç oluşmaz; sınır olmasaydı sinyal birden kötüleşince süreçler eski TB'lerle dolu kalırdı (denetim benzetimi: bir TB'ye en çok 271 iletim). UE'nin 8 DCI'nın hepsini kaçırma olasılığı %1 kayıpta 10⁻¹⁶, %20'de 2,6·10⁻⁶'dır (hesap). `Dtx` ve `NotProcessed` sayılmaz ve TB'yi bırakmaz.
 - **Algılama durumları** (`DetState`; alanlar ve L1 davranışı `phy.md` 6.1, 6.3):
 
 | Durum | Alan | Sonraki iletim |
@@ -256,14 +257,18 @@ Kurallar:
   - Aynı TB'de art arda 4 `NotProcessed` (karar) iç hata sayılır, sayaç artar. UL süreci `HarqRelease` ile bırakılır; DL TB'si bırakılmaz, yinelenir (yukarıda).
   - `UlTtiRequest` için `LateRequest` beklentiyi kapatmaz: gönderilen her PDU'nun `CrcEntry` ve `UciEntry`'si yine gelir (`phy.md` 6.4). Süreç o girdi gelene kadar meşguldür.
 - **`HarqRelease`** (`UlTtiRequest.harq_release`, `phy.md` 6.1): UL süreç 4 iletim sonunda bırakılınca o sürecin biti; UE silinince, C-RNTI değişince, MAC sıfırlanınca ve `timeAlignmentTimer` dolunca eski RNTI için `0xFFFF`; Msg3 çözüldükten ve TC-RNTI bırakıldıktan sonra TC-RNTI için süreç 0; C-RNTI CE'li Msg3 yanıtlanınca o C-RNTI için UL süreç 0 (2.6). Slot başına 32 kayıt sınırını aşanlar sonraki slota kalır; istekte PUSCH'u olan RNTI'nin kaydı kalmaz, öne alınır: sonraki istekte gelseydi L1, sürecin yeni TB'sini bırakırdı. RNTI, `HarqRelease` gönderilmeden yeniden verilmez.
+- **Yanlış ACK'e karşı** (karar): gNB'nin yanlış okuduğu ACK, RLC UM'de kalıcı kayıptır; AM'de TB'yi ancak RLC kurtarır. MAC bu yüzden kaçmış bir DCI'nın ACK okunabileceği hiçbir onay düzenini kurmaz: 2+ bitlik onayda DCI başına ayrı F0 kaynağı (2.13), UL DAI'siz PUSCH'ta onay yok (2.2).
+  - **CSI slotu istisnadır:** orada UE'nin iki F2 kaynağı vardır ve biri CSI'nindir; ayrı kaynak kuralı slota tek onay bırakırdı. Bu, tek UE'nin DL slotlarının 3/32'sini boşaltır; DL tepe hızı 0,91 katına iner ve kabul sınırı 0,9'a (13) pay kalmaz (hesap).
+  - Aynı kaynakta dört DCI'ya kadar onaya izin verilir, çünkü eksik yanıt CSI alanından anlaşılır. UE d DCI kaçırmışsa bit dizisi d bit kısadır; HARQ-ACK, SR ve CSI bu sırayla tek dizidir ([212] 6.3.1.1.3) ve kod doğrusaldır (5.3.3.3), bu yüzden gNB CSI'nin son d bitini 0 okur. Son d bit 0 değilse hiçbir DCI kaçmamıştır ve ACK kesindir.
+  - Son d bit 0 ise durum ayırt edilemez: MAC o ACK'i `Dtx` sayar, TB aynı NDI ve RV 0 ile yinelenir. Aynı okumanın CQI'si de kaymış olabilir ve `cqi_in_doubt` ile işaretlenir (2.9). Bedeli, UE'nin zaten çözdüğü bir TB'nin yeniden gönderilmesidir; kayıp olmaz. CQI 15'te hiç, rastgele CQI'de DL TB'lerinin yaklaşık %0,4'ünde görülür (benzetim, `tests/ran/grid`, 32 UE, 2·10⁶ slot).
 - **Tek başına bırakılan UL süreç ve şüpheli NDI** (karar). Bırakılan süreç hemen boştur, son NDI'si saklanır, sonraki izin yeni TB'dir ve NDI çevrilir. UE'nin tamponu ise boşalmaz: süreç 0'da Msg3, dört `NotProcessed`'dan sonra eski TB durur. UE, NDI'yi süreçte en son gördüğü değerle karşılaştırır ([321] 5.4.2.1). Bırakılan TB'nin DCI'sını almamışsa çevrilen NDI ona yeni değildir ve tampondakini yineler; `Dtx` iletim sayısına yazılmadığından süreç aynı NDI ile kilitlenirdi. Kurallar:
   1. Süreç, `Present` sonuç gelene kadar "UE bu NDI'yi biliyor" saymaz; CRC hatalı `Present` de yeter, çünkü UE izni almıştır. Bilinmiyorken tek başına bırakılan süreç şüphelidir.
-  2. Şüpheli süreçte başlayan TB tek kez iletilir. İlk sonucu `tb_ok` değilse (`Dtx` ve `NotProcessed` dahil) yinelenmez, süreç yeniden bırakılır, OLLA'ya yazılmaz; sonraki TB'de NDI yine çevrilir.
+  2. Şüpheli süreçte başlayan TB tek kez iletilir. İlk sonucu `tb_ok` değilse (`Dtx` ve `NotProcessed` dahil) yinelenmez, süreç yeniden bırakılır, OLLA'ya yazılmaz; sonraki TB'de NDI yine çevrilir. Bu arada UE, izni yineleme sayıp tamponundaki, gNB'nin hiç duymadan bıraktığı TB'yi gönderebilir. Bu geçerli bir MAC PDU'sudur, ilk kez ve bir kez teslim edilir; kayıp veya yinelenme olmaz.
   3. Şüpheyi `Present` kaldırır. `Dtx` ve `NotProcessed` kaldırmaz: UE o DCI'yı da almamış olabilir.
-  4. `timeAlignmentTimer` dolunca bırakılan UL süreçleri şüpheli değildir, çünkü UE'nin tamponları boştur ve boş tampona gelen izin her zaman yenidir. Bilgi saklanır; ardından gelen Msg3'te süreç 0, kural 1'e göre değerlendirilir. MAC sıfırlanınca iki tarafta da NDI 0'dır, şüphe yoktur.
+  4. `timeAlignmentTimer` dolunca bırakılan UL süreçlerinde de aynıdır: bilinmeyen NDI'li süreç şüphelidir. UE'nin zamanlayıcısı daha geç dolabilir (son TA komutunun onayı kaybolmuşsa UE onu daha geç başlatmıştır); o ana kadar tamponları doludur. Zamanlayıcısı dolmuş UE'de tampon boştur ve her izin yenidir, tek iletim kuralı orada yalnızca bir yinelemeyi yeni TB yapar. MAC sıfırlanınca iki tarafta da NDI 0'dır, şüphe yoktur.
   5. Bırakılan sürecin izni UE'dedir; UE o slottaki bütün UCI'sini bu PUSCH'a bindirir. L1'den o slotta PUSCH da PUCCH de istenmez, onaylar `NotProcessed` sayılır ve TB'ler yinelenir.
 
-  Sonuç (tam tarama, `tests/ran/harq`: UE izni almış/almamış, Msg3 duyulmuş/duyulmamış, zaman hizası dolmuş/dolmamış, altı izinde her kaçırma dizisi): UE'nin art arda aldığı iki izinden biri yeni TB'dir; süreç kilitlenmez.
+  Sonuç (tam tarama, `tests/ran/harq`: UE izni almış/almamış, Msg3 duyulmuş/duyulmamış, zaman hizası dolmuş/dolmamış, UE'nin tamponu dolu/boş, altı izinde her kaçırma dizisi): UE'nin art arda aldığı iki izinden biri yeni TB'dir; süreç kilitlenmez.
 - **Yayınlanmayan DL slotu:** `ErrorIndication{DlTti, LateRequest}` (`ind_dl`) ve `ErrorIndication{DlTti, SlotMissed}` (`ind_tx`) aynı anlama gelir: o slotun DCI'ları ve PDSCH'leri havaya çıkmamıştır.
   - DL süreçleri, HARQ-ACK beklenmeden hemen yeniden iletim kuyruğuna alınır: aynı NDI, RV 0; kaçan iletim sayılmaz. UE o iletimi hiç görmediğinden [214] 5.1'in onay bekleme kuralı bozulmaz.
   - O slotta verilen UL izinlerinin süreçleri, `CrcEntry` (`Dtx`) gelince ilerler; `PuschPdu` geri alınmaz.
@@ -352,6 +357,7 @@ Tek UE'de (ilk hedef) sınıf seçimi atlanır; tüm serbest PRB'ler tek UE'ye v
 
 - İki CORESET aynı sembolde örtüşür. Doluluk CCE değil REG düzeyinde tutulur.
 - Geri dönüş DCI'sı (0_0, 1_0) yalnızca ortak arama uzayındadır. Böylece C-RNTI için 3 DCI boyu oluşur: {0_0 = 1_0}, 0_1, 1_1. UE arama uzayında geri dönüş DCI'sı (`dci_sizes()`'ın `fallback_in_uss` seçeneği) yapılandırılmıyor.
+- **DCI 0_0 izni ile HARQ-ACK aynı UL slotunu paylaşmaz** (karar). 0_0'da UL DAI yoktur; UE, PUSCH'a yalnız aldığı DL DCI'lar kadar onay biti koyar ([213] 9.1.3.2). Son DCI'yı kaçırmışsa L1, beklediği bit sayısıyla hiç gönderilmemiş bir ACK okuyabilir ve TB sessizce kaybolur. Bu yüzden UE'nin onayı beklenen slota 0_0 izni (yineleme dahil) verilmez, PUSCH izni verilmiş slota da onay eklenmez (`UlGrid::pusch_free()`, `PucchAllocator::find_ack()`). 0_1 alamayan UE'de (yapılandırma geçişi, kaynak yenileme, yeniden kurma, SRS'siz) TDD periyodunun iki UL slotu ayrılır: izinler UE'nin SR'ının düştüğü slota (8 veya 9; yapılandırması bırakılmış UE'de 9), onaylar ötekine gider; ikisi de her periyotta ilerler. Yinelenen Msg4'ün onayı da SR slotuna düşmediğinden (2.6), SR'a verilen izin onun bitmesini beklemez.
 - Ortak arama uzayında 1_0, CORESET0'a (48 RB) göre 28 + 11 = 39 bittir; 0_0 bu boya sıfırla doldurulur (20 MHz'te 8, 40 MHz'te 6 bit) ([212] 7.3.1.0 adım 0). Frekans alanı kesilmez: en küçük CORESET0'da (24 RB) 1_0 37 bit, en geniş BWP'de (275 RB) 0_0 36 bittir (hesap). Kesilseydi `to_riv()` kodlanamayan aralığı reddederdi.
 - `dci/` modülü boy hesabını [212] 7.3.1.0 adımlarıyla yapar; boylar UE yapılandırması değişince bir kez hesaplanır.
 - DCI'daki zaman alanının gösterdiği liste arama uzayına bağlıdır ([214] Tablo 5.1.2.1.1-1, 6.1.2.1.1-1, 6.1.2.1.1-1A): Tip 0 ortak arama uzayında SI-RNTI ile (SIB1) varsayılan tablo A (alan 0 = satır 1); CORESET0'daki öbür ortak arama uzaylarında 1_0 ve 0_0 için, C-RNTI ile de, SIB1'deki liste (`CellConfig.pdsch_alloc`, `pusch_alloc`); 1_1 ve 0_1 için `UeL2Config`'in listeleri.
@@ -396,6 +402,11 @@ Akış nitelikleri NGAP `QosFlowLevelQosParameters`'tan gelir ([413] 9.3.1.12). 
 
 Kaynak: [23501] Tablo 5.7.4-1. AN PDB = PDB − 20 ms (hesap; CN PDB 20 ms, aynı tablo NOTE 13). Diğer standart 5QI'ler aynı tabloya eklenir; dinamik 5QI, [413] 9.3.1.18 alanlarıyla kurulur.
 
+CN PDB, bu tabloda olmayan 5QI'lerde:
+- Standart 5QI: aynı tablonun notları; 65, 69, 70'te 10 ms (NOTE 7), 84'te 5 ms (NOTE 6), 80, 85, 86'da 2 ms (NOTE 5), 82, 83 ve 87–90'da 1 ms (NOTE 4), ötekilerde 20 ms (NOTE 13). 5QI 74'ün böyle bir notu yoktur; PDB'si aynı olan 5QI 76 gibi 20 ms alınır (karar).
+- Dinamik 5QI: değeri ağ belirler ([23501] 5.7.3.4 NOTE 2). 20 ms, `delay-critical` akışta 1 ms (karar).
+- CN PDB'nin tamamını tükettiği akışta AN PDB 1 ms'dir (karar).
+
 DL ve UL yeni veri sırası:
 
 | Sınıf | Koşul | Sınıf içi sıra |
@@ -412,7 +423,7 @@ DL ve UL yeni veri sırası:
 - **Sessizlikten dönüş:** SR → izin → PUSCH en çok 5 + 5 ms (hesap: SR periyodu 10 slot, 2.2'deki en erken izin), AN PDB'nin içindedir.
 - **Kabul denetimi** (CP, NGAP kurma/değiştirme sırasında): yön başına ρ = Σ GFBR_i / R_i; R_i = UE i'nin tüm PRB'lerle o anki MCS'teki hızı (`L2Event::LinkRate`). ρ > 0,7 (karar) ise akış reddedilir: `radio-resources-not-available`. Akışın ARP'si ön alma yetkisi veriyorsa ve ön alınabilir düşük öncelikli GBR akış varsa o akış `release-due-to-pre-emption` ile bırakılır ([413] 9.3.1.19).
 - **Bildirim denetimi:** NGAP'te istendiyse; GFBR, AN PDB **veya PER**'den biri bir ortalama penceresi boyunca tutmazsa `not fulfilled`, üçü de iki pencere boyunca tutarsa `fulfilled` bildirilir ([23501] 5.7.2.4, [413] 8.2.4). PER ölçümü: DL'de atılan veya 4 iletimde teslim edilemeyen SDU oranı, UL'de PDCP SN boşluğu oranı. SLOT `GbrNotFulfilled`/`GbrFulfilled`, UP `UlPerNotFulfilled`/`UlPerFulfilled` bildirir; CP ikisini birleştirir. Akış bırakılmaz.
-- **HARQ:** ses de 4 iletim kullanır; en kötü DL gecikmesi 3 · 7 = 21 ms (hesap; 2.3) < 80 ms. Ayrı BLER hedefi gerekmez: hedef ilk iletim içindir, artık kayıp yeniden iletimlerle düşer.
+- **HARQ:** ses de 4 iletim kullanır; en kötü DL gecikmesi 3 · 7 = 21 ms (hesap; 2.3) < 80 ms. İstisna: yalnız UL'de sürekli verisi olan UE'de en çok 8 iletim, 7 · 7 = 49 ms (hesap; 2.3'teki kanıt kuralı). Ayrı BLER hedefi gerekmez: hedef ilk iletim içindir, artık kayıp yeniden iletimlerle düşer.
 - SPS ve configured grant kullanılmaz (karar): dinamik izin gecikme sınırını tutar ve PDCCH tek hücrede dar boğaz değildir.
 
 ### 2.5 Sistem bilgisi ve paging
@@ -458,17 +469,17 @@ Kararlar:
   - RA'nın hiçbir DCI'sı, bir UL slotuna izin verebilen son DL slotunda o izin için tutulan PRB'leri almaz (2.1, adım 6; karar): önce AL8, o değiyorsa AL4 denenir, o da değiyorsa sonraki slot beklenir. Ortak arama uzayının AL8 adayı 20 MHz'te CORESET'in tamamıdır; kural olmasaydı öndizi seli altında UL slotlarının %47,5'i izin alırdı, kuralla %100'ü alır (benzetim, `tests/ran/ra`, 64 yanlış öndizi). Yayının buna ihtiyacı yoktur: SIB1 ve çağrı slot 0 ve 1'dedir, diğer SI penceresinin boş ilk slotuna konur; son izin slotları TDD periyodunun 6. ve 7. slotudur (2.2).
 - `ra-ContentionResolutionTimer` = sf64. CP'nin RRCSetup'ı 5 ms içinde üretmesi beklenir (hedef); Msg4 bu yanıtla birlikte tek MAC PDU'da gider.
 - **Msg4'ün onayı kaybolursa** (karar). Msg4, onayı gelene kadar yinelenir ve onay ortak PUCCH kaynağında beklenir (2.13). UE, RRCSetup'ı en geç 10 ms'de uygular ([331] Tablo 12.1-1) ve ondan sonraki onayını kendi kaynağından gönderir ([213] 9.2.1); o slota düşen SR'ı da aynı PUCCH'e katar ([213] 9.2.5.1). gNB orada dinlemez: her yinelemenin onayı UE'nin SR slotuna düşseydi gNB onayı da SR'ı da hiç duymaz, erişim zamanlayıcı dolana kadar sürerdi. Bu yüzden RRCSetup taşıyan ilk Msg4'ten 10 ms sonra:
-  - Msg4'ün onayı, UE'nin SR veya CSI anı olan UL slotuna verilmez; yineleme, onayı başka slota düşen DL slotuna kayar. Yineleme hızı değişmez: TDD periyodunda iki UL slotu, SR ise onların yalnız birinde vardır (2.13). SR her periyotta dinlenir; ona verilen izinle gelen `tb_ok` PUSCH, Msg4'ün alındığını gösterir ve çekişmeyi kapatır.
-  - PRI, hem ortak kaynağı hem UE'nin küme 0'ında gösterdiği kaynağı boş olanlardan seçilir ve ikisi de ızgarada tutulur. Yalnız ortak olan dinlenir.
+  - Msg4'ün onayı, UE'nin SR veya CSI anı olan UL slotuna verilmez; yineleme, onayı başka slota düşen DL slotuna kayar. Yineleme hızı değişmez: TDD periyodunda iki UL slotu vardır, UE'nin SR ve CSI anları bunların hep aynı birindedir (2.13). SR her periyotta dinlenir; ona verilen izinle gelen `tb_ok` PUSCH, Msg4'ün alındığını gösterir ve çekişmeyi kapatır. Onayı 1–5 kez kaybolan UE'de (benzetim, `tests/ran/ra`) SR, 10 ms'lik andan en çok 5 slot sonra duyulur; erişim en çok 17 slotta, PUSCH'un düşeceği slotta UE'nin CSI anı varsa (o slota izin verilmez) 26 slotta = 13 ms biter.
+  - PRI, hem ortak kaynağı hem UE'nin küme 0'ında gösterdiği kaynağı boş olanlardan seçilir ve ikisi de ızgarada tutulur. Yalnız ortak olan dinlenir. Tutulmasaydı UE'nin onayı, aynı PUCCH grubunda (2.13) DL verisi olan UE'ninkiyle çakışırdı: slot başına 4 DL DCI'sında 6 ve daha çok UE varken yinelemelerin %66–91'inde (benzetim, `tests/ran/ra`; 5 UE'ye kadar 0).
   - Yeniden kurmada kural yoktur: RRCReestablishment PUCCH kaynağı vermez, UE hep ortak kaynağı kullanır (6.5).
 - UE'ye PUSCH izni verilmiş UL slotuna Msg4 onayı getirilmez ([213] 9).
-- Msg3'te C-RNTI MAC CE varsa: TC-RNTI bırakılır; çekişme, C-RNTI'ye yeni iletim için UL izni veren PDCCH ile çözülür ([321] 5.1.5). RAR izniyle gönderilen Msg3, UE'nin UL HARQ süreci 0'ının tamponuna yazılır ([321] 5.4.2.1); eski TB'nin yinelenmesi istenseydi UE, Msg3'ü yeniden gönderirdi. Bu yüzden Msg3 yanıtlanırken C-RNTI'nin yalnız UL süreç 0'ı `HarqRelease` ile bırakılır, NDI'si saklanır; öbür süreçler sürer. Bırakılan TB'nin DCI'sını UE almamış olabilir; o zaman çevrilen NDI, UE'dekiyle aynıdır ve UE izni Msg3'ün yinelenmesi sayar. Bunun için çekişmeyi çözen izin, boşta başka süreç varken süreç 0'da verilmez; süreç 0'ın ilk TB'si de tek kez iletilir, alınamazsa yerine NDI'si yine çevrilmiş yeni TB konur. UE'nin TA durumu, `timeAlignmentTimer`'ı dolmuşsa RAR'dan yeniden kurulur; sürüyorsa UE, RAR'daki TA'yı yok sayar ([321] 5.2). Bekleyen SR silinir.
+- Msg3'te C-RNTI MAC CE varsa: TC-RNTI bırakılır; çekişme, C-RNTI'ye yeni iletim için UL izni veren PDCCH ile çözülür ([321] 5.1.5). RAR izniyle gönderilen Msg3, UE'nin UL HARQ süreci 0'ının tamponuna yazılır ([321] 5.4.2.1); eski TB'nin yinelenmesi istenseydi UE, Msg3'ü yeniden gönderirdi. Bu yüzden Msg3 yanıtlanırken C-RNTI'nin yalnız UL süreç 0'ı `HarqRelease` ile bırakılır, NDI'si saklanır; öbür süreçler sürer. Bırakılan TB'nin DCI'sını UE almamış olabilir; o zaman çevrilen NDI, UE'dekiyle aynıdır ve UE izni Msg3'ün yinelenmesi sayar. Bunun için çekişmeyi çözen izin, boşta başka süreç varken süreç 0'da verilmez; süreç 0 şüpheliyse ilk TB'si de tek kez iletilir, alınamazsa yerine NDI'si yine çevrilmiş yeni TB konur (2.3, kural 2). UE'nin TA durumu, `timeAlignmentTimer`'ı dolmuşsa RAR'dan yeniden kurulur; sürüyorsa UE, RAR'daki TA'yı yok sayar ([321] 5.2). Zamanlayıcı RAR ile Msg3 arasında da dolabildiğinden ve gNB bunu göremediğinden, yanıtlanan her C-RNTI CE'li Msg3'ten sonra ilk DL TB'si TA komutu taşır (2.10). Bekleyen SR silinir.
 - RNTI ayırma: RA-RNTI en büyük değeri 1 + 13 + 14·79 + 14·80·7 + 14·80·8 = 17920 (hesap). C-RNTI/TC-RNTI kümesi 17921…65519 (0x4601…0xFFEF); çakışma olmaz. Sınırlar [321] Tablo 7.1-1 içindedir. Küme ikiye ayrılır, çünkü anahtar yenilemenin yeni C-RNTI'si SLOT'un haberi olmadan RRC mesajına yazılır (9.5, adım 1):
 
   | Aralık | Dağıtan | FIFO'ya dönüşü |
   |---|---|---|
-  | 0x4601…0xEFFF: TC-RNTI; UE'ye bağlanınca C-RNTI'si olur | SLOT | SLOT'un FIFO'suna: `RemoveUe`, RRCReject onayı, C-RNTI değişimi veya çekişme süresinin dolması |
-  | 0xF000…0xFFEF: yenilemenin C-RNTI'si (4080 değer) | CP | CP'nin FIFO'suna; SLOT'unkine hiç girmez. CP geri koyar: UE başka C-RNTI'ye geçtiyse veya yenileme iptal olduysa `ul_srb` engelinde, UE silindiyse etkin yapılandırmanın `ConfigReleased`'ında |
+  | 0x4601…0xEFFF: TC-RNTI; UE'ye bağlanınca C-RNTI'si olur | SLOT | SLOT'un FIFO'suna: `RemoveUe`, RRCReject onayı, C-RNTI değişimi veya çekişme süresinin dolması. Süre, CP `UlCcch`'yi işlerken dolmuş olabilir: sonra gelen `AddUe` veya `QuiesceBearers` TC-RNTI'yi FIFO'dan geri alır (karar). FIFO 43 519 değer uzunluğunda olduğundan (hesap: 0xEFFF − 0x4601 + 1) o arada başka UE'ye verilmiş olamaz |
+  | 0xF000…0xFFEF: yenilemenin C-RNTI'si (4080 değer) | CP | CP'nin FIFO'suna; SLOT'unkine hiç girmez. CP geri koyar: UE başka C-RNTI'ye geçtiyse veya yenileme iptal olduysa `ul_srb` engelinde, UE silindiyse etkin yapılandırmanın `ConfigReleased`'ında. O anda UE'nin tuttuklarının hepsi döner: etkin, bekleyen ve engeli okunmamış eski C-RNTI |
 
   Bırakılan RNTI en geç yeniden kullanılır (FIFO). SLOT, engeli ve `ConfigReleased`'ı yazmadan önce eski C-RNTI'nin `HarqRelease`'ini sıraya koyar. 32 UE aynı anda en çok 64 yenileme C-RNTI'si tutar (etkin + bekleyen); bir değer en az 4016 yenileme sonra geri gelir (hesap: 4080 − 64), `HarqRelease` ise birkaç slotta gider.
 - UL slotunda en çok 4 Msg3 bulunur (karar). Bir oluşumun yanıtsız öndizisi kaldıkça her RAR PDU'su BI taşır: CP'ninki, yoksa indeks 6 (80 ms, [321] Tablo 7.2-1). BI'siz her RAR PDU'su, UE'nin `PREAMBLE_BACKOFF`'unu 0'a çeker ([321] 5.1.4).
@@ -533,13 +544,14 @@ Alınan her MAC SDU, ilgili LCG'nin tahmini tamponundan düşülür; yeni BSR de
 - **OLLA:** Δ, ilk iletim sonucuna göre güncellenir: ACK: Δ += s·p/(1−p); NACK: Δ −= s. p = 0,1, s = 0,5 dB (karar). Dengede NACK oranı p olur (hesap: (1−p)·s·p/(1−p) = p·s). Yeniden iletim, `Dtx` ve `NotProcessed` OLLA'ya girmez.
 - **UL:** `CrcEntry.sinr_db` süzülür; aynı OLLA, `pusch.state = Present`, `deadline_hit = false` olan ve `PoolExhausted` bildirilmeyen ilk iletimlerin `tb_ok` değeriyle çalışır. Uzun suskunluktan sonra (> 200 ms) MCS bir kademe düşürülür (karar).
 - **Güç:** PUSCH için TPC, süzülmüş SINR hedefi ± 1 dB dışına çıkınca; PUCCH için `UciEntry.sinr_db` ile. TPC adımları [213] Tablo 7.1.1-1 ve 7.2.1'dedir. RAR TPC'si [213] Tablo 8.2-2: −6…8 dB.
-- CSI raporu periyodu 40 slot (TRS ile aynı periyot; karar), ofset 2.13'te. Aynı slotta HARQ-ACK varsa ikisi tek F2 kaynağında birleşir (`simultaneousHARQ-ACK-CSI`, [213] 9.2.5.2). `csi1.detection.state` `Present` değilse rapor yok sayılır, son CQI korunur.
+- CSI raporu periyodu 40 slot (TRS ile aynı periyot; karar), ofset 2.13'te. Aynı slotta HARQ-ACK varsa ikisi tek F2 kaynağında birleşir (`simultaneousHARQ-ACK-CSI`, [213] 9.2.5.2). `csi1.detection.state` `Present` değilse rapor yok sayılır, son CQI korunur. UE'nin DCI kaçırdığı anlaşılamayan okumada CSI bitleri kaymış olabilir (2.3; ör. 7 yerine 14 okunur): şüpheli CQI yalnız eldekinden düşükse veya art arda iki kez aynı gelirse kullanılır (karar).
 
 ### 2.10 Zaman ilerletme
 
 - Girdi: L1 `timing_offset_ns` (PUSCH, PUCCH F2). Üstel süzgeç, 100 ms (karar).
 - T_A = 31 + yuvarla(offset / 260,4 ns), 0…63 ile sınırlı; N_TA,yeni = N_TA,eski + (T_A − 31)·16·64/2^μ ([213] 4.2). MAC CE: TAG kimliği 2 bit + T_A 6 bit ([321] 6.1.3.4).
 - Komut, |offset| ≥ 1 adım olduğunda ve en geç `timeAlignmentTimer`/2'de bir gönderilir. ACK alınana kadar yeni komut üretilmez; komuttan sonra süzgeç sıfırlanır.
+- **Rastgele erişimden sonraki komut** (karar): C-RNTI CE'li Msg3 yanıtlanınca, T_A = 31 olsa da, yinelenen TB'lerden önce bir komut gönderilir ve gNB zamanlayıcısını bu komutun ACK'inden sayar, çünkü RAR'daki TA'yı yok saymış ve zamanlayıcısı ardından dolmuş UE, komut gelene kadar HARQ-ACK dahil hiçbir şey gönderemez ([321] 5.2, 5.3.2.2).
 - `timeAlignmentTimer` = ms10240 (karar). gNB aynı zamanlayıcıyı tutar. Dolunca UE, HARQ tamponlarını boşaltır ve PUCCH ile SRS'i bırakır ([321] 5.2): gNB DL/UL çizelgelemeyi keser, yalnız UL HARQ süreçlerini bırakır (`HarqRelease`; son NDI değerleri saklanır), ACK almamış DL TB'lerini tutar ve yinelenecek sayar (2.12), PDCCH emriyle RA başlatır ([212] 7.3.1.2.1). RA sonrası kaynaklar 2.6'daki yolla yeniden verilir.
 - **PDCCH emri** (karar): çekişmelidir (`ra-PreambleIndex` = 0b000000, [321] 5.1.2), C-RNTI'ye DCI 1_0 ile yazılır, 40 ms'de bir yinelenir (DRX varsa etkin zamanda; 2.11'deki döngü de 40 ms'dir). Yanıtı en çok 40 slot = 20 ms sonra gelir (hesap: 2.12'deki Msg3 toplamı, emir beklemesi olmadan). İlk emirden sonraki 40 ms'de Msg3 gelmezse `RadioLinkFailure {TimingAlignment}` yazılır; emrin sonrası 2.12'dedir.
   - **Hücrede Msg3'ü beklenen bir RA varken hiçbir UE'ye emir yazılmaz**: `RachEntry`'den o RA'nın Msg3'ünün son sonucuna kadar bekletilir. Öndizi çekişmelidir; gNB onu hangi UE'nin gönderdiğini Msg3'ten önce bilemez. Emir, C-RNTI'ye gelen bir PDCCH olduğundan Msg3'ü yoldaki UE'ye çekişmeyi yanlışlıkla çözülmüş gösterirdi ([321] 5.1.5); kurtulmuş UE'ye ikinci RA ve ikinci bir RRCReconfiguration yaptırırdı.
@@ -570,7 +582,7 @@ UE kayıp sayılır ve CP'ye `RadioLinkFailure` gider:
 
 DTX sayımı: UE'nin iletim yapması gereken her fırsat bir olaydır: `CrcEntry` (`pusch.state`), HARQ-ACK veya CSI taşıyan `UciEntry` (`harq`, yoksa `csi1`; `detection.state = Dtx` veya `crc = Fail`). `Present` olan tek olay sayacı sıfırlar. Yalnız SR taşıyan `UciEntry` sayılmaz: orada `Dtx`, negatif SR'dir (`phy.md` 3.4). `NotProcessed` hiçbir sayaca girmez; SR için de negatif sayılmaz. Anahtar yenileme beklenirken `RadioLinkFailure` üretilmez (9.5). `skipUplinkTxDynamic` yapılandırılmaz; UE her izne iletim yapar.
 
-**Kopma sürerken SLOT** (karar). İki nedende de veri çizelgelemesi durur; taşıyıcılar, yapılandırmalar ve `epoch` durur, RLC kabul kuralına uyan SDU'ları (9.5) almayı sürdürür, halkadaki komutlar uygulanır. Olay kopma başına bir kez yazılır.
+**Kopma sürerken SLOT** (karar). İki nedende de veri çizelgelemesi durur; taşıyıcılar, yapılandırmalar ve `epoch` durur, RLC kabul kuralına uyan SDU'ları (9.5) almayı sürdürür, halkadaki komutlar uygulanır. Olay kopma başına bir kez yazılır ve SRB1'in o andaki `epoch`'unu taşır (6.6).
 
 | | `Dtx`, `TimingAlignment` | `RlcMaxRetx`; `StopCell`'den sonra her UE (olaysız) |
 |---|---|---|
@@ -578,8 +590,8 @@ DTX sayımı: UE'nin iletim yapması gereken her fırsat bir olaydır: `CrcEntry
 | HARQ süreçleri, NDI | `Dtx`: ikisi de durur; C-RNTI CE'li Msg3 yanıtlanırken yalnız UL süreç 0 bırakılır (2.6). `TimingAlignment`: UL süreçleri zamanlayıcı dolarken bırakılmıştır (2.10), son NDI değerleri saklanır, kurtulunca her UL süreci yeni TB ile ve NDI çevrilerek başlar; ACK almamış DL TB'leri durur, yoldaki sonuçları eskir, kurtulunca aynı NDI ve RV 0 ile yinelenir | `HarqRelease` ile bırakılır |
 | SR | UL izniyle yanıtlanır | Yanıtsız |
 | C-RNTI CE'li Msg3 | Olağan yol (2.6) | Yanıtsız: TC-RNTI bırakılır, çekişmeyi çözecek izin yazılmaz |
-| PDCCH emri (2.10) | 40 ms'de bir, kopma bitene kadar | 40 ms'de bir, C-RNTI CE'li ilk Msg3 alınana kadar; sonra o C-RNTI'ye hiç PDCCH yazılmaz. Msg3'ten sonra 1,2 s içinde `QuiesceBearers` veya `RemoveUe` gelmezse emirler yeniden başlar |
-| Bitişi | C-RNTI CE taşıyan `tb_ok` Msg3'ün kendisi (TC-RNTI ile çizelgelenmiştir) veya SR'ye verilen izinle gelen, C-RNTI'li `tb_ok` PUSCH: `RadioLinkRecovered`; Msg3'te ardından `UlResourcesLost` (2.6). Ya da yeniden kurma veya `RemoveUe` | Yeniden kurma (`QuiesceBearers`) veya `RemoveUe` |
+| PDCCH emri (2.10) | 40 ms'de bir, kopma bitene kadar | 40 ms'de bir, C-RNTI CE'li ilk Msg3 alınana kadar; sonra o C-RNTI'ye hiç PDCCH yazılmaz. Msg3'ten sonra 1,2 s içinde `QuiesceBearers {on_arrival = false}` veya `RemoveUe` gelmezse emirler yeniden başlar |
+| Bitişi | C-RNTI CE taşıyan `tb_ok` Msg3'ün kendisi (TC-RNTI ile çizelgelenmiştir) veya SR'ye verilen izinle gelen, C-RNTI'li `tb_ok` PUSCH: `RadioLinkRecovered`; Msg3'te ardından `UlResourcesLost` (2.6). Ya da yeniden kurma veya `RemoveUe` | Yeniden kurma (`QuiesceBearers {on_arrival = false}`) veya `RemoveUe`. `on_arrival = true` olan bitirmez: yalnızca yenilemeyi hazırlar, RLC'yi sıfırlamaz |
 
 - **`TimingAlignment`'ta UL ve DL neden ayrılır:** UE zamanlayıcı dolunca bütün HARQ tamponlarını boşaltır, NDI değerlerini saklar ([321] 5.2). "Sonraki iletim ilk iletimdir" kuralı yalnız MAC sıfırlamasındadır ([321] 5.12).
   - UL: boş tamponlu sürece gelen izin, NDI aynı olsa da, yeni iletimdir ([321] 5.4.2.1). gNB eski TB'yi sürdürseydi L1, UE'nin yeni TB'sini eski LLR'lerle birleştirir, CRC tutmazdı. Bu yüzden süreçler bırakılır.
@@ -696,8 +708,9 @@ Kaynak: [322] 6.2.2, [331] 9.1.1, 9.2.1. 18 bit SN gerekçesi: AM penceresi 12 b
 - Bölütleri SO sıralı liste ile birleştirir; tüm baytlar gelince SDU sırasız olarak PDCP'ye verilir. Sıralama PDCP'dedir.
 - STATUS tetikleri: yoklama, `t-Reassembly` dolması; `t-StatusProhibit` ile sınırlı ([322] 5.3.4).
 - Yoklama geciktirmesi: P bitli PDU'nun SN'i x için, x < RX_Highest_Status veya x ≥ RX_Next + AM_Window_Size ise STATUS hemen tetiklenir; değilse bu koşul sağlanana kadar bekletilir. PDU atıldıysa hemen tetiklenir ([322] 5.3.4). Böylece sırası bozuk gelen PDU'lar için erken NACK üretilmez.
-- **Halka dolu** (`IRlcSink::on_sdu` = `false`): SDU'yu tamamlayan PDU alınmamış sayılır, durum değişkenleri ilerlemez, STATUS onu onaylamaz; eş yeniden gönderir. Onaylanıp atılsaydı SDU geri gelmezdi.
-- STATUS PDU, verilen TB boyuna sığacak kadar kurulur; sığmayan NACK'lar için ACK_SN geri çekilir.
+- **Yer yok** (halka dolu, yarım SDU sınırı dolu veya birleştirme bloğu yok): PDU alınmamış sayılır, durum değişkenleri ilerlemez, STATUS onu onaylamaz. P biti varsa STATUS yine hemen tetiklenir (karar; standart bunu pencere dışı ve yinelenen PDU için yazar, [322] 5.2.3.2.2, 5.3.4). Yanıt verilmezse eş, `t-PollRetransmit` dolunca yalnız en büyük SN'li SDU'yu yineleyebilir ([322] 5.3.3.4), eksik olanı öğrenmez ve bağlantı kalıcı durur. Halka dolu kaldıkça eşin RETX_COUNT'u artar: SRB'de yaklaşık 47 ms, DRB'de 361 ms sonra `maxRetxThreshold`'a varır (benzetim, tek yön gecikme ≤ 8 slot).
+- STATUS PDU, verilen yere sığacak kadar ve en çok 2048 B kurulur (karar). Sığmazsa ACK_SN, raporda eksik gösterilmeyen ilk eksik SDU'nun SN'idir ([322] 5.3.4). Bir slotta taşıyıcı başına en çok 8 STATUS okunur (karar); fazlası atılır, raporu kendi `t-PollRetransmit`'imiz yeniden ister.
+- **STATUS kurma bütçesi (karar):** bir slotta bütün hücrenin STATUS'ları için 6144 birim iş yapılır; birim, yazılan bir bayt veya taranan 64 SDU'luk pencere sözcüğüdür. Bütçe dolmadan başlayan rapor bitirilir; en uzunu 2048 bayt ve 2048 sözcüktür. Bütçe olmasaydı bir UE, 16 DRB'sinde birer SDU atlayarak aynı slotta 16 uzun rapor doğururdu. Sırası gelmeyen taşıyıcının STATUS'u `pending_bytes()`'ta görünmez, verisi sürer; sonraki slotta, sırasını almış olanlardan önce gelir. Böylece MAC'in sorma sırası ne olursa olsun her taşıyıcının raporu sonlu sayıda slotta çıkar. Rapor bir kez kurulur ve eksikler değişene kadar saklanır: `pending_bytes()` ile `pull_pdu()` aynı raporu kullanır. 18 taşıyıcısı da en uzun raporu borçlu olan UE'nin RLC'deki slot payı ortalama 24–40 µs, en çok 57 µs'dir (ölçüm: i7-1355U, `taskset -c 2`, OTHER öncelik, soğuk önbellek, `ran_rlc_bench --benchmark_filter=ReportsOfAUe`, 200 slot).
 
 ### 3.4 UM
 
@@ -713,7 +726,11 @@ Kaynak: [322] 6.2.2, [331] 9.1.1, 9.2.1. 18 bit SN gerekçesi: AM penceresi 12 b
 | `tx_queue` | SPSC halkadan gelen `RlcSdu` (tampon başvurusu, PDCP SN, varış zamanı) |
 | `tx_window` | SN mod kapasite ile dizinli dairesel dizi; kapasite 2'nin kuvveti, varsayılan 8192 (hesap: 13,7 bin paket/s · 0,3 s = 4122; üst kuvvet 8192) |
 | `retx_list` | (SN, SO başı, SO sonu) sabit havuzlu liste |
-| `rx_window` | Aynı dizin; girdi başına tam SDU görünümü veya bölüt listesi |
+| `rx_window` | AM_Window_Size'ın tamamı ([322] 7.2), SN başına 1 bit. Yarım SDU'lar SN sıralı ayrı listede: varlık başına en çok 64, SDU başına en çok 16 aralık (karar). Yer veya blok yoksa ve yeni SDU'dan ileride yarım SDU varsa en ilerideki bırakılır; yoksa yeni PDU alınmamış sayılır (3.3). Bırakılan SDU onaylanmamıştır, eş onu yeniden gönderir. |
+
+**Birleştirme bloklarının payı (karar):** `pkt_slot` ve `pkt_slot_large`'ın yarısı UE'lere eşit ayrılır: UE başına 4096 / 2 / 32 = 64 ve 128 / 2 / 32 = 2 blok (hesap). Öteki yarısı ilk isteyenindir; bir UE bir havuzun en çok yarısını tutar. Pay veya havuz bitince varlık, yeni SDU'dan ileride olup yeterli boyda blok tutan yarım SDU'larından sonuncusunu bırakır. Başka UE'ler ne tutarsa tutsun her UE kendi payını bulur.
+
+Hiç ilerlemeyen yarım SDU için süre sınırı yoktur (karar). AM alıcısı bölüt atmaz: `t-Reassembly` dolunca yalnızca STATUS tetiklenir ([322] 5.2.3.2.4, 5.3.4), atma yordamı yalnızca göndericidedir ([322] 5.4). Süreyle bırakmak, yavaş ama sağlam bağlantıda alınmış baytları yeniden istetir ve eşin RETX_COUNT'unu yükseltirdi. Gerekmez de: takılan SDU yalnızca kendi UE'sinin payından yer; taşıyıcı yeniden kurulunca, silinince veya UE bırakılınca (2.12) blok döner.
 
 Pencere kapasitesi AM penceresinden küçüktür; dolunca pencere durması gibi davranır ve yoklama tetiklenir. Yazılım penceresi bellek ve önbellek içindir, protokol davranışını değiştirmez.
 
@@ -759,6 +776,11 @@ SN, RLC'ye verilirken atanır. Bu nedenle süresi dolan SDU'lar SN almadan atıl
 
 Havadaki SDU sayısı Window_Size'ın altında tutulur (HFN kayması olmaz, [323] 5.2.1).
 
+**DRB başına pay (karar):** DRB'nin tuttuğu SDU sayısı (SN'siz kuyruk + RLC'nin henüz bırakmadıkları) boş yer sayısından büyükse yeni SDU atılır ve sayılır. Böylece n dolu DRB'nin her biri yerlerin 1/(n+1)'ini tutar, aynı kadarı ötekilere kalır. `pkt_up` ve `pkt_up_large` ayrı sayılır; yer sayıları 9.1'dedir.
+- Kural `discardTimer`'dan bağımsızdır; 5QI 5'in sonsuz `discardTimer`'ında da kuyruk sınırlıdır.
+- Onay bekleyenler de sayılır. RLC AM penceresi (8192 SDU, 3.5) ve en çok 2 · 77 kB doluluk, 100 baytlık pakette DRB başına 8192 + 154 000 / 107 = 9631 SDU eder (hesap); yalnızca kuyruk sınırlansaydı onay göndermeyen iki UE havuzu bitirirdi.
+- Tek dolu DRB'nin payı 14 336 / 2 + 1 = 7169 SDU'dur: 100 baytlık paketle 153,9 Mb/s'de 37 ms'lik, 1400 baytta 522 ms'lik veri (hesap).
+
 ### 4.3 Alıcı
 
 [323] 5.2.2 adımları:
@@ -766,7 +788,7 @@ Havadaki SDU sayısı Window_Size'ın altında tutulur (HFN kayması olmaz, [323
 - Önce veri + MAC-I'nin şifresi çözülür (SDAP başlığı hariç), sonra MAC-I doğrulanır ([323] 5.8, 5.9). Hata: PDU atılır, sayaç artar, CP'ye bildirilir. PDCP Control PDU şifresiz ve MAC-I'sizdir.
 - RCVD_COUNT < RX_DELIV veya tekrar → atılır.
 - COUNT = RX_DELIV'den ardışık olanlar SDAP'a verilir. `t-Reordering` ile RX_REORD ([323] 5.2.2.2).
-- Sıralama penceresi, bütün DRB'lerin paylaştığı 256 yuvalık sayfalardır; DRB başına 2^17'lik dizi 1,07 GB tutardı (hesap: 512 · 131072 · 16 B). DRB başına 2 sayfa ayrılmıştır, 256 sayfa ortaktır (1280 sayfa, 5,3 MB). Sayfa ya da kopya için blok kalmazsa eksik SDU beklenmez, RX_DELIV `t-Reordering` dolmuş gibi ilerler. Gelmiş SDU'lar kaybolmaz; eksik SDU sonra gelirse atılır.
+- Sıralama penceresi, bütün DRB'lerin paylaştığı 256 yuvalık sayfalardır; DRB başına 2^17'lik dizi 1,07 GB tutardı (hesap: 512 · 131072 · 16 B). DRB başına 2 sayfa ayrılmıştır, 256 sayfa ortaktır (1280 sayfa, 5,3 MB). Sayfa ya da kopya için blok kalmazsa eksik SDU beklenmez, RX_DELIV `t-Reordering` dolmuş gibi ilerler. Gelmiş SDU'lar kaybolmaz (istisna: bütün pencereyi atlayan UE'nin yeni SDU'su ve `close()`'da 256'dan fazlası; ikisi de sayılır); eksik SDU sonra gelirse atılır.
 
 SRB'de `t-Reordering` = sonsuz ([331] 9.2.1). DRB AM: ms80 (karar; `t-Reassembly` 35 + STATUS 10 + yeniden iletim 7 + RLC AM ikinci tur payı).
 
@@ -1038,10 +1060,10 @@ Eylemsizlik: UP thread'i son veri zamanını saniyede bir bildirir. `inactivity_
 
 1. RRCReestablishmentRequest (SRB0): eski `c-RNTI`, `physCellId`, `shortMAC-I`, neden.
 2. gNB eski bağlamı (c-RNTI, PCI) ile bulur. shortMAC-I = MAC-I'nin 16 LSB'si; girdi VarShortMAC-Input, tüm COUNT/BEARER/DIRECTION bitleri 1, anahtar eski K_RRCint ([331] 5.3.7.4, [501] 6.11).
-   Anahtar yenileme sürerken iki anahtar kümesi tutulur; istekteki `c-RNTI` hangisini seçeceğini belirler (9.5).
+   Anahtar yenileme sürerken iki anahtar kümesi tutulur; istekteki `c-RNTI` hangisini seçeceğini belirler (9.5). Eski C-RNTI ve K_gNB, yeniden kurmada da RRCReestablishmentComplete'e kadar tutulur: yanıt kaybolursa UE aynı kimlikle yeniden ister (9.5, "Yinelenen istek").
 3. Doğruysa eski UE'nin MAC bağlamı yeni C-RNTI'ye taşınır (`QuiesceBearers.rnti`, 9.5); değilse veya bağlam yoksa RRCSetup'a düşülür.
 4. K_gNB* = KDF(K_gNB; FC = 0x70, P0 = PCI, L0 = 0x0002, P1 = ARFCN-DL, L1 = 0x0003) ([501] A.11). ARFCN-DL, hedef hücrenin SSB'sinin mutlak frekansıdır ([300] 13.3): `ssb_arfcn` (örnekte 632640), taşıyıcı merkezi değil. Tek hücrede yatay türetme; NCC = 0 ([501] 6.9.2.1.1).
-5. RRCReestablishment (SRB1): `nextHopChainingCount`; yeni anahtarla bütünlüklü, şifresiz ([331] 5.3.7).
+5. RRCReestablishment (SRB1): `nextHopChainingCount`; yeni anahtarla bütünlüklü, şifresiz ([331] 5.3.7). Yinelenen isteğin yanıtı, `rrc-TransactionIdentifier` dahil, ilkiyle bayt bayt aynıdır (9.5).
 6. RRCReestablishmentComplete.
 7. RRCReconfiguration: SRB2 ve DRB'ler için `reestablishPDCP`, `reestablishRLC`; ilk yeniden yapılandırmada tam CellGroupConfig (SR, CSI, SRS kaynakları dahil).
 
@@ -1062,7 +1084,7 @@ Taşıyıcılar, istek alınır alınmaz 9.5'teki el sıkışmayla durdurulur; D
 | `Releasing` | RRCRelease gönderildi | RLC onayı / 100 ms → silinir |
 
 Kurallar:
-- Bir UE'de aynı anda en çok bir bekleyen RRC işlemi vardır. `rrc-TransactionIdentifier` 0…3 dönüşümlüdür; yanıt kimliği eşleşmezse mesaj atılır. Yeni istekler kuyruğa girer.
+- Bir UE'de aynı anda en çok bir bekleyen RRC işlemi vardır. `rrc-TransactionIdentifier` 0…3 dönüşümlüdür (istisna: yinelenen RRCReestablishment, 6.5); yanıt kimliği eşleşmezse mesaj atılır. Yeni istekler kuyruğa girer.
 - Her bekleyen durumun koruma süresi vardır (varsayılan 1 s, karar). Dolarsa UE serbest bırakılır.
 - Beklenmeyen mesaj durumu değiştirmez; sayaç + günlük.
 - **Bağlantı kopması durum değil, bayraktır** (karar): `RadioLinkFailure` UE'nin durumunu değiştirmez, bayrağı koyar ve 5 s'lik zamanlayıcıyı başlatır (2.12). Durum olsaydı, `ReconfigPending`'de kopan UE kurtulunca hangi yanıtın beklendiği bilinmezdi. `StopCell` her UE için aynısını yapar.
@@ -1077,7 +1099,11 @@ Kurallar:
   | Yeniden kurma isteği | Bayrak kalkar; yanıtı beklenen yordam 6.5'e göre yeniden başlar |
   | 5 s doldu | `UEContextReleaseRequest`; `RemoveUe` yazıldıktan sonra gelen `RadioLinkRecovered`, eski `generation` ile düşer |
 
-UE bağlamı alanları: `ue_index`, C-RNTI, kopma bayrağı ve zamanı, RAN UE NGAP ID, AMF UE NGAP ID, 5G-S-TMSI, GUAMI, AMF ilişkisi ve akış numarası, durum, RRC kuyruğu, K_gNB, NCC, NH, seçilen algoritmalar, UE güvenlik yetenekleri, radyo yetenekleri, güncel CellGroupConfig ve RadioBearerConfig, PDU oturumları (`id`, S-NSSAI, AMBR, UL TEID/adres, DL TEID, DRB'ler, QFI eşlemesi, güvenlik sonucu), UE-AMBR, PUCCH dizini u (2.13), UE başına `epoch` sayacı ve LCID başına son değeri (9.5), K_gNB başına kullanılmış `drb-Identity` kümesi (6.8.6), yenileme sürerken eski K_gNB, NCC, K_RRCint ve C-RNTI (9.5).
+- **Eskimiş kopma olayı atılır** (karar):
+  - `epoch`'u, CP'deki SRB1'in etkin `epoch`'undan eski olan `RadioLinkFailure` (mod 2^16 karşılaştırılır). SLOT onu yeniden kurmanın `QuiesceBearers`'ını okumadan yazmıştır; o komut kopmayı olaysız bitirir (2.12). Bayrak konsaydı kalkmaz, sağlam UE 5 s sonra bırakılırdı.
+  - `StopCell` yazıldıktan sonra `CellState {running = false}` okunana kadar gelen `RadioLinkFailure` ve `RadioLinkRecovered`: Stop'tan öncedir. `RadioLinkRecovered` işlenseydi bayrak kalkar, SLOT ise UE'yi yanıtsız bırakırdı.
+
+UE bağlamı alanları: `ue_index`, C-RNTI, kopma bayrağı ve zamanı, RAN UE NGAP ID, AMF UE NGAP ID, 5G-S-TMSI, GUAMI, AMF ilişkisi ve akış numarası, durum, RRC kuyruğu, K_gNB, NCC, NH, seçilen algoritmalar, UE güvenlik yetenekleri, radyo yetenekleri, güncel CellGroupConfig ve RadioBearerConfig, PDU oturumları (`id`, S-NSSAI, AMBR, UL TEID/adres, DL TEID, DRB'ler, QFI eşlemesi, güvenlik sonucu), UE-AMBR, PUCCH dizini u (2.13), UE başına `epoch` sayacı ve LCID başına son değeri (9.5), K_gNB başına kullanılmış `drb-Identity` kümesi (6.8.6), yenileme veya yeniden kurma sürerken eski K_gNB, NCC, K_RRCint ve C-RNTI (9.5).
 
 ### 6.7 UP güvenlik politikası
 
@@ -1207,15 +1233,16 @@ Aynı anahtar ve RB kimliğiyle COUNT yinelenemez; DRB'nin bırakılıp yeniden 
 - Kopma: tüm UE'ler RRCRelease ile bırakılır; 1, 2, 4 … 30 s aralıkla yeniden bağlanılır ve NG Setup yinelenir. NG SETUP FAILURE'daki `TimeToWait` beklenir.
 - **NG Setup süresi:** gNB, NG SETUP REQUEST'e 10 s içinde yanıt almazsa ilişkiyi kapatır ve 1…30 s aralığıyla yeniden bağlanır (karar). Linux 6.8 SCTP, okunmamış veri birikmişken eş yeniden başlarsa bunu bildirmeyebilir.
 - **Eşin yeniden başlaması:** eş, ilişki açıkken yeniden INIT gönderebilir ([412] 7). Aynı uçta gelen ikinci `on_connected()`, kopma ve yeni bağlantı demektir: eski durum silinir. gNB, kopmadaki gibi UE'leri bırakır ve NG Setup'ı yineler; AMF'nin yaptığı `core-network.md` 7.2'dedir.
-- **Gönderilemeyen mesaj:** ilişki açıkken `send()` `false` dönerse NGAP ilişkiyi kapatır (karar). Atılan mesaj iki ucun durumunu ayırır; yeniden kurulan ilişki ve NG Setup eşitler.
+- **Gönderilemeyen mesaj:** ilişki açıkken `send()` `false` dönerse NGAP ilişkiyi kapatır (karar). Atılan mesaj iki ucun durumunu ayırır; yeniden kurulan ilişki ve NG Setup eşitler. UE'ye ait bir mesaj kodlanamazsa yalnız o UE bırakılır: AMF'ye o bağlantı için kısmi NG RESET, RRC'ye `ContextReleaseCommand` gider (7.2).
 
 ### 7.2 Yordamlar
 
 | Yordam | [413] | Yön | İlk sürüm |
 |---|---|---|---|
 | NG Setup | 8.7.1 | gNB→AMF | Var |
-| RAN / AMF Configuration Update | 8.7.2, 8.7.3 | ↔ | Var |
-| NG Reset | 8.7.4 | ↔ | Var (tümü ve kısmi) |
+| AMF Configuration Update | 8.7.3 | AMF→gNB | Var |
+| RAN Configuration Update | 8.7.2 | — | Yok: yapılandırma süreç boyunca sabittir (`platform.md` 4.7); değişiklik yeniden başlatma ve NG Setup ister |
+| NG Reset | 8.7.4 | ↔ | Var; AMF→gNB tümü ve kısmi, gNB→AMF yalnız kısmi |
 | Error Indication | 8.7.5 | ↔ | Var |
 | AMF Status Indication | 8.7.6 | AMF→gNB | Var |
 | Overload Start / Stop | 8.7.7, 8.7.8 | AMF→gNB | Var; UE kabulünü sınırlar |
@@ -1230,9 +1257,17 @@ Aynı anahtar ve RB kimliğiyle COUNT yinelenemez; DRB'nin bırakılıp yeniden 
 | Paging | 8.5.1 | AMF→gNB | Var |
 | UE Radio Capability Info Indication | 8.14.1 | gNB→AMF | Var |
 | UE Radio Capability Check | 8.14.2 | AMF→gNB | Var (6.8.4) |
-| Handover, Path Switch, uyarı mesajları, konum | 8.4, 8.9, 8.12 | — | Yok; Error Indication |
+| Handover, Path Switch, uyarı mesajları, konum | 8.4, 8.9, 8.12 | — | Yok; Error Indication. Location Reporting Control'ün yordam kritikliği `ignore`'dur ([413] 9.4.3): yanıtsız yok sayılır |
 
 NG SETUP REQUEST içeriği: Global RAN Node ID, RAN Node Name, Supported TA List (TAC, PLMN, S-NSSAI), Default Paging DRX ([413] 9.2.6.1).
+
+INITIAL UE MESSAGE her zaman `UE Context Request` taşır (karar): AMF bununla Initial Context Setup başlatmak zorundadır ([413] 8.6.1.2) ve 6.3'teki sıra buna dayanır. `AMF Set ID` yazılmaz: yalnızca yeniden yönlendirilmiş mesajı gösterir ([413] 8.6.1.2).
+
+UPLINK NAS TRANSPORT'ta AMF UE NGAP ID zorunludur ([413] 9.2.5.3). AMF'nin ilk mesajından önce gelen UL NAS, UE başına en çok 8 mesaj bekletilir (karar); fazlası atılır ve günlüğe yazılır. Kimlik öğrenilince, o ilk mesaj işlenmeden önce sırayla gönderilir.
+
+**UE CONTEXT RELEASE REQUEST'in yanıtı** 10 s beklenir (karar; [413] 8.3.2 süre tanımlamaz). UE CONTEXT RELEASE COMMAND gelmezse gNB, AMF'ye o bağlantı için kısmi NG RESET, RRC'ye `ContextReleaseCommand` verir; ikisinin nedeni `release-due-to-ngran-generated-reason`'dır.
+
+gNB, NG RESET'i yalnız kısmi ve tek UE için gönderir: RRC, AMF komutu olmadan `context_released()` çağırınca; AMF UE NGAP ID bilinmeden `request_release()` gelince (istekte bu kimlik zorunludur, [413] 9.2.2.4); yukarıdaki 10 s dolunca. Bilinen kimlikler yazılır ([413] 8.7.4.2.2). Bütün arayüzün durumu yalnız ilişkiyle birlikte yitirilir; onu NG Setup siler ([413] 8.7.1.1).
 
 PDU SESSION RESOURCE SETUP REQUEST TRANSFER: UL NG-U UP TNL Information, PDU Session Type, QoS Flow Setup Request List zorunlu; Security Indication isteğe bağlı. Session-AMBR, listede en az bir non-GBR akış varsa bulunmak zorundadır; yoksa oturum başarısızdır ([413] 8.2.1.4). Yalnızca GBR akış varken gelirse yok sayılır ([413] 9.3.4.1). Desteklenen tipler: IPv4, IPv6, IPv4v6 (gNB için saydam). Ethernet ve Unstructured reddedilir.
 
@@ -1243,6 +1278,10 @@ Kritiklik, anlaşılmayan veya eksik IE'de ([413] 10.3.4.2, 10.3.5):
 | reject | İşlevsel istek hiç uygulanmaz | Yordamın başarısızlık mesajı; yoksa Error Indication. `Criticality Diagnostics` ile |
 | ignore and notify | IE yok sayılır, kalan içerikle yordam sürer | Yordamın yanıt mesajında `Criticality Diagnostics`; yanıtı yoksa Error Indication |
 | ignore | IE yok sayılır, yordam sürer | Yok; günlüğe yazılır |
+
+**Oturum transferindeki hata.** Setup ve Modify isteklerindeki transferin IE'lerine aynı üç değer uygulanır, ama `reject` yalnızca o oturumu düşürür: neden ve `Criticality Diagnostics` oturumun Unsuccessful Transfer'ında gider ([413] 9.3.4.16, 9.3.4.17). `ignore and notify` mesajın yanıtında bildirilir. PDU Session Resource Release'in yanıtında oturum başına başarısızlık yoktur; oradaki `reject` mesajın tamamını reddeder. Çözülemeyen transfer mesajın tamamını düşürür ([413] 10.2).
+
+**IE sırası** bozuk mesaj reddedilir ([413] 10.3.6); gevşek kip yoktur (karar). Open5GS 2.8.0 bir mesajda sıraya uymaz (`src/amf/ngap-build.c`): UE CONTEXT MODIFICATION REQUEST'i UE CONTEXT MODIFICATION FAILURE ile reddedilir.
 
 Yordamın kendisi anlaşılmazsa (`decode_aper` `unsupported` döner; 8.3) aynı üç değer zarfın kritikliğine uygulanır ([413] 10.3.4.1): `reject` → yordam Error Indication ile reddedilir; `ignore and notify` → yok sayılır, Error Indication gönderilir; `ignore` → yok sayılır. Error Indication'ın `Criticality Diagnostics`'i Procedure Code, Triggering Message ve Procedure Criticality içerir; üçü de `read_ngap_envelope()`'tan gelir. `parse_error`'da neden, aktarım sözdizimi hatasıdır ([413] 10.2).
 
@@ -1345,7 +1384,7 @@ Ortak bayraklar:
 - `asn1::Ptr<T>`: `ASN_STRUCT_FREE` çağıran sahip işaretçi. Mesaj `make`, `emplace` (isteğe bağlı alan), `choose` (CHOICE seçeneği) ve `append` (SEQUENCE OF) ile kurulur; her değer oluştuğu anda mesajındır. `choose`, `present`'ı değerden önce yazar: `present` olmadan seçenek bırakılamaz.
 - `Result<Ptr<T>> decode_uper/decode_aper(span, UnknownValues&)` veya `(span, kRejectUnknown)`; `Result<size_t> encode_…(const T&, span)`; `check_uper/check_aper(const T&)`.
 - Kısıt denetimi zorunludur: çözmeden sonra yamanın eklediği `asn_check_received_constraints`, kodlamadan önce `asn_check_constraints_with_syntax` ile. Sözdizimi RRC'de `ATS_UNALIGNED_CANONICAL_PER`, NGAP'te `ATS_ALIGNED_CANONICAL_PER`'dir. Sözdizimi almayan `asn_check_constraints`, `OCTET STRING (CONTAINING …)` içeriğini yanlış kuralla çözer ve geçerli 26 mesajın 5'ini reddeder (ölçüm). Hata ayrıntısı yalnızca günlüğe gider.
-- **Bu sürümün tanımlamadığı değer** alımda sözdizimi hatası değildir; adresiyle `UnknownValues` listesine yazılır: bilinmeyen ENUMERATED ve CHOICE, genişletilebilir kısıtın kökü dışındaki INTEGER ve SIZE. Çağıran her çözmede seçer, varsayılan yoktur: listeyi verir ya da `kRejectUnknown` ile böyle bir mesajı `parse_error` olarak reddeder. NGAP codec'i (`src/ran/ngap/codec/`) listeyi hep ister ve kök dışı kalabilen her değerin aralığını ve uzunluğunu kullanmadan önce kendisi denetler: `kRejectUnknown` geçerli bir mesajı aktarım sözdizimi hatası gibi gösterirdi (7.2). Alıcı alanı `is_unknown()` ile sorar; NGAP'te kullanılamayan değer, IE'sinin kritikliğiyle işlenir (7.2). `CONTAINING` içindekiler, içerik ayrıca çözülürken bildirilir. Gönderimde kök dışı değer hatadır. Bilinmeyen IE saklanır (`present` = `…_asn1cUnknown`); listeye yazılmaz, `kRejectUnknown` da onu reddetmez.
+- **Bu sürümün tanımlamadığı değer** alımda sözdizimi hatası değildir; adresiyle `UnknownValues` listesine yazılır: bilinmeyen ENUMERATED ve CHOICE, genişletilebilir kısıtın kökü dışındaki INTEGER ve SIZE. Çağıran her çözmede seçer, varsayılan yoktur: listeyi verir ya da `kRejectUnknown` ile böyle bir mesajı `parse_error` olarak reddeder. NGAP codec'i (`src/ran/ngap/codec/`) listeyi hep ister ve kök dışı kalabilen her değerin aralığını ve uzunluğunu kullanmadan önce kendisi denetler: `kRejectUnknown` geçerli bir mesajı aktarım sözdizimi hatası gibi gösterirdi (7.2). Alıcı alanı `is_unknown()` ile sorar; NGAP'te kullanılamayan değer, IE'sinin kritikliğiyle işlenir (7.2). Kullanılabilirlik (karar): nicelik (bit hızı, süre) ve metin (AMF adı) alanına sığıyorsa kullanılır, kod ve kimlik (5QI, öncelik, QFI, ENUMERATED) kullanılamaz. Bilinmeyen neden `unspecified` olur, UE güvenlik yeteneklerinin ilk 16 biti okunur; gNB'nin kullanmadığı alana bakılmaz. `CONTAINING` içindekiler, içerik ayrıca çözülürken bildirilir. Gönderimde kök dışı değer hatadır. Bilinmeyen IE saklanır (`present` = `…_asn1cUnknown`); listeye yazılmaz, `kRejectUnknown` da onu reddetmez.
 - **Mesajdan sonraki baytlar:** UPER'de yok sayılır (dolgu, [331] 8.5; sonraki sürümün uzantısı, [331] A.3.3). APER'de hatadır.
 - **Hata kodları:** `parse_error`: bozuk veya kısıta uymayan mesaj. `unsupported`: NGAP zarfı sağlam, yordam veya o yordamın bu mesaj tipi tanımsız; zarfı `read_ngap_envelope()` okur (`ngap_envelope.h`): Procedure Code, Triggering Message, Procedure Criticality ([413] 10.3.4.1). `no_resource`: çıkış tamponu küçük. `invalid_argument`: gönderilecek mesaj tanımına uymuyor.
 - C tipleri `rrc/` ve `ngap/` modüllerinin `codec/` alt dizini dışına çıkmaz. Oradan sonra gStack'in kendi C++ yapıları kullanılır; derleyici değişirse yalnızca `codec/` değişir.
@@ -1371,6 +1410,8 @@ Açılışta ayrılır; çalışma anında `malloc` yoktur. Bir havuzdan yalnız
 | `tb_ul` | `l1-ul` | 16384 B | 768 | 12,6 MB | L1'in çözdüğü UL TB; L1 en çok 544 tutar (`phy.md` 6.1) |
 
 `tb_dl` ve `tb_ul`'nin belleği `src/gnb`'nin ayırdığı ayrı `MappedRegion`'lardandır (`platform.md` 4.1, `phy.md` 6.5); L1 aynı bölgeleri aygıtına tanıtır.
+
+**`pkt_up`'ın paylaşımı (karar):** gönderilen SDU'lar en çok 14 336, UL sıralama kopyaları en çok 1024 blok tutar. Kalan 1024 blok (hesap: 16 384 − 14 336 − 1024), N3 ucunun okuma ve yazma grupları (32 + 32), N3'e giden paketler ve PDCP Control PDU'ları içindir. `pkt_up_large`'da gönderilen SDU'lar en çok 384 bloktur. N3 ucu, paketin sahibini bilmeden önce blok alır; havuz biterse bütün UE'lerin paketi atılır. Bunu 4.2'deki pay kuralı önler.
 
 Toplamlar hesap: blok · adet. En büyük TB: UL 40 MHz 256QAM 112648 bit = 14081 B, TB CRC ile 14084 B < 16384 (`phy.md` 1.5, 6.1).
 
@@ -1430,7 +1471,7 @@ RLC AM, SDU'yu ACK'e kadar tutar. PDCP, yeniden kurma için aynı bloğa ikinci 
 - Komut tek `epoch` ve `lcid_mask` taşır; veri, teslim ve engel mesajları `BearerId.epoch` taşır.
 
 **Kabul kuralı.** Taşıyıcı kaydında iki şey tutulur:
-- *Etkin epoch:* SLOT'ta ve CP'de taşıyıcı başına bir tane; UP'ta DRB'nin göndericisi ve alıcısı için ayrı ayrı.
+- *Etkin epoch:* SLOT'ta ve CP'de taşıyıcı başına bir tane; UP'ta DRB'nin göndericisi ve alıcısı için ayrı ayrı. **Etkin anahtar da yön başınadır.** DRB başına tek anahtar yetmez: art arda iki yeniden kurmada gönderici ikinci engeli, alıcı daha birinciyi okumuş olabilir; o zaman iki yön farklı anahtar kullanır.
 - *Bekleyen komutlar* (UP ve CP): okunmuş, engeli henüz gelmemiş `ReestablishDrb`'lerin (CP'de kendi yenilemesinin) `epoch`'u ve anahtarı. SLOT'ta yoktur; SLOT engeli bekleyen değil, yazandır.
 
 | Mesaj | Karşılaştırılan |
@@ -1462,15 +1503,22 @@ Zincir: CP birinci komutu, sonra ikinciyi yazar; ikinciyi okuyan thread mesajı 
 |---|---|---|
 | 1 | CP | `epoch`'u artırır. DRB başına `ReestablishDrb {epoch, yeni anahtar}`; `QuiesceBearers {lcid_mask = tümü, epoch, rnti = yeni C-RNTI, on_arrival = true}`; sonra RRCReconfiguration'ı eski anahtar ve eski `epoch` ile SRB1'e verir. `ul_srb` engeline kadar başka SRB SDU'su göndermez |
 | 2 | UP | `pump`'ı durdurur; N3'ten gelen SDU'lar SN'siz kuyrukta bekler. UL'yi eski anahtarla almayı sürdürür |
-| 3 | SLOT | Komutu saklar, hiçbir şeyi sıfırlamaz: eski C-RNTI'de iki yönde eski varlıklarla çalışır ve kuyruğunu boşaltır. Bu sürede `RadioLinkFailure` üretmez (DTX, `maxRetxThreshold`); UE'nin eski C-RNTI'yi bırakması olağandır, yordamı CP'nin süresi korur |
-| 4 | SLOT | C-RNTI MAC CE'si yeni C-RNTI'yi taşıyan Msg3 gelince, o MAC PDU'nun SDU'larından önce **SRB1, SRB2 ve tüm DRB'leri birlikte** geçirir: eski RNTI için `HarqRelease`, `IRlcEntity::reestablish(epoch)` (tüm haklar bırakılır, durum sıfırlanır), son `RlcStatus::Delivered`, ardından engel (`rlc_status` **ve** `ul_sdu`; SRB'de `ul_srb`). Bundan sonra eski C-RNTI'li sonuçlar atılır (2.3, `handle`) |
+| 3 | SLOT | Komutu saklar, hiçbir şeyi sıfırlamaz: eski C-RNTI'de iki yönde eski varlıklarla çalışır ve kuyruğunu boşaltır. Bu sürede `RadioLinkFailure` üretmez (DTX, `maxRetxThreshold`); UE'nin eski C-RNTI'yi bırakması olağandır, yordamı CP'nin süresi korur. RLC, `maxRetxThreshold`'dan sonra da SDU'yu yinelemeyi sürdürür; dursaydı RRCReconfiguration UE'ye hiç ulaşmaz, kopma da bildirilmediğinden UE 5 s sonra bırakılırdı |
+| 4 | SLOT | C-RNTI MAC CE'si yeni C-RNTI'yi taşıyan Msg3 gelince, o MAC PDU'nun SDU'larından önce **SRB1, SRB2 ve tüm DRB'leri birlikte** geçirir: eski RNTI için `HarqRelease`, `IRlcEntity::reestablish(epoch)` (SDU'lar bırakılır, haklar sonraki slotlarda düşer; durum sıfırlanır), son `RlcStatus::Delivered`, ardından engel (`rlc_status` **ve** `ul_sdu`; SRB'de `ul_srb`). Bundan sonra eski C-RNTI'li sonuçlar atılır (2.3, `handle`) |
 | 5 | SLOT | Yeni C-RNTI'ye yeni iletim için UL izni verir; çekişme bununla çözülür (2.6). DL, yeni C-RNTI'de ilk `tb_ok` PUSCH gelene kadar kapalıdır; o PUSCH'la bütün taşıyıcıların DL'i açılır (`resume_mask` bu kipte okunmaz) |
 | 6 | UP | Alıcı `ul_sdu` engelinde, gönderici `rlc_status` engelinde yeni anahtara geçer; iki halka ayrı olduğundan hangisinin önce geleceği belirsizdir. Komut ancak iki yön de geçince silinir ve `UpEvent::Applied` o zaman yazılır. Gönderici, onaylanmamış SDU'ları COUNT sırasıyla `pump` içinde yeniden şifreler ve yeni `epoch` ile `dl_sdu`'ya yazar; her adımda RLC doluluk hedefi (4.2) kadar iş yapar |
 | 7 | CP | `ul_srb` engelinden sonra SRB'yi yeni anahtar ve yeni `epoch` ile kullanır. Complete gelince eski anahtar kümesini siler |
 
 Halka doluysa engel taşıyıcı kaydında bekler, sonraki slotta yazılır; atılmaz. Engel yazılmadan o taşıyıcının yeni `epoch`'lu verisi yazılmaz.
 
+**Hakların bırakılması:** RLC; onay, yeniden kurma ve kapatmada SDU'ları o anda bırakır, tampon hakları sonraki slotların `tick()`'inde bütün AM varlıkları için birlikte slot başına en çok 256 düşer. Açık varlık yoksa bekler. Geç düşen hak yalnız başvuru sayacına dokunur; yük engelden sonra okunmaz. Bu sürede bir blok hem eski kayıtta hem PDCP'nin yeniden verdiği SDU'da bulunabilir; yeni SDU'ya kayıt kalmamışsa en eski hak o anda düşer. Tampon havuzları `RlcFactory`'den uzun yaşar.
+
 **RRC yeniden kurma (6.5):** aynı adımlar, şu farklarla: UE eski C-RNTI'yi bıraktığından `on_arrival = false`, `rnti` = TC-RNTI; 4. adım komut okunur okunmaz uygulanır (olağan: slot başı; uyuşmazlıkta 5. adım) ve bekleyen `on_arrival` komutunu iptal eder. UE `spCellConfig`'i bıraktığından ([331] 5.3.7.2) SLOT, UE'ye özel PUCCH, SR, CSI, SRS kaynaklarını ve DCI 0_1/1_1'i kapatır; 6.5 adım 7'nin `ReconfigureUe`'si yeniden verir. TC-RNTI'nin çekişme kaydı UE'ye bağlanır: CR CE, RRCReestablishment'ı taşıyan ilk MAC PDU'ya konur. `resume_mask` = SRB1: RRCReestablishment, engel beklenmeden yeni anahtar ve yeni `epoch` ile gider. SRB2 ve DRB'lerin DL'i 6.5 adım 7'nin Complete'iyle, `ResumeBearers {lcid_mask, epoch}` ile açılır. UL alma hiçbir durumda buna bağlı değildir.
+
+**Yinelenen istek:** RRCReestablishment UE'ye ulaşmazsa UE'nin çekişmesi çözülmez; yeni bir TC-RNTI ile, yine eski C-RNTI ve eski K_RRCint ile yeniden ister ([321] 5.1.5, [331] 5.3.7.4).
+- CP, eski K_gNB, NCC, K_RRCint ve C-RNTI'yi RRCReestablishmentComplete'e kadar saklar. İstekteki C-RNTI eskiyse taban anahtar yine eski K_gNB'dir; ilk yanıtın TC-RNTI'siyse UE yanıtı almıştır, taban K_gNB*'dır.
+- Her istek yeni bir yeniden kurmadır: `epoch` artar, `QuiesceBearers.rnti` yeni TC-RNTI'dir.
+- K_gNB* ve SRB1 COUNT'u (0) ilk yanıttakiyle aynıdır. Yanıt bu yüzden aynı `rrc-TransactionIdentifier` ile, bayt bayt aynı üretilir; yoksa aynı anahtar ve COUNT iki farklı mesajda kullanılırdı ([331] 5.3.1.2).
 
 **`t304` dolması:** UE kaynak yapılandırmaya, taşıyıcı durum değişkenleri dahil geri döner ve yeniden kurma ister ([331] 5.3.5.8.3). İstek eski C-RNTI'yi ve eski K_RRCint ile hesaplanmış `shortMAC-I`'yi taşır ([331] 5.3.7.4).
 - CP eski K_gNB, NCC, K_RRCint ve C-RNTI'yi Complete gelene kadar saklar; gelmezse T304 + T311 + 1 s = 5 s sonra UE bırakılır (hesap: 1 + 3 + 1).
@@ -1488,7 +1536,7 @@ Halka doluysa engel taşıyıcı kaydında bekler, sonraki slotta yazılır; at�
 - Başvuru sayacı atomiktir; hakkın SLOT'ta geç bırakılması yükle yarışmaz.
 
 **Köşe durumları:**
-- *Üst üste olay:* her saklı SDU, şifrelendiği anahtarın `epoch`'unu taşır. Bir yönün engeli e gelince o yön, `epoch`'u e olan komutun anahtarına geçer; daha eski bekleyen komutları atlar (iptal edilmiş yenilemenin engeli hiç gelmez). Komut, göndericinin ve alıcının etkin `epoch`'larının **küçüğü** ona ulaşınca silinir: geride kalan yön, eski `epoch`'lu verisini eski anahtarla çözmeyi sürdürür. Silinince UP, `UpEvent::Applied {epoch}` yazar; değeri bu küçük değerdir ve ondan eski komutları da kapatır. CP, bir DRB için uygulanmamış iki `ReestablishDrb` varken üçüncüsünü yazmaz; böylece UP'ta en çok 2 bekleyen anahtar bulunur (iptal edilen yenileme + yeniden kurma). UP ayrıca son 4 anahtar kümesini tutar; 4'ten eski anahtarlı SDU kalacaksa önce o yeniden şifrelenir.
+- *Üst üste olay:* her saklı SDU, şifrelendiği anahtarın `epoch`'unu taşır. Bir yönün engeli e gelince o yön, `epoch`'u e olan komutun anahtarına geçer; daha eski bekleyen komutları atlar (iptal edilmiş yenilemenin engeli hiç gelmez). Komut, göndericinin ve alıcının etkin `epoch`'larının **küçüğü** ona ulaşınca silinir: geride kalan yön, eski `epoch`'lu verisini eski anahtarla çözmeyi sürdürür. Silinince UP, `UpEvent::Applied {epoch}` yazar; değeri bu küçük değerdir ve ondan eski komutları da kapatır. CP, bir DRB için uygulanmamış iki `ReestablishDrb` varken üçüncüsünü yazmaz; böylece UP'ta en çok 2 bekleyen anahtar bulunur (iptal edilen yenileme + yeniden kurma). UP ayrıca son 4 anahtar kümesini tutar. Yeni anahtar için boş küme yoksa en az SDU'lu kümenin SDU'ları, çağrı başına sınırlı işle çözülür (MAC-I ve şifre `pump`'ta yeni anahtarla konur); bitene kadar `pump` 0 döner.
 - *Yönlerin bağı:* Durum raporu gönderilecek AM DRB'de ve ROHC'li DRB'de gönderici, kendi engelinden sonra alıcının engelini de bekler; o zamana kadar `pump` 0 döner. Rapor, yeniden kurmadan sonraki ilk PDU'dur ([323] 5.4.1) ve eski `epoch`'ta alınan son SDU'ları kapsar; ROHC nesnesi iki yönde ortaktır ve alıcının engelinde bir kez sıfırlanır.
 - *Yinelenen Msg3:* UE çekişme çözümünü kaçırıp yeni C-RNTI ile yeniden gelirse geçiş yinelenmez, yalnızca UL izni yeniden verilir.
 - *UE silme:* `UeKey.generation` değişir; gecikmiş engel ve komutlar atılır, her thread kendi haklarını bırakır.
@@ -1499,11 +1547,11 @@ Halka doluysa engel taşıyıcı kaydında bekler, sonraki slotta yazılır; at�
 
 #### 9.5.1 Durum uzayı taraması
 
-Protokol, her geçişi bir thread'in tek halka işlemi olan açık durumlu bir modelle tarandı. Modelde CP, SLOT, UP ve UE; komut, veri, durum ve olay halkaları (`UpEvent::Applied` dahil); SRB1, SRB2, iki DRB ve bunlardan birinin yerine aynı LCID ile eklenen DRB; sonlu halkalar; kayıplı ve sırasız hava vardır. `happens-before` açıkça izlenir: tüketici, sıralamayla bildiği elemanı görmek zorundadır, bilmediğini görmeyebilir. Sonuç bu yüzden x86'nın bellek sıralamasına dayanmaz, Arm'da da geçerlidir.
+Protokol, her geçişi bir thread'in tek halka işlemi olan açık durumlu bir modelle tarandı (`tests/ran/handshake_model`). Modelde CP, SLOT, UP ve UE; komut, veri, durum ve olay halkaları (`UpEvent::Applied` dahil); SRB1, SRB2, iki DRB ve bunlardan birinin yerine aynı LCID ile eklenen DRB; sonlu halkalar; kayıplı ve sırasız hava vardır. Kopma kuralları (2.10, 2.12, 6.6), rastgele erişim ve çekişme, PDCCH emri, UL kaynak yenileme (2.6), UE bırakma ve C-RNTI'lerin sahipliği de modeldedir. `happens-before` açıkça izlenir: tüketici, sıralamayla bildiği elemanı görmek zorundadır, bilmediğini görmeyebilir. Sonuç bu yüzden x86'nın bellek sıralamasına dayanmaz, Arm'da da geçerlidir.
 
-Her durumda denetlenen: yerinde şifrelemede veri yarışı; PDU'nun yanlış RLC varlığına girmesi veya yanlış anahtarla çözülmesi; aynı anahtar ve COUNT ile iki farklı SRB içeriği; çift bırakma ve sızıntı; komutu görülmemiş yeni `epoch`; kilitlenme. Tarama sonunda her durumdan "tüm olaylar bitti, tüm SDU'lar teslim edildi" durumuna yol olduğu ayrıca denetlenir.
+Her durumda denetlenen: yerinde şifrelemede veri yarışı; PDU'nun yanlış RLC varlığına girmesi veya yanlış anahtarla çözülmesi; aynı anahtar ve COUNT ile iki farklı SRB içeriği; çift bırakma ve sızıntı; komutu görülmemiş yeni `epoch`; CP'nin kopma bayrağı ile SLOT'un durumunun ayrışması; iki kez geri konan veya sahipsiz kalan C-RNTI; kilitlenme. Tarama sonunda her durumdan, yeni bir kayıp, kopma veya süre dolması gerekmeden "tüm olaylar bitti, tüm SDU'lar teslim edildi" (UE bırakıldıysa "ondan hiçbir şey kalmadı") durumuna yol olduğu ayrıca denetlenir. Silinen veya değiştirilen DRB'nin yoldaki SDU'ları aranmaz.
 
-Tam tarama (R: yenileme, K: RRC yeniden kurma, E: DRB ekleme, S: DRB silme):
+Tam tarama (R: yenileme, K: RRC yeniden kurma, E: DRB ekleme, S: DRB silme, D: DRB değiştirme, 6.8.6). DL sütunu DRB başına SDU sayısıdır:
 
 | Olaylar | DRB SDU'su (DL) | UL verisi | Durum | Geçiş |
 |---|---|---|---|---|
@@ -1515,20 +1563,82 @@ Tam tarama (R: yenileme, K: RRC yeniden kurma, E: DRB ekleme, S: DRB silme):
 | R, araya giren DL SRB1 mesajı | 1 | yok | 329 332 | 3 450 296 |
 | K | 1 + 1 | yok | 3 238 178 | 27 756 198 |
 | K | 1 | var | 758 188 | 5 550 762 |
-| K, K | 1 | yok | 1 532 412 | 11 684 664 |
-| R, R | 1 | yok | 4 392 423 | 50 276 612 |
+| K, K | 1 | yok | 1 319 502 | 10 103 963 |
+| R, R | 1 | yok | 4 065 285 | 46 703 352 |
 | S, R, E (aynı LCID) | 1 + 1 + 1 | yok | 45 653 734 | 511 542 457 |
-| R ile iç içe K | 1 | yok | 20 224 914 | 204 566 763 |
-| R, `t304` dolması | 1 | yok | 20 574 188 | 224 496 094 |
-| R, `t304` dolması, iki DL SRB1 mesajı | 0 | yok | 2 642 374 | 20 983 848 |
-| R, `t304` dolması, K | 0 | yok | 5 134 199 | 39 544 932 |
-| R, R, `t304` dolması | 0 | yok | 1 432 530 | 11 213 900 |
+| R, K | 1 | yok | 18 071 998 | 183 386 759 |
+| R, `t304` | 1 | yok | 16 054 744 | 174 579 537 |
+| R, `t304`, iki DL SRB1 mesajı | 0 | yok | 1 912 554 | 15 190 276 |
+| R, `t304`, K | 0 | yok | 3 589 913 | 27 677 964 |
+| R, R, `t304` | 0 | yok | 957 252 | 7 566 074 |
+| K, K | 0 | var | 1 828 487 | 12 830 462 |
+| R, K | 0 | var | 73 442 580 | 754 333 659 |
+| D | 1 + 1 | var | 3 337 086 | 29 018 435 |
+| D, K | 1 + 1 | yok | 3 255 233 | 25 724 241 |
+| D, R | 1 + 1 | yok | 5 109 666 | 58 596 053 |
+| R, D | 1 + 1 | yok | 2 177 093 | 23 778 510 |
+| R, gönderici alıcının engelini bekler | 1 | var | 16 845 145 | 201 556 564 |
+| K, K, gönderici alıcının engelini bekler | 1 | yok | 1 055 169 | 7 954 442 |
 
-Hepsinde ihlal 0, bitişe ulaşamayan durum 0.
+Kopma ve bırakma, her biri herhangi bir anda en çok bir kez (Dtx: 100 DTX; TA: `timeAlignmentTimer`, gNB'de veya UE'de; MaxRetx: `maxRetxThreshold`; Stop: `StopCell`; Msg4: Msg3'ün yanıtı UE'ye ulaşmaz; SR: `sr-TransMax`):
 
-**Tam taranamayan:** yenileme, iki DRB'de DL verisi (1 + 1) ve UL verisi birlikte. Tarama 14 GB bellek sınırında bitmeden durdu. Bu yapılandırma yalnızca rastgele yürüyüşle sınandı: 90 000 yürüyüş, 8,2 milyon adım; hepsi hedefe ulaştı, ihlal 0. Yürüyüş, tüm durumların gezildiğini göstermez.
+| Olaylar | Kopma | DRB SDU'su (DL) | UL verisi | Durum | Geçiş |
+|---|---|---|---|---|---|
+| D | Dtx | 1 + 1 | yok | 2 443 567 | 25 219 355 |
+| D | Stop | 1 + 1 | yok | 2 058 065 | 16 540 077 |
+| D | bırakma | 1 + 1 | yok | 1 057 541 | 9 113 169 |
+| R | Dtx | 1 | yok | 3 359 405 | 38 026 930 |
+| R | TA | 1 | yok | 2 633 078 | 26 284 670 |
+| R | MaxRetx | 1 | yok | 17 088 070 | 192 596 498 |
+| R | Stop | 1 | yok | 25 246 248 | 273 553 735 |
+| R | bırakma | 1 | yok | 6 930 758 | 73 757 159 |
+| R | Dtx | 0 | var | 11 232 789 | 127 385 502 |
+| R | bırakma | 0 | var | 24 041 896 | 248 129 611 |
+| K | Dtx | 1 | yok | 3 482 772 | 31 140 365 |
+| K | TA | 1 | yok | 2 364 920 | 15 849 886 |
+| K | MaxRetx | 1 | yok | 2 874 700 | 22 691 205 |
+| K | Stop | 1 | yok | 3 036 053 | 23 926 816 |
+| K | bırakma | 1 | yok | 2 859 028 | 23 092 672 |
+| K | Msg4 | 1 | yok | 843 155 | 6 590 953 |
+| K | Msg4 | 1 | var | 24 830 627 | 215 039 015 |
+| K | Dtx | 0 | var | 3 189 878 | 26 989 043 |
+| K | Stop | 0 | var | 2 960 026 | 20 425 583 |
+| K | bırakma | 0 | var | 1 542 811 | 10 195 472 |
+| E, K | — | 0 + 1 | var | 21 418 112 | 179 396 751 |
+| E | Dtx | 0 + 1 | yok | 11 346 | 71 035 |
+| S, K | — | 0 + 1 | yok | 865 203 | 6 414 556 |
+| S | bırakma | 0 + 1 | yok | 71 626 | 477 274 |
+| R | Dtx, Stop | 0 | yok | 12 162 764 | 104 692 442 |
+| R | Dtx, TA | 0 | yok | 709 040 | 6 327 681 |
+| R | Dtx, bırakma | 0 | yok | 2 134 378 | 18 738 858 |
+| R | MaxRetx, Stop | 0 | yok | 3 742 826 | 27 690 561 |
+| R | Stop, bırakma | 0 | yok | 14 124 161 | 112 649 169 |
+| R | `t304`, Stop | 0 | yok | 5 640 116 | 44 293 322 |
+| R | `t304`, Dtx | 0 | yok | 8 391 174 | 73 533 691 |
+| R | `t304`, bırakma | 0 | yok | 9 078 044 | 78 682 283 |
+| R | TA, SR + kaynak yenileme | 0 | yok | 6 993 342 | 56 228 476 |
+| R | Dtx, SR + kaynak yenileme | 0 | yok | 4 373 198 | 35 354 659 |
+| K | Dtx, Stop | 0 | yok | 5 352 191 | 39 346 430 |
+| K | Dtx, bırakma | 0 | yok | 4 215 919 | 30 983 625 |
+| K | Stop, bırakma | 0 | yok | 4 990 825 | 33 527 443 |
+| K | MaxRetx, Stop | 0 | yok | 2 896 835 | 18 146 129 |
+| K | Dtx, Msg4 | 0 | yok | 1 318 259 | 9 801 929 |
+| K | Stop, Msg4 | 0 | yok | 859 104 | 5 067 548 |
+| K | Dtx + kaynak yenileme | 0 | yok | 173 271 | 997 833 |
+| — | TA (iki kez), bırakma + kaynak yenileme | 0 | yok | 3 116 357 | 22 397 506 |
 
-Rastgele yürüyüş (daha büyük yapılandırmalar: 4 DRB SDU'su, 2–5 olay, 1–2 RLF, 1 `t304` dolması, araya giren 1–2 DL SRB mesajı): 270 000 yürüyüş, 112,9 milyon adım; hepsi hedefe ulaştı, ihlal 0.
+Hepsinde ihlal 0, bitişe ulaşamayan durum 0. En büyük tarama (R, K, UL verisi) 8,3 GB bellek ister.
+
+**Tam taranamayan yapılandırmalar.** Yalnızca rastgele yürüyüşle sınandılar; yürüyüş, tüm durumların gezildiğini göstermez. Her birinde 90 000 yürüyüş, hepsi hedefe ulaştı, ihlal 0:
+
+| Olaylar | DRB SDU'su (DL) | UL verisi | Tarama | Yürüyüş adımı |
+|---|---|---|---|---|
+| R | 1 + 1 | var | İlk tarayıcı 14 GB sınırında durdu | 8,1 milyon |
+| R, `t304` | 0 | var | 10 GB sınırında durdu | 9,9 milyon |
+| R, R | 0 | var | 10 GB sınırında durdu | 7,9 milyon |
+| R, Stop | 0 | var | 16 GB sınırında durdu | 11,7 milyon |
+
+Daha büyük yapılandırmalarda (4 DRB SDU'su, 2–5 olay, 1–2 K, 1 `t304` dolması, araya giren 1–2 DL SRB mesajı; yarısında kopmaların hepsi birlikte) 540 000 yürüyüş, 186,1 milyon adım: hepsi hedefe ulaştı, ihlal 0.
 
 Modelin hatayı yakaladığı, kural bilerek bozularak sınandı:
 
@@ -1544,11 +1654,27 @@ Modelin hatayı yakaladığı, kural bilerek bozularak sınandı:
 | Engel, bekleyen komutla değil etkin `epoch` ile karşılaştırılır | Engel atılır, DRB yeni anahtara geçmez |
 | Komut, ilk yönün engelinde silinir | Öteki yönün eski `epoch`'lu PDU'su yeni anahtarla çözülür |
 | 5. adımda okunan `QuiesceBearers` slot başına ertelenir | Komutu görülmemiş yeni `epoch`'lu SDU atılır |
+| Etkin anahtar DRB başına tektir | K, K'de eski `epoch`'lu UL PDU'su yanlış anahtarla çözülür |
+| `RadioLinkFailure`, `epoch` taşımaz | Bayrak yeniden kurmadan sonra kalır, sağlam UE bırakılır |
+| `StopCell`'den sonra gelen eski `RadioLinkRecovered` işlenir | CP bağlantıyı sağlam sayar, SLOT UE'yi yanıtlamaz |
+| Süresi dolmuş TC-RNTI, FIFO'dan geri alınmaz | FIFO'daki TC-RNTI UE'ye bağlanır |
+| Yinelenen RRCReestablishment yeni `rrc-TransactionIdentifier` taşır | Aynı anahtar ve COUNT ile iki farklı SRB1 mesajı |
+| Eski C-RNTI ilk istekten sonra unutulur | Yinelenen istek tanınmaz |
+| Yenileme beklenirken RLC, `maxRetxThreshold`'da durur | RRCReconfiguration UE'ye ulaşmaz, yalnız süre dolması kurtarır |
+| `QuiesceBearers {on_arrival = true}` kopmayı bitirir | Bayrak kalır, sağlam sayılan UE bırakılır |
+| `RlcMaxRetx`'ten sonra Msg3 yanıtlanır | UE yeniden kurmaz, SDU teslim edilmez |
+| `StopCell`'den sonra yenilemenin Msg3'ü yanıtlanır | Bayrak kalır, sağlam UE bırakılır |
+| `RlcMaxRetx`'te PDCCH emri Msg3'ten sonra kesilmez | UE RA'yı hep başarılı sayar, yeniden kurmaz |
+| Kesilen emir 1,2 s sonra yeniden başlamaz | RA'yı bitmiş sayan UE geri gelmez |
+| Yordam sürerken gelen `UlResourcesLost` atılır | UE'nin SR, CSI ve SRS kaynakları geri gelmez |
+| `ConfigReleased`'da yalnız etkin C-RNTI geri konur | Bekleyen yenileme C-RNTI'si sahipsiz kalır |
 
 Modelin dışında kalanlar:
 - RLC bölütleme ve pencereleri
-- `UeL2Config` havuzunun akışı (`ConfigReleased`)
-- Zamanlayıcı değerleri: süreler modellenmez, `t304` yenileme sürerken herhangi bir anda dolabilir
+- HARQ süreçleri ve NDI: TA dolunca yoldaki PUSCH geçersiz olur, yoldaki DL durur; ötesi `tests/ran/harq`'ta sınanır (2.3)
+- `UeL2Config` havuzunun akışı; `ConfigReleased` yalnız C-RNTI'leri geri vermek için vardır
+- Başka UE'ler
+- Zamanlayıcı değerleri: süreler modellenmez, `t304` yenileme sürerken herhangi bir anda dolabilir, CP UE'yi herhangi bir anda bırakabilir. 6.6'daki 1 s, 5 s ve 10 s'lik süreler ayrı bir modelle tarandı (`guard_model`)
 - DL SRB'nin RLC onayının kaybı: onay kayıpsız sayılır; yenilemenin RRCReconfiguration'ına onay hiç gelmez
 
 Bunları 13.1'deki TSan testi kapsar.
@@ -1849,7 +1975,7 @@ struct L2Event {
   enum class RlfCause : uint8_t { RlcMaxRetx, Dtx, TimingAlignment };
   struct Cell          { bool running; phy::ErrorCode error; };       // Start veya Stop'un ControlResponse'u
   struct UlCcchMessage { Rnti tc_rnti; BufferRef sdu; };              // ue = kNoUe
-  struct LinkFailure   { RlfCause cause; Lcid lcid; };                // lcid: yalnız RlcMaxRetx
+  struct LinkFailure   { RlfCause cause; Lcid lcid; uint16_t epoch; };   // lcid: yalnız RlcMaxRetx; epoch: SRB1'in SLOT'taki epoch'u (6.6)
   struct SrbDelivery   { Lcid lcid; uint16_t epoch; uint32_t pdcp_sn_up_to; };   // SRB'nin ardışık RLC onayı; SN her epoch'ta 0'dan
   struct Rate          { uint32_t dl_kbps, ul_kbps; };                // tüm PRB'lerle, güncel MCS'te; UE başına 1 s'de bir
   uint32_t seq; UeKey ue; SlotPoint slot;
@@ -1869,7 +1995,7 @@ struct L2Event {
 | Komut | SLOT'ta etkisi |
 |---|---|
 | `StartCell`, `StopCell` | MAC açılışta `CellConfig.phy`'yi `Config` ile kendisi yollar; bu komutlar Start ve Stop'u (2.1) gönderir. Sonuç `CellState`'tir. CP, NG Setup tamam ve radyo hazır olunca `StartCell` yazar |
-| `StopCell`'den sonra | HARQ durumu silindiğinden CP, her UE'yi 2.12'deki bağlantı hatası gibi işler: bağlam yeniden kurma için 5 s tutulur. SLOT'ta UE'ler 2.12'nin `RlcMaxRetx` sütunundadır, olay yazılmaz |
+| `StopCell`'den sonra | HARQ durumu silindiğinden CP, her UE'yi 2.12'deki bağlantı hatası gibi işler: bağlam yeniden kurma için 5 s tutulur. SLOT'ta UE'ler 2.12'nin `RlcMaxRetx` sütunundadır, olay yazılmaz. CP, `CellState {running = false}`'a kadar gelen `RadioLinkFailure` ve `RadioLinkRecovered`'ı atar (6.6) |
 | `SetAdmission` | RA'yı açar, kapatır; RAR'a BI ekletir. İlkine kadar RA kapalıdır; yeni UE almamak için kullanılmaz (2.6) |
 | `SetMib`, `SetSystemInfo` | Önceden kodlanmış ileti. `at_next_period = true` ise SLOT, değişiklik periyodunun sonuna kadar her PO'da Short Message yayınlar ve periyot sınırında yeni içeriğe geçer; sınıra `defaultPagingCycle`'dan az kaldıysa duyuru sonraki periyodun başında başlar, içerik onun sonunda geçer. Bu arada gelen değişiklik aynı sınırda geçer (6.1) |
 | `Page` | Verilen PF'de PCCH iletisini yayınlar (2.5) |
@@ -2041,7 +2167,7 @@ class IRlcEntity {                                                    // um, am
   virtual void     tick(SlotPoint) noexcept = 0;
   virtual uint32_t discard_expired(uint32_t now_us) noexcept = 0;     // UM: süresi dolanı atar, Delivered sayar; dönüş: atılan sayısı (3.4). AM: 0
   virtual void     reconfigure(const RlcConfig&) noexcept = 0;        // mode ve sn_bits değişmez
-  virtual void     reestablish(uint16_t epoch) noexcept = 0;          // tüm tampon haklarını bırakır (9.5)
+  virtual void     reestablish(uint16_t epoch) noexcept = 0;          // SDU'lar bırakılır, haklar sonraki slotlarda düşer (9.5)
 };
 class IRlcFactory {                                                   // varlıklar açılışta ayrılır: max_ue · kMaxLc
  public:
@@ -2241,10 +2367,15 @@ class IIntegrity {
 
 - `ISctpHandler`'ın her çağrısında `send()` ve `close()` serbesttir. Ucu yalnızca `on_closed()` yıkabilir; `on_connected()` ve `on_message()` içinde yıkmak veya `on_readable()` çağırmak `GSTACK_ASSERT`'tir.
 - `close()`'un istisnası: eşin birden çok pakete bölünmüş bir mesajı yarım gelmişse çekirdek ilişkiyi ABORT ile keser ve henüz ulaşmamış mesajlar kaybolur.
+- `Ngap(const CellConfig&, const NgapConfig&, std::function<void(int fd)> watch)`: `watch` her yeni ilişkide çağrılır, tanıtıcı seviye tetikli `epoll`'a eklenir, kapanan kendiliğinden çıkar. `set_rrc()` ilk `tick()`'ten önce. `on_readable()`: EPOLLIN, EPOLLERR, EPOLLHUP. `tick(now_us)`: bağlanma ve yanıt süreleri; süre, başlatılmasından sonraki ilk `tick()`'ten sayılır. `IRrc::on_ngap()` yalnız bu ikisinin içinden çağrılır.
+- K_gNB'nin her kopyasını onu tutan modül işi bitince siler; `NgapToRrc`'dekini `on_ngap()` dönünce NGAP siler.
 - Uçları `src/common/sctp/sctp.h` kurar: istemci `sctp_connect(local_address, address, port, streams = 33)`, sunucu `SctpListener::create(address, port, streams = 33)` ve `accept()`.
 - `ran-slot` döngüsü yalnızca `IPhyPort`'u kullanır: `wait` → `poll` boşalana kadar (`Crc`, `RxData`, `Uci`, `Control`, `Error`, `Rach`; `Error` içinde `LateRequest`, `SlotMissed`, `PoolExhausted`, `InvalidPdu`) → `send_dl`, `send_ul` → `yield`. Sahte L1 aynı sınıfı gerçekler.
 - Paket başına çağrılan `ICipher`/`IIntegrity`, DRB kurulurken somut tipe bağlanır (`std::variant` + toplu çağrı); sanal çağrı toplu iş başına birdir.
 - RLC varlıkları açılışta ayrılır; `AddUe` ve `ReconfigureUe` slot yolunda bellek ayırmaz (`platform.md` 8.2).
+- `IRlcFactory`'yi `src/ran/rlc/rlc_factory.h`'deki `RlcFactory(const RlcSizes&, BufferPool& assembly, BufferPool& assembly_large, IRlcFactory* um = nullptr)` gerçekler. Havuzlar `pkt_slot` ve `pkt_slot_large`'dır. `um`, UM varlıklarını veren fabrikadır: UM isteyen `open()` ve onun `close()`'u ona gider; verilmezse UM için `open()` `nullptr` döner. AM varlıklarının ortak durumu (DL SDU kayıtları, blok payları, STATUS bütçesi) fabrikadadır.
+- `RlcSizes` (varsayılan): `entities` (max_ue · kMaxLc = 576), `am_window` (8192, 3.5; 2'nin kuvveti), `dl_sdus` (DL SDU taşıyabilen bütün bloklar: `pkt_up`, `pkt_up_large`, `pkt_cp`, `pkt_cp_large`; 16384 + 512 + 1024 + 64 = 17984), `assembly_blocks` (4096) ve `assembly_large_blocks` (128): verilen iki havuzun blok sayısı, `src/gnb` havuzları kurduğu yapılandırmadan doldurur; havuz belleği bu sayılardan küçükse kurucu `GSTACK_ASSERT` ile düşer.
+- `TxFill`, değer değiştiyse veya son bildirimden beri `push_sdu()` çağrıldıysa (değer aynı olsa da) `tick()`'te bildirilir; halka doluysa sonraki slotta yinelenir. `pending_bytes()`, pencere durmuşken yeni veriyi saymaz.
 
 ---
 
@@ -2420,7 +2551,7 @@ Koşul: i7-1355U, çekirdek 6.8.0-149-generic, `taskset -c <cpu>` ile tek çekir
 | AES-CMAC | `openssl speed -cmac aes-128-cbc -bytes 1400 -seconds 1` | CPU 0: 2,2 GB/s; CPU 6: 1,3 GB/s |
 | Kendi NEA ve NIA çekirdekleri | `g++ 11.4 -std=c++20 -O3 -march=x86-64-v3 -mtune=alderlake`; makinede başka ağır iş yokken `taskset -c 2` (P), `-c 7` (E); 200 paketlik 200 grubun ortancası; saat `scaling_cur_freq`; aynı koşuda OpenSSL EVP CTR ve `CMAC_Init(ctx, NULL, …)` | OpenSSL ile 20 000 rastgele pakette (9000 B'ye kadar) 0 fark; süreler 4.4'te. NIA2 4'lü grup, 1400 B, paket başına: P 340, E 493 ns. 64 / 300 / 1400 B: NEA1 P 228 / 494 / 1727, E 364 / 808 / 2557 ns; NIA1 P 196 / 270 / 492, E 319 / 425 / 722 ns |
 | OpenSSL CMAC kullanım biçimleri | `g++ -O2 -std=c++20 -lcrypto`; `taskset -c 2`, `-c 7`; 20 000 paket × 15 yineleme, 3 koşu, en iyi değer; 64 / 300 / 1400 B | P: `CMAC_Init(ctx, NULL, …)` 118 / 266 / 888 ns, `EVP_MAC_init` yalnız anahtarla 275 / 464 / 1102 ns, `EVP_MAC_CTX_dup` 222 / 382 / 1018 ns, `EVP_MAC_init` anahtar + parametreyle 515 / 749 / 1389 ns. E: 153 / 360 / 1265, 383 / 557 / 1318, 328 / 495 / 1259, 763 / 937 / 1695 ns. Dördünün çıktısı aynı |
-| 9.5 durum uzayı taraması | C++ açık durumlu model, `g++ -O3`; tüm erişilebilir durumlar, sonra ters erişim | 9.5'teki tablolar |
+| 9.5 durum uzayı taraması | `tests/ran/handshake_model`: `handshake_scan --table base`, `more`, `links`, `pairs`; `--table walks --seed 1`, `2`, `3` | 9.5.1'deki tablolar |
 | `ran/api` başlıkları (10) | `src/ran/api`, `tests/ran/api/api_test.cpp`'deki `static_assert`'ler; `g++` 11.4, `clang++` 14 ve `aarch64-linux-gnu-g++`, `-Werror` | Uyarı 0. Boylar (`GSTACK_BUFFER_CHECK` = 0): `RlcSdu`, `RlcRxSdu` 32, `RlcStatus` 16, `L2Command` 40, `L2Event` 48, `UpCommand` 88, `UpEvent` 36, `UeL2Config` 1888, `UeConfigPool` 246 080 B |
 | `handle` eşlemesinin modeli (2.3) | `python3`, tam tarama: 6 TB, 4 kayıt | 55 203 durum, 143 357 geçiş, ihlal 0 |
 | NIA2 vektörleri | [401] C.2 küme 2, 5, 8 (bayt hizalı) | 3/3 doğru |
