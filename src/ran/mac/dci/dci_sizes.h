@@ -23,6 +23,7 @@
 //   - none of the parameters by which Releases 16 and 17 add or widen fields: priorityIndicatorDCI,
 //     minimumSchedulingOffsetK0 and K2, harq-ProcessNumberSizeDCI, the time domain allocation lists
 //     ForMultiPDSCH and ForMultiPUSCH, and all others that 7.3.1.1.2 and 7.3.1.2.2 name
+// tests/ran/dci_rrc reads this back from the messages that rrc/codec encodes.
 // RRC encodes txConfig and the SRS resource only if UeL2Config::srs.enabled. Without it 0_1 has a
 // size here, but the UE must not be scheduled with it (TS 38.214 V17.16.0 6.1.1).
 namespace gstack::ran {

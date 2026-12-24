@@ -1,0 +1,46 @@
+# gNB with a cell of 40 MHz in band n78 (docs/platform.md 4.7, docs/ran-protocols.md 6.1).
+# PLMN 001/01 is the one for tests; the values of the core are in configs/core/core.yaml.
+host_plan: configs/host/i7-1355u.yaml
+realtime: strict                  # strict | relaxed | off
+l1_backend: cpu                   # cpu | cuda
+radio:
+  config: configs/radio/b206mini.yaml
+  time: realtime                  # realtime | stepped
+
+cell:
+  band: 78
+  scs_khz: 30
+  bandwidth_mhz: 40
+  dl_carrier_center_arfcn: 632628 # 3489.42 MHz, also the UL
+  gscn: 7839                      # SSB at 632640; without it the one next to the centre
+  coreset0_index: 12              # 10, 11 or 12 here; without it the largest that fits
+  phys_cell_id: 1
+  plmn: { mcc: "001", mnc: "01" }
+  tac: 1
+  cell_id: 1                      # follows ngap.gnb_id in the NR Cell Identity
+  slices:
+    - { sst: 1 }
+  max_ue: 32
+  # Mean power of the whole carrier at the antenna port, as measured. A wrong value shifts the
+  # path loss that the UE computes and with it its transmit power.
+  tx_power_dbm: 0
+  ul_max_cb_per_slot: 14
+  sib2: { enabled: false }        # for phones that do not camp on a cell without SIB2
+
+ngap:                             # N2
+  local_address: 127.0.0.2        # of one interface; 0.0.0.0 is refused
+  amf_address: 127.0.0.1
+  amf_port: 38412
+  gnb_id: 1
+  gnb_id_bits: 22
+  ran_node_name: gstack-gnb
+
+n3:
+  address: 127.0.0.2              # not the address of the UPF, which has the same port
+
+security:
+  ciphering_order: [NEA2, NEA1, NEA0]
+  integrity_order: [NIA2, NIA1]
+
+rrc:
+  inactivity_timer_ms: 10000
