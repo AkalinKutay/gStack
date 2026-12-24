@@ -1,7 +1,11 @@
 #include "common/types.h"
 
 #include <gtest/gtest.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
 
+#include <csignal>
+#include <cstdio>
 #include <cstring>
 #include <ranges>
 #include <span>
@@ -107,6 +111,20 @@ TEST(AssertDeathTest, HandlerRunsOnceThenAborts) {
   };
   EXPECT_EXIT(fail_in_handler(), testing::KilledBySignal(SIGABRT),
               "handler\\(2 < 1\\) .*fatal: 1 > 2");
+}
+
+// Every test program starts with a core limit of 1 byte (cmake/test_core_limit.cpp).
+TEST(AssertDeathTest, StartsNoCrashReporter) {
+  const auto fail = [] {
+    rlimit limit{};
+    getrlimit(RLIMIT_CORE, &limit);
+    std::fprintf(stderr, "core limit %lu, ", limit.rlim_cur);
+    GSTACK_ASSERT(2 < 1);
+  };
+  const auto aborted_without_dump = [](int status) {
+    return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT && !WCOREDUMP(status);
+  };
+  EXPECT_EXIT(fail(), aborted_without_dump, "core limit 1, .*fatal: 2 < 1");
 }
 
 }  // namespace

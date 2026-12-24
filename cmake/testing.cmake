@@ -78,8 +78,9 @@ function(gstack_add_test name)
     message(STATUS "${name}: no sources yet")
     return()
   endif()
-  _gstack_add_test_executable(${name} SOURCES ${arg_SOURCES}
-                              LINK ${arg_DEPS} ${arg_REQUIRES} GTest::gtest_main)
+  _gstack_add_test_executable(${name}
+    SOURCES ${arg_SOURCES} ${PROJECT_SOURCE_DIR}/cmake/test_core_limit.cpp
+    LINK ${arg_DEPS} ${arg_REQUIRES} GTest::gtest_main)
 
   set(modes default)
   if(arg_SIMD)
@@ -100,6 +101,10 @@ function(gstack_add_test name)
     endif()
     set_tests_properties(${test} PROPERTIES
       LABELS ${arg_LABEL} TIMEOUT ${arg_TIMEOUT} ENVIRONMENT "${environment}")
+    # qemu writes a core file of 1 byte per death test into the working directory; not into this one.
+    if(CMAKE_CROSSCOMPILING)
+      set_tests_properties(${test} PROPERTIES WORKING_DIRECTORY /)
+    endif()
   endforeach()
 endfunction()
 
