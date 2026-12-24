@@ -8,6 +8,7 @@
 #include "common/crypto/cipher.h"
 #include "common/crypto/integrity.h"
 #include "common/crypto/kernels.h"
+#include "tests/bench/iterations.h"
 
 namespace gstack::crypto {
 namespace {
@@ -21,8 +22,7 @@ Key128 bench_key() {
 }
 
 void set_bytes(benchmark::State& state, int64_t packets_per_iteration) {
-  state.SetBytesProcessed(static_cast<int64_t>(state.iterations()) * packets_per_iteration *
-                          state.range(0));
+  state.SetBytesProcessed(bench::iterations(state) * packets_per_iteration * state.range(0));
 }
 
 template <class Cipher, class Kernels>

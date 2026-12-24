@@ -18,6 +18,11 @@ namespace {
 
 using test::PacketStream;
 
+// Not decltype(&std::fclose): glibc 2.39 gives fclose attributes, which g++ drops with a warning.
+struct CloseFile {
+  void operator()(std::FILE* file) const { std::fclose(file); }
+};
+
 // COUNT || BEARER || DIRECTION || 0^26, built without the code under test.
 std::vector<uint8_t> prefix(const PacketStream::Packet& packet) {
   return {static_cast<uint8_t>(packet.count >> 24),
@@ -97,8 +102,7 @@ TEST(OpenSsl, RecordedReferenceIsCurrent) {
 
   // NOLINTNEXTLINE(concurrency-mt-unsafe): single-threaded test
   if (const char* path = std::getenv("GSTACK_WRITE_REFERENCE"); path != nullptr) {
-    const std::unique_ptr<std::FILE, decltype(&std::fclose)> file(std::fopen(path, "w"),
-                                                                  std::fclose);
+    const std::unique_ptr<std::FILE, CloseFile> file(std::fopen(path, "w"));
     ASSERT_NE(file, nullptr);
     std::fprintf(file.get(),
                  "// Written by openssl_test with GSTACK_WRITE_REFERENCE; do not edit.\n\n"

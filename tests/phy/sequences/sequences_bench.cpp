@@ -8,6 +8,7 @@
 #include "phy/sequences/low_papr.h"
 #include "phy/sequences/pucch_hopping.h"
 #include "phy/sequences/zadoff_chu.h"
+#include "tests/bench/iterations.h"
 
 namespace {
 
@@ -33,7 +34,7 @@ void gold_scramble(benchmark::State& state) {
     phy::gold_scramble(kInit, 0, n_bits, bits.data());
     benchmark::ClobberMemory();
   }
-  state.SetBytesProcessed(static_cast<int64_t>(state.iterations() * bits.size()));
+  state.SetBytesProcessed(bench::iterations(state) * static_cast<int64_t>(bits.size()));
 }
 BENCHMARK(gold_scramble)->Arg(108)->Arg(216)->Arg(432)->Arg(864)->Arg(53'856)->Arg(111'936);
 

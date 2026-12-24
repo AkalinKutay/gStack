@@ -8,7 +8,8 @@
 namespace gstack::ims_client {
 namespace {
 
-std::string quoted(std::string_view text) {
+// Not named quoted: for a std::string argument, lookup would also find std::quoted and prefer it.
+std::string json_string(std::string_view text) {
   std::string out = "\"";
   for (const char c : text) {
     if (c == '"' || c == '\\') {
@@ -27,19 +28,19 @@ std::string quoted(std::string_view text) {
 
 void EventLog::emit(std::string_view name, std::initializer_list<Field> fields) const {
   const std::chrono::duration<double> elapsed = timers_.now() - start_;
-  std::string line = fmt::format(R"({{"t":{:.3f},"event":{})", elapsed.count(), quoted(name));
+  std::string line = fmt::format(R"({{"t":{:.3f},"event":{})", elapsed.count(), json_string(name));
   for (const Field& field : fields) {
-    line += fmt::format(",{}:", quoted(field.key));
+    line += fmt::format(",{}:", json_string(field.key));
     std::visit(
         [&line](const auto& value) {
           using T = std::decay_t<decltype(value)>;
           if constexpr (std::is_same_v<T, std::string>) {
-            line += quoted(value);
+            line += json_string(value);
           } else if constexpr (std::is_same_v<T, std::vector<std::string>>) {
             line += '[';
             for (const std::string& item : value) {
               if (line.back() != '[') line += ',';
-              line += quoted(item);
+              line += json_string(item);
             }
             line += ']';
           } else if constexpr (std::is_same_v<T, double>) {

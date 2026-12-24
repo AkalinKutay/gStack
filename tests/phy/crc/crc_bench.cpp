@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "phy/crc/kernels.h"
+#include "tests/bench/iterations.h"
 
 namespace {
 
@@ -27,7 +28,7 @@ void remainder(benchmark::State& state, const CrcKernels* kernels) {
     benchmark::DoNotOptimize(
         gstack::phy::detail::crc(*kernels, CrcType::Crc24B, data.data(), size * 8));
   }
-  state.SetBytesProcessed(static_cast<int64_t>(state.iterations()) * state.range(0));
+  state.SetBytesProcessed(gstack::bench::iterations(state) * state.range(0));
 }
 
 [[maybe_unused]] const bool registered = [] {

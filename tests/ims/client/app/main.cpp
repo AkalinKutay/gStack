@@ -189,6 +189,11 @@ int fail_start(const Error& error) {
   return 2;
 }
 
+// Not decltype(&std::fclose): glibc 2.39 gives fclose attributes, which g++ drops with a warning.
+struct CloseFile {
+  void operator()(std::FILE* file) const { std::fclose(file); }
+};
+
 int run(const char* config_path, const char* trace_path) {
   Result<ClientConfig> loaded = load_config(config_path);
   if (!loaded) return fail_start(loaded.error());
@@ -198,8 +203,8 @@ int run(const char* config_path, const char* trace_path) {
     if (!address) return fail_start(address.error());
     config.address = address.value();
   }
-  std::unique_ptr<std::FILE, decltype(&std::fclose)> trace(
-      trace_path != nullptr ? std::fopen(trace_path, "we") : nullptr, &std::fclose);
+  std::unique_ptr<std::FILE, CloseFile> trace(trace_path != nullptr ? std::fopen(trace_path, "we")
+                                                                    : nullptr);
   if (trace_path != nullptr && !trace) return fail_start(socket_error(trace_path, errno));
 
   EventLoop loop;

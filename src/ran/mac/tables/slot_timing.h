@@ -18,10 +18,10 @@ inline constexpr uint8_t kMaxK1 = 8;  // dl-DataToUL-ACK is {1 ... 8}, as in DCI
 inline constexpr uint8_t kNoRow = 0xFF;
 
 struct DlSlotTiming {
-  uint8_t pdsch_row;  // of CellConfig.pdsch_alloc: the longest that fits; kNoRow: no DL data
+  uint8_t pdsch_row = 0;  // of CellConfig.pdsch_alloc: the longest that fits; kNoRow: no DL data
   // The K1 the scheduler uses: UL slots get equal shares of the DL slots and a later PDSCH is never
   // acknowledged before an earlier one (TS 38.214 V17.16.0 5.1). 0: no HARQ feedback is possible.
-  uint8_t k1;
+  uint8_t k1 = 0;
   StaticVector<uint8_t, kMaxK1> k1_values;       // all that leave the UE enough time
   StaticVector<uint8_t, kMaxK1> k1_values_msg4;  // the same for the PDSCH of Msg4
   // Rows of CellConfig.pusch_alloc: for a grant in DCI format 0_0 or 0_1 in this slot
@@ -37,9 +37,9 @@ struct UlSlotTiming {
 };
 
 struct SlotTiming {
-  uint8_t period_slots;
+  uint8_t period_slots = 0;
   std::array<DlSlotTiming, kSlotsPerFrame> dl;
-  std::array<UlSlotTiming, kSlotsPerFrame> ul;
+  std::array<UlSlotTiming, kSlotsPerFrame> ul{};
 
   GSTACK_RT const DlSlotTiming& dl_at(SlotPoint slot) const noexcept {
     return dl[size_t{slot.slot} % period_slots];

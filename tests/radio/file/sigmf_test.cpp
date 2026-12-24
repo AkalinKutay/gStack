@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -169,7 +168,8 @@ TEST_F(SigmfTest, NumbersAreWrittenWithoutLoss) {
   write_data(4);
   ASSERT_TRUE(write_metadata(dir_ + "/x", 23'040'000, 3'489'420'000.5, 0));
   std::ifstream file(dir_ + "/x.sigmf-meta");
-  const std::string text{std::istreambuf_iterator<char>(file), {}};
+  std::string text;
+  std::getline(file, text, '\0');  // the whole file
   EXPECT_NE(text.find("\"core:sample_rate\": 23040000,"), std::string::npos) << text;
   EXPECT_NE(text.find("\"core:frequency\": 3489420000.5"), std::string::npos) << text;
 }

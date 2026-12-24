@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <new>
 #include <type_traits>
 
 #include "common/types.h"
@@ -17,7 +18,9 @@ namespace gstack::detail {
 template <class T>
 class RingSlot {
  public:
-  void write(const T& value) noexcept { std::memcpy(bytes_, &value, sizeof(T)); }
+  // launder(): g++ 13 derives the address from the first member of the ring, an atomic index, and
+  // takes the write for one behind that member.
+  void write(const T& value) noexcept { std::memcpy(std::launder(bytes_), &value, sizeof(T)); }
   void read(T& value) const noexcept { std::memcpy(&value, bytes_, sizeof(T)); }
 
  private:

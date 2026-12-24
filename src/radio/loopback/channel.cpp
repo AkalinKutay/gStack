@@ -63,7 +63,9 @@ Factor to_factor(int64_t re, int64_t im) noexcept {  // kGainBits
   re = std::clamp(re, -kLimit, kLimit);
   im = std::clamp(im, -kLimit, kLimit);
   const auto largest = static_cast<uint64_t>(std::max(std::abs(re), std::abs(im)));
-  const int excess = std::max(0, static_cast<int>(std::bit_width(largest)) - kMantissaBits);
+  // Not bit_width(): g++ 11 and 13 return different types.
+  const int width = 64 - std::countl_zero(largest);
+  const int excess = std::max(0, width - kMantissaBits);
   return {static_cast<int32_t>(round_shift(re, excess)),
           static_cast<int32_t>(round_shift(im, excess)), kGainBits - kSumBits - excess};
 }
