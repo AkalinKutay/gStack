@@ -35,7 +35,8 @@ class Udm {
  public:
   virtual ~Udm() = default;
   // Does not return before the SQN is on disk. not_found: no such subscriber; also the errors of
-  // deconceal(): #9. Any other error, io_error if the SQN cannot be written: #22.
+  // deconceal(): #9. Any other error, io_error if the SQN cannot be written: #22 to an
+  // authenticated UE, whose reject is protected; any other connection is released without a reject.
   virtual Result<HomeAuthVector> get_auth_vector(const SuciOrSupi&, std::string_view snn,
                                                  const std::optional<ResyncInfo>&) = 0;
   virtual Result<AmSubscription> am_data(const Supi&) = 0;

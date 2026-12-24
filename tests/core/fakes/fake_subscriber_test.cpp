@@ -164,6 +164,22 @@ TEST_F(FakeSubscriberTest, AuthenticationSucceedsOnceWithTheRightAnswer) {
                                                    "Ausf.confirm", "Ausf.confirm"}));
 }
 
+// core-network.md 8.2: a context belongs to its AuthCtxId, whatever others the subscriber has.
+TEST_F(FakeSubscriberTest, ContextsOfOneSubscriberAreIndependent) {
+  std::vector<AuthCtxId> contexts;
+  contexts.reserve(5);
+  for (int i = 0; i < 5; ++i) {
+    contexts.push_back(ausf_.authenticate(conceal(kSupi, kHome), kSnn, {}).value().ctx);
+  }
+  EXPECT_EQ(ausf_.running(), 5U);
+  ausf_.abandon(contexts.at(3), AbandonReason::connection_lost);
+  EXPECT_FALSE(ausf_.confirm(contexts.at(1), ausf_.res_star(contexts.at(0))));
+  for (const size_t i : {size_t{4}, size_t{0}, size_t{2}}) {
+    EXPECT_TRUE(ausf_.confirm(contexts.at(i), ausf_.res_star(contexts.at(i))));
+  }
+  EXPECT_EQ(ausf_.running(), 0U);
+}
+
 TEST_F(FakeSubscriberTest, FailedAuthentications) {
   const AuthCtxId wrong = ausf_.authenticate(kSupi, kSnn, {}).value().ctx;
   EXPECT_EQ(ausf_.confirm(wrong, {}).error().code, Errc::permission_denied);
