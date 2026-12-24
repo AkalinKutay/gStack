@@ -1,0 +1,2 @@
+gstack_add_test(phy_sequences_test DEPS gstack_phy)
+gstack_add_bench(phy_sequences_bench DEPS gstack_phy)
