@@ -553,14 +553,28 @@ Derleme, `scripts/ims/build_kamailio.sh` ile:
 git fetch --depth 1 https://github.com/kamailio/kamailio <commit>
 git apply scripts/ims/patches/*.patch
 cmake -S <kaynak> -B <derleme> -DCMAKE_BUILD_TYPE=Release -DBUILD_DOC=OFF \
-      -DCMAKE_INSTALL_PREFIX=/opt/gstack/kamailio-<commit ilk 10 hane>-<yama özeti ilk 8 hane> \
+      -DCMAKE_INSTALL_PREFIX=/opt/gstack/kamailio/<commit ilk 10 hane>-<yama özeti ilk 8 hane> \
       -DMODULE_GROUP_NAME=" " -DINCLUDE_MODULES="<28 modül>"
 make -C <derleme> -j$(nproc) all && make -C <derleme> install
 ```
 
-- Betik, alınan ağacın commit değerini sabitle karşılaştırır, farklıysa durur. Kurulum dizininin adında commit ve yama özeti (SHA-256) bulunduğu için eski sürüm yanında durur; geri dönüş, birimlerdeki yolun değiştirilmesidir.
+- Betik, alınan ağacın commit değerini sabitle karşılaştırır, farklıysa durur. Kurulum dizininin adında commit ve yama özeti (SHA-256) bulunduğu için eski sürüm yanında durur; geri dönüş, birimlerdeki yolun değiştirilmesidir. Yolu `build_kamailio.sh --print-prefix` yazar; birimlerdeki (6.6) aynı olmalıdır.
 - Ölçüm: 56 s (yapılandırma ve `make -j12 all`), 28 modül, 18 MB; `kamailio -v` → `kamailio 6.1.6 (x86_64/linux) 45d57b`. Ölçüm x86-64 dizüstündedir; arm64 paketleri `orin-nx.md` 2.2'dedir.
 - Derleme bağımlılığı: `libmnl-dev` (Ubuntu 22.04: 1.0.4-3build2) sistemde kurulu değildir. Geliştirmede root gerekmez: imzalı paket kullanıcı dizinine açılır; sisteme kurulum (root) `plan/roadmap.md` H1'dedir. `bison`, `flex`, `libssl-dev`, `libxml2-dev` kuruludur.
+
+**Betik ve yapılandırmanın kurulumu.** Birimler (6.6) `gen_site.py`'yi ve CSCF betiklerini `/opt/gstack` altından okur. P-CSCF `CAP_NET_ADMIN` taşıdığı için bunlar da `platform.md` 2.8'deki düzene uyar: dosyalar root'a aittir, kullanıcıya yalnızca Kamailio'nun kurulduğu `/opt/gstack/kamailio` aittir. 2.8'deki komutlardan sonra deponun kökünde, betik veya yapılandırma her değiştiğinde yeniden:
+
+```sh
+sudo install -d -o root -g root -m 755 /opt/gstack/scripts/ims \
+  /opt/gstack/configs/kamailio /opt/gstack/configs/kamailio/db
+sudo install -o root -g root -m 755 scripts/ims/gen_site.py /opt/gstack/scripts/ims/
+sudo install -o root -g root -m 644 configs/kamailio/*.cfg configs/kamailio/*.inc \
+  configs/kamailio/*.in configs/kamailio/site.yaml /opt/gstack/configs/kamailio/
+sudo install -o root -g root -m 644 configs/kamailio/db/*.in /opt/gstack/configs/kamailio/db/
+```
+
+- `build_kamailio.sh` kurulmaz: depodan, root olmadan çalışır ve yalnızca `/opt/gstack/kamailio`'ya yazar.
+- `gen_site.py`, `core.yaml`'ı `/opt/gstack/configs/core/`'da arar (`--core` ile değişir). Çıktısı `/run/gstack-ims/`'tir; bu dizini ve CSCF'lerin denetim soketi dizinlerini systemd açar (`RuntimeDirectory=`, 6.6).
 
 ### 6.3 Yapılandırma
 

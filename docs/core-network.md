@@ -209,7 +209,7 @@ QoS içeriğinde iki hata türü birden varsa standart ağ için sıra yazmaz; *
 
 AMF, UE başına ağ tarafı 5GMM durumları [24.501 §5.1.3.2.3]: `DEREGISTERED`, `COMMON_PROCEDURE_INITIATED`, `REGISTERED`, `DEREGISTERED_INITIATED`. Buna dik olarak CM durumu: `IDLE` / `CONNECTED` [23.501 §5.3.3].
 
-SMF, PDU oturumu başına ağ tarafı 5GSM durumları [24.501 §6.1.3.3]: `INACTIVE`, `ACTIVE`, `INACTIVE_PENDING`, `MODIFICATION_PENDING`; ayrıca PTI başına `PROCEDURE_TRANSACTION_INACTIVE/PENDING`.
+SMF, PDU oturumu başına ağ tarafı 5GSM durumları [24.501 §6.1.3.3]: `INACTIVE`, `ACTIVE`, `INACTIVE_PENDING`, `MODIFICATION_PENDING`; ayrıca PTI başına `PROCEDURE_TRANSACTION_INACTIVE/PENDING`. Koddaki `establishing`, standardın `ACTIVE` durumunun ilk evresidir: ACCEPT yoldadır ve gNB oturumu hâlâ reddedebilir [24.501 §6.1.3.3.3, §6.4.1.7 e].
 
 **Karar:** Durum makineleri açık geçiş tablosuyla yazılır (`durum × olay → eylem, yeni durum`). Tabloda bulunmayan çift derleme zamanında değil testte yakalanır: birim testi tüm çiftleri dolaşır ve tanımsız çiftte başarısız olur.
 
@@ -307,6 +307,10 @@ Tümünü eşleştiren süzgeç yalnızca varsayılan kuralda olabilir ve o kura
 | Bilinmeyen DNN | Reject #27; dilimde yoksa #70 |
 | Always-on istendi | "not allowed" göstergesi eklenir |
 | IP havuzu bitti | Reject #26 |
+| Request type "existing PDU session" | Reject #54: taşınacak oturum yoktur, tek erişim vardır ve EPS yoktur [24.501 §6.4.1.7 d] |
+| Abone verisi okunamadı veya UPF oturumu iç hatayla kurulamadı | Reject #38 |
+| Bütünlük politikası `required`, UE'nin bildirdiği hız UL veya DL'de "NULL" | Reject #82 [24.501 §6.4.1.4.1, Tablo 9.11.4.7.2] |
+| UE'den PDU SESSION MODIFICATION REQUEST | MODIFICATION REJECT #32: oturumu yalnızca ağ değiştirir (1.2). İstenen kuralların içeriği hatalıysa #84 veya #45 (2.2) |
 
 Kaynak: [24.501 §6.4.1.3, §6.4.1.4]. DNN gönderilmezse abonedeki varsayılan DNN kullanılır. Tablo `ims` için de aynıdır: UE, IPv6 isteğine #50 alınca IPv4 ile yeniden ister [NG.114 §4.9]. `ims.enabled` kapalıysa veya abonede `ims` oturumu yoksa `ims` DNN'i bilinmeyen DNN'dir.
 
@@ -316,7 +320,9 @@ Kaynak: [24.501 §6.4.1.3, §6.4.1.4]. DNN gönderilmezse abonedeki varsayılan 
 |---|---|---|
 | #27, #70 | 30 s | Düzeltilen DNN'e dönüş gecikmesi 30 s'yi aşmaz; 0 gönderilse UE hemen yeniden deneyebilir ve ret döngüsü oluşabilir |
 | #26 (T3396) | 60 s | Boşalan adres için bekleme [24.501 §6.4.1.4.2] |
-| #28, #50, #68 | Gönderilmez | Bu nedenlerde IE tanımlı değildir [24.501 §8.3.3.2] |
+| #38, #82 | 30 s | IE yoksa #38'de bekleme süresini UE seçer [24.501 §6.2.12]; 30 s, hata veya politika düzelince dönüşü sınırlar |
+| #28, #50, #54, #68 | Gönderilmez | Bu nedenlerde IE tanımlı değildir [24.501 §8.3.3.2] |
+| #32 (MODIFICATION REJECT) | Gönderilmez | UE isteği SM Retry Timer, yoksa 12 dk boyunca yinelemez [24.501 §6.4.2.4.3 a]; ağ bu isteği hiç kabul etmez |
 
 Kodlama GPRS timer 3: bit 8–6 birim (`011` = 2 s, `100` = 30 s, `101` = 1 dk), bit 5–1 değer [24.008 Tablo 10.5.163a]. Değerler `sm.backoff_s` ile değiştirilir (7.5).
 
@@ -405,7 +411,7 @@ K_AMF  ──FC 0x6F (K_gNB veya NH)────────> NH            [A.1
 
 **Karar (iki sayaç):** `usim` (`subscriber.sqn`) 5G-AKA ve ISIM'siz IMS-AKA için, `isim` (`ims_identity.isim_sqn`) ayrı anahtarlı ISIM için. İki sayacı da yalnızca UDM ilerletir; IMS sunucusu SQN tutmaz, AUTS'u UDM'ye iletir. 5G ve IMS vektörleri iç içe istense bile IND her vektörde ilerlediği için USIM'in 32'lik dizisinde farklı yerlere düşer ve birbirini geçersiz kılmaz [33.102 §C.1.2, §C.3.4], [33.203 Ek G]. IMS vektörünün AMF alanı `amf_field & 0x7FFF`'tir (varsayılan `8000` için `0000`); bit 8–15 karta özgü olabileceği için korunur [33.102 Ek H].
 
-**Karar:** Yeni SQN, vektör AUSF'ye veya IMS sunucusuna verilmeden önce veritabanına kalıcı yazılır. Aksi durumda çekirdek yeniden başlayınca eski SQN kullanılır ve telefon `synch failure` döndürür. Kalıcı yazmanın süresi bu makinede p50 1,16 ms, p99 1,57 ms, en yüksek 4,00 ms ölçüldü (1000 `UPDATE` işlemi, WAL + `synchronous=FULL`, ext4/NVMe; `python3 -I b.py t.db`, `sqlite3` modülü 3.37.2). T3560'ın 6 s'si yanında ihmal edilebilir; bu yüzden yazma kontrol thread'inde senkrondur.
+**Karar:** Yeni SQN, vektör AUSF'ye veya IMS sunucusuna verilmeden önce veritabanına kalıcı yazılır. Aksi durumda çekirdek yeniden başlayınca eski SQN kullanılır ve telefon `synch failure` döndürür. Kalıcı yazmanın süresi bu makinede p50 1,16 ms, p99 1,57 ms, en yüksek 4,00 ms ölçüldü (1000 `UPDATE` işlemi, WAL + `synchronous=FULL`, ext4/NVMe; `python3 -I b.py t.db`, `sqlite3` modülü 3.37.2). T3560'ın 6 s'si yanında ihmal edilebilir; bu yüzden yazma kontrol thread'inde senkrondur. Süreçler arası yazma kilidi (bölüm 5) buna 1,2 µs ekler; kilitle birlikte `write_sqn` 1,45 ms ortalama (`dev`, CPU 10; `core_udm_store_bench`, `tests/core/udm_store`). Kilit başkasındaysa çekirdek en çok 1 s bekler, sonra vektör üretilmez (7.4, veritabanı yazma hatası).
 
 ### 3.4 NAS algoritmaları
 
@@ -620,10 +626,11 @@ CREATE TABLE ims_public_identity(
 CREATE UNIQUE INDEX ims_default_impu ON ims_public_identity(supi) WHERE is_default = 1;
 ```
 
+- **Tek yazıcı (karar):** yazan, checkpoint yapan veya bağlantıyı kapatan her gStack süreci önce `<veritabanı>-lock` dosyasının kilidini alır (`flock`, 0600; dosya silinmez). SQLite 3.7.0–3.51.2'de, bir bağlantı checkpoint'e başlarken ötekinin commit'i WAL'ı baştan yazarsa veritabanı bozulabilir (WAL-reset hatası); koşul, iki bağlantının aynı anda yazması veya checkpoint yapmasıdır [SQLITE-WAL §11], kurulu 3.37.2'de düzeltme yoktur. Kilit bu koşulu gStack süreçleri arasında ortadan kaldırır: otomatik checkpoint commit'in içindedir, kapanıştaki checkpoint yalnızca kilit alındıysa yapılır. Okuyan kilit almaz ve beklemez. Çekirdek çalışırken veritabanına kilidi bilmeyen bir programla (`sqlite3` gibi) yazılmaz; okunabilir. Kilidi tutan süreç ölünce çekirdek (kernel) kilidi bırakır. Bekleme süresi `gstack-core`'da 1 s, `gstack-subscriber`'da 10 s'dir.
 - SQLite'ta UNIQUE, NULL değerleri birbirinden farklı sayar [SQLITE-NULL]; bu yüzden "SD yok" NULL ile değil 23.003'ün ayrılmış değeri 0xFFFFFF ile saklanır [23.003 §28.4.2]. NGAP ve NAS'ta bu değer SD alanı olmadan kodlanır.
-- Tekillik: abone başına S-NSSAI, S-NSSAI başına DNN, S-NSSAI başına bir varsayılan DNN, tüm veritabanında bir sabit IPv4, bir IMPI, bir IMPU; abone başına bir varsayılan IMPU. DNN karşılaştırması büyük/küçük harf ayırmaz [23.003 §9.1]. Abonede olmayan dilime oturum yazılamaz. Kısıtlar SQLite 3.37.2'de denendi (`python3 -I u.py`, bellek içi veritabanı).
+- Tekillik: abone başına S-NSSAI, S-NSSAI başına DNN, S-NSSAI başına bir varsayılan DNN, tüm veritabanında bir sabit IPv4, bir IMPI, bir IMPU; abone başına bir varsayılan IMPU. DNN karşılaştırması büyük/küçük harf ayırmaz [23.003 §9.1]. Abonede olmayan dilime oturum yazılamaz. Şemada olmayan, deponun her yazmada denetlediği kurallar: abonede en az bir varsayılan dilim ve en çok 16 dilim bulunur [23.501 §5.15.3]; abone başına tek `ims` oturumu vardır. Kısıtlar SQLite 3.37.2'de denendi (`python3 -I u.py`, bellek içi veritabanı).
 - Değer kısıtlarının dayanağı: `amf_field` ayırma biti 5G vektöründe 1'dir [33.501 §6.1.3.2], IMS'te üretim sırasında silinir (3.3); `res_len` MILENAGE'de 64 bit [35.206 §2.4], TUAK'ta 4, 8 veya 16 oktet [35.231 §5.1], [33.102 §6.3.7]; `tuak_iterations` ≥ 1, 8 bit [35.231 §7.2, Ek B]; `five_qi` varsayılan akış için standart non-GBR değer [23.501 §5.7.2.7, Tablo 5.7.4-1]; `pdu_type` NAS kodu [24.501 §9.11.4.11], ilk sürüm yalnızca IPv4; AMBR üst sınırı NGAP Bit Rate [38.413 §9.3.1.4], alt sınırı NAS'ın en küçük birimi 1 kbit/s [24.501 §9.11.4.14]. `static_ipv4`'ün havuzda olduğu açılışta denetlenir (7.5).
-- Şema sürümü `meta.schema_version`'dadır; ilk değeri `schema.sql` yazar. Geçişler sıralı, tek işlemde uygulanır ve sürümü aynı işlemde yükseltir. Veritabanının sürümü koddakinden yeniyse süreç başlamaz, `gstack-subscriber` çalışmaz.
+- Şema sürümü `meta.schema_version`'dadır; ilk değeri `schema.sql` yazar. Geçişler sıralı, tek işlemde uygulanır ve sürümü aynı işlemde yükseltir. Veritabanının sürümü koddakinden yeniyse süreç başlamaz, `gstack-subscriber` çalışmaz; ikisi de dosyaya hiçbir şey yazmaz.
 - **Geçiş sırası:** `PRAGMA foreign_keys = OFF`, `BEGIN IMMEDIATE`, tablo değişiklikleri, `PRAGMA foreign_key_check` (satır dönerse `ROLLBACK`), `COMMIT`, `PRAGMA foreign_keys = ON` [SQLITE-ALTER]. `foreign_keys` işlem içinde değiştirilemez [SQLITE-PRAGMA]; açık kalırsa tabloyu yeniden kurarken `DROP TABLE subscriber` bağlı satırları da siler. Ölçüm (3.37.2): `OFF`, `BEGIN`'den önceyken dört bağlı satır kaldı, sonrayken dördü de silindi ve `foreign_key_check` bunu bildirmedi (`tests/core/fakes/schema_test.cpp`).
 - `k`, `opc` ve ev ağı özel anahtarı açık yazılmaz. Uzun süreli anahtarlar ve SUCI özel anahtarı UDM'de korunmalıdır [33.501 §5.8.1, §5.8.2]. **Karar:** AES-256-GCM. Alan biçimi: `nonce (12 oktet, rastgele) || şifreli metin || etiket (16 oktet)`. AAD, şifreli değeri satırına ve sütununa bağlar; başka satıra kopyalanan değer çözülmez:
 
@@ -634,20 +641,29 @@ CREATE UNIQUE INDEX ims_default_impu ON ims_public_identity(supi) WHERE is_defau
 | `ims_identity.isim_k_enc` | `"ims_identity.isim_k" \|\| 0x00 \|\| supi` |
 | `ims_identity.isim_opc_enc` | `"ims_identity.isim_opc" \|\| 0x00 \|\| supi` |
 | `home_key.priv_enc` | `"home_key.priv" \|\| 0x00 \|\| key_id (1 oktet) \|\| scheme (1 oktet)` |
+| `meta`, `key_check` satırı | `"meta.key_check" \|\| 0x00` |
 
-- Anahtar şifreleme anahtarı (32 oktet) veritabanından ayrı, izinleri 0600 olan bir dosyadan okunur (`db.key_file`); izin daha genişse süreç başlamaz.
+- Anahtar şifreleme anahtarı (32 oktet, ham) veritabanından ayrı, izinleri 0600 olan bir dosyadan okunur (`db.key_file`); izin daha genişse süreç başlamaz. Dosyayı `gstack-subscriber keyfile create` üretir; komut `gstack-core`'un `User=` kullanıcısıyla koşulur (6.7), var olan dosyayı ezmez. **Dosya kaybolursa veritabanındaki anahtarlar geri gelmez:** yedeği veritabanından ayrı tutulur.
+- **Yanlış anahtar dosyası:** veritabanı oluşturulurken, şemayla aynı işlemde, sabit bir metnin şifrelisi `meta.key_check` satırına onaltılık yazılır. Açılışta yalnızca bu satır çözülür; çözülmezse süreç başlamaz, `gstack-subscriber` çalışmaz. Böylece abonesiz veritabanı da yanlış anahtarı reddeder; bir abonenin bozuk anahtarı ise yalnızca o aboneyi etkiler ve `set --keys` veya `del` ile giderilir.
+- Veritabanını (0600) yalnızca `add`, `hnkey add` ve `hnkey import` oluşturur; `gstack-core` oluşturmaz, dosya yoksa veya boşsa başlamaz. Aracın komutları da veritabanının sahibi olan kullanıcıyla koşulur.
 - Yönetim aracı `gstack-subscriber`; gizli anahtarları komut satırı argümanından değil stdin'den alır, hiçbir çıktıda göstermez:
 
 | Komut | İş |
 |---|---|
-| `add`, `set`, `list`, `del` | Abone, dilim ve oturum kayıtları |
-| `ims set --supi S --msisdn N [--isim]` | IMS kaydını, üç IMPU'yu ve `ims` oturum satırını tek işlemde yazar; biri eksik kalmaz. `--isim` verilirse ISIM anahtarını ve OPc'yi stdin'den alır |
+| `keyfile create` | `--key-file` dosyasını üretir: 0600, rastgele 32 oktet, dosya ve dizin diske yazılır; dosya varsa hata |
+| `add`, `set`, `del --supi S` | Abone. `add` ve `set --keys` K ile OPc'yi stdin'den alır; `add`, SST 1 dilimini ve `internet` oturumunu da yazar |
+| `add`, `set`, `del --supi S --slice SST[-SD]` | Dilim |
+| `add`, `set`, `del --supi S --slice SST[-SD] --dnn D` | Oturum. `D`, 23.003 §9.1.1'in ağ kimliği kurallarına uyar [23.003 §9A] |
+| `list [--supi S]` | Abone, dilim ve oturumlar; anahtar gösterilmez |
+| `ims set --supi S --msisdn N --mnc-digits 2\|3 [--slice SST[-SD]] [--isim]` | IMS kaydını, üç IMPU'yu ve `ims` oturum satırını tek işlemde yazar; biri eksik kalmaz. `--mnc-digits`, IMSI'dan anlaşılamayan MNC uzunluğudur ve alan adını belirler. `--slice` verilirse `ims` oturumu o dilimde olur, başka dilimdeki silinir; verilmezse var olan yerinde kalır, yoksa ilk varsayılan dilime yazılır. `--isim` verilirse ISIM anahtarını ve OPc'yi stdin'den alır |
 | `ims list` | IMPI, IMPU'lar, `auth_app`; anahtar gösterilmez |
 | `ims del --supi S` | IMS kaydını ve `ims` oturum satırını tek işlemde siler; veri aboneliği kalır |
 | `hnkey add --id N --profile a\|b` | Anahtar çiftini üretir, özel anahtarı şifreli yazar, açık anahtarı onaltılık basar |
 | `hnkey import --id N --profile a\|b` | Var olan özel anahtarı stdin'den alır, açık anahtarı ondan hesaplar |
 | `hnkey list` | `key_id`, profil, açık anahtar: EF_SUCI_Calc_Info'ya yazılacak değerler (4.2) |
 | `hnkey del --id N` | Anahtarı siler; bu `key_id` ile gelen SUCI'ler artık çözülmez |
+
+- `keyfile create` dışındaki her komut `--db` ve `--key-file` ister; seçeneklerin tamamı `--help`'tedir. Çıkış kodu: 0 yapıldı, 1 yapılamadı, 2 yanlış komut satırı.
 - Ayrı UDR yoktur; `SubscriberStore` arayüzü, depolamayı değiştirmek için tek noktadır.
 
 ---
@@ -755,7 +771,7 @@ Ses akışı kurulurken UE boştaysa (PCC kuralı INVITE'tan önce gelirse) ayn�
 | `internet` | `10.45.0.0/16` | `gstun0` | `10.45.0.1` |
 | `ims` | `10.46.0.0/16` | `gstun1` | `10.46.0.1` = P-CSCF adresi |
 
-- Boş liste FIFO'dur; bırakılan adres en son sıraya girer. Sabit IP abone kaydından gelir, DNN'inin havuzunda olmalıdır ve boş listeden çıkarılır.
+- Boş liste FIFO'dur; bırakılan adres en son sıraya girer. Sabit IP abone kaydından gelir, DNN'inin havuzunda olmalıdır ve boş listeden çıkarılır: `app` açılışta abonelerin sabit adreslerini DNN yapılandırmasıyla SMF'ye verir (`DnnConfig::static_addresses`). Çalışırken eklenen sabit adres ilk istekte listeden çıkar; o an başka oturumdaysa istek #26 ile reddedilir, adres boşalınca yalnızca sahibine verilir.
 - DNS sunucusu ve P-CSCF adresi yapılandırmadan, UE'ye PCO ile verilir (2.6).
 - `ims` için IPv6 gerekmez: ağ yalnızca IPv4 verirse UE IPv4 ile devam eder [NG.114 §4.9].
 
@@ -850,7 +866,7 @@ Başlatma sırası (bir adım başarısızsa süreç hata koduyla çıkar):
 
 1. Yapılandırma okunur ve şemayla doğrulanır (7.5).
 2. `zero_openssl_memory()` OpenSSL'in ilk çağrısından önce kurulur (OpenSSL'in bıraktığı bellek silinir). Ardından kripto öz sınaması: MILENAGE, TUAK, NIA1/2, NEA1/2, Profil A/B için birer bilinen yanıt.
-3. Veritabanı açılır, `quick_check`, şema geçişi.
+3. Veritabanı açılır: şema sürümü, `quick_check`, şema geçişi, anahtar dosyasının denetimi (bölüm 5).
 4. Her DNN'in TUN'una bağlanılır, adresi ve MTU'su yapılandırmayla karşılaştırılır (6.6), N3 soketi `n3.address`'e bağlanır, `core-upf` başlar.
 5. SCTP dinlemeye geçilir, hazır bildirimi loglanır.
 6. `ims.enabled` açıksa `ims.diameter.address`:`ims.diameter.port` (TCP) dinlenir. Çekirdek CSCF'leri beklemez; üçü de bağlanana kadar IMS durumu `down`'dır.
@@ -893,12 +909,14 @@ Kapatma (SIGTERM): yeni kayıt kabul edilmez; CM-CONNECTED UE'lere "re-registrat
 | Aynı UE'den ikinci kayıt | Yeni bağlantı doğrulanınca eski NG bağlantısı bırakılır | [23.502 §4.2.6] |
 | Veritabanı yazma hatası | Kimlik doğrulama başlatılmaz, kayıt #22 ile reddedilir; mevcut oturumlar sürer | Karar |
 | gNB, kurulmakta olan oturumun kaynaklarını kuramadı | PDU SESSION ESTABLISHMENT ACCEPT UE'ye iletilmemiştir: SMF #26 ile REJECT gönderir; bağlam, IP adresi ve UPF oturumu silinir. Kurulmuş oturumun kullanıcı düzlemi yeniden açılırken aynı hata gelirse oturum kalır, kullanıcı düzlemi kapalıdır | [24.501 §6.4.1.7 e] |
+| gNB, kurulmuş oturumun kullanıcı düzlemini açmayı reddetti veya yanıtı kullanılamaz (varsayılan akış ya da geçerli tünel yok) | **Karar:** oturum kalır, tampon boşaltılır. Sonraki DL verisi yeni kurulumu ancak 2 s sonra başlatır; süre her retle iki katına çıkar, en çok 32 s'dir, başarılı kurulumda sıfırlanır. Beklemede gelen DL bildirimi saklanır, süre dolunca istek gider. UE'nin SERVICE REQUEST'i ve yeni akış beklemez. Bekleme olmasaydı her DL paketi gNB'nin yine reddedeceği bir kurulum başlatırdı | Karar |
+| Kurulum yanıtı beklenirken N2 bağlantısı bırakıldı, DL verisi bekliyor | Tampon korunur, çünkü UPF yalnızca tamponun ilk paketini bildirir; SMF olay kuyruğundan yeniden `n1n2_transfer` çağırır, UE boştaysa paging başlar. AMF bunun için yanıtı beklenen kurulumları da `deactivate` ile bildirir (8.2) | [23.502 §4.2.6, §4.2.3.3] |
 | gNB ses akışını reddetti | Yeni akışta UL PDR'si silinir, PCF'ye `FAILED_RESOURCES_ALLOCATION`; `dia` ASR gönderir, P-CSCF aramayı bitirir. EPS fallback yoktur. Süren aramanın değişikliğinde eski kural etkin kalır (1.3) | [38.413 §8.2.3.2], [24.501 §6.3.2.5], [29.214 §4.4.6.2] |
 | gNB ses akışını bıraktı (Notify, `QoS Flow Released List`) | Akış UPF'den silinir, PCF'ye kayıp bildirilir ve ASR gider, UE'ye akışı silen MODIFICATION COMMAND gönderilir | [38.413 §8.2.4], [23.502 §4.3.3.2] |
 | gNB oturumun tüm kaynaklarını bıraktı (Notify, `PDU Session Resource Released List`); örn. UPF'den Error Indication aldığında | **Karar:** oturum kapatılmaz (standart seçimi SMF'ye bırakır). Kullanıcı düzlemi kapalı sayılır: gNB TEID'i silinir, DL FAR=buffer, UPF oturumu yeni UL TEID ile yeniden yazılır; GBR akışlar silinir ve PCF'ye kayıp bildirilir. DL verisi veya UE'nin SERVICE REQUEST'i kaynakları yeniden kurar | [38.413 §8.2.4.2], [23.502 §4.3.4.2 adım 1d], [23.527 §5.3.3.1] |
 | Arama sırasında N2 bağlantısı bırakıldı; GBR akışın **korunduğu** nedenler: `user-inactivity`, `redirection`, UE'nin yeni bağlantıdan SERVICE REQUEST veya REGISTRATION REQUEST göndermesi | AMF nedeni `update_sm_context` ile SMF'ye verir. Akış, PCC kuralı ve arama sürer; DL ses tamponlanır, UE'nin yeni bağlantısında akış PDU Session Resource Setup'ın akış listesinde yeniden kurulur. Radyo kaybından gNB'nin bekleme süresi içinde dönen telefon bu satırdadır (`ran-protocols.md` 2.12) | [23.502 §4.2.6 adım 2, 5, 6a] |
 | Arama sırasında N2 bağlantısı başka nedenle bırakıldı (örn. `radio-connection-with-ue-lost`, SCTP kopması) | Akış silinir, PCF'ye kayıp bildirilir ve ASR gider; arama biter. **Karar:** silme için telefon paging'e çağrılmaz; akış "UE ile eşitlenecek" işaretlenir ve onu silen MODIFICATION COMMAND, AMF'ye `OnIdle::defer` ile verilir; AMF komutu saklar ve UE CM-CONNECTED olunca iletir (8.2) | [23.502 §4.2.6 adım 6a, §4.3.3.2 adım 3b], [23.228 §Y.2.4.0] |
-| Ses akışı için T3591 5. kez doldu | Yordam iptal, oturum sürer. Kurmada akış gNB ve UPF'den kaldırılır, `FAILED_RESOURCES_ALLOCATION` bildirilir; değiştirmede eski kurala dönülür (1.3); silmede akış silinmiş sayılır. Üçünde de akış "UE ile eşitlenecek" işaretlenir | [24.501 §6.3.2.5] |
+| Ses akışı için T3591 5. kez doldu | Yordam iptal, oturum sürer. Kurmada akış gNB ve UPF'den kaldırılır, `FAILED_RESOURCES_ALLOCATION` bildirilir; değiştirmede eski kurala dönülür (1.3); silmede akış silinmiş sayılır: gNB'nin onayladığı silmede akış, UE'nin yanıtı beklenmeden oturumdan çıkar ve UE reddetse de geri gelmez. Üçünde de akış "UE ile eşitlenecek" işaretlenir | [24.501 §6.3.2.5] |
 | `ims` oturumu kapandı veya UE kaydı silindi | Süren aramaların Rx oturumlarına ASR; SMF, `ImsDeregistration` ile S-CSCF'ye abonenin bütün IMPU'larını taşıyan RTR gönderir. P-CSCF aramayı kapatır, S-CSCF kaydı siler. 5G kaydı silinirken AMF her oturumu SMF'de bıraktığı için AMF ayrıca çağırmaz. P-CSCF'deki IPsec ilişkileri kayıt süresi dolunca silinir (en çok 3240 s, `ims.md` 2.5); havuz FIFO olduğundan (6.5) adres bu sürede başka UE'ye verilmez: 65 533 adreslik turun 3240 s'de dolması için saniyede 20'den çok yeni oturum gerekir. Sinyalleşme yolu aboneliği ve RAR kullanılmaz (`ims.md` 6.4) | [29.214 §4.4.6.1], [29.229 §6.1.9], [23.502 §4.2.2.3.2, §4.2.2.3.3], `ims.md` 2.6 |
 | CSCF süreçlerinden biri öldü veya Diameter bağı koptu | Bağın kopması karşı uçtaki durumun kaybı sayılır; dönem numarası yoktur, Kamailio `Origin-State-Id` göndermez (`ims.md` 2.6). Veri oturumları sürer. PCF tüm AF oturumlarını, HSS işlevi IMS kayıtlarını siler, 5QI 1 akışları kaldırılır; `ims` oturumları açık kalır. Süreç öldüyse üç CSCF birlikte yeniden başlar (6.7). Yalnızca bağ koptuysa süreçler, kayıtları ve aramaları yaşar: PCF her AF oturumu için `session_terminated` bildirir, `dia` ASR gönderir (P-CSCF'nin bağı kapalıysa bağ dönünce) ve P-CSCF aramayı kapatır (`ims.md` 2.6). `ims.down_hold_s` dolunca yeni kayıtlarda VoPS 0 | Karar |
 | Üç CSCF de yeniden bağlandı | Süreçler yeniden başladıysa telefonların IPsec ilişkileri ve kaydı, yalnızca bağ koptuysa HSS işlevindeki kayıt kaybolmuştur; telefon bunu bilmez. SMF her açık `ims` oturumunda P-CSCF kurtarması yapar: UE 0x0012 gönderdiyse P-CSCF adresini taşıyan MODIFICATION COMMAND, göndermediyse #39 "reactivation requested" ile RELEASE COMMAND. İkisinde de UE yeniden IMS kaydı yapar. | [23.380 §5.8.2.2, §5.8.2.4], [24.229 §U.2.2.1C], [24.501 §6.3.2.2, §6.3.3.2] |
@@ -941,7 +959,7 @@ Dosya `configs/core/core.yaml`; biçim ve denetim kuralları `platform.md` 4.7'd
 | `security.integrity_order`, `security.ciphering_order` | algoritma listesi | `[NIA2, NIA1]`, `[NEA2, NEA1, NEA0]` | 3.4 |
 | `timers.t3512_s`, `timers.t3513_s`, … | saniye | Bölüm 2.7 | 2.7'deki her zamanlayıcı |
 | `timers.voice_check_s` | saniye | 2 | 1.3 |
-| `sm.backoff_s` | neden → saniye | `{26: 60, 27: 30, 70: 30}` | 2.6 |
+| `sm.backoff_s` | neden → saniye | `{26: 60, 27: 30, 38: 30, 70: 30, 82: 30}` | 2.6 |
 | `upf.restart_quiet_ms` | tamsayı | 10000 | Yeniden başlatmadan sonra Error Indication gönderilmeyen süre [23.527 §4.3.2] |
 | `db.path`, `db.key_file` | dosya yolu | Zorunlu | Bölüm 5 |
 
@@ -1325,7 +1343,7 @@ struct SmResponse {                                            // AMF gönderir;
   std::optional<N2SmRequest> n2;                               // activate sonrası boş: kullanıcı düzlemi açılmaz
   bool released = false;                                       // bağlam silindi, SmContextRef geçersiz
 };
-struct CreateSmResponse { std::optional<SmContextRef> ref; SmResponse response; };   // ref yok: response.n1 = REJECT
+struct CreateSmResponse { std::optional<SmContextRef> ref; SmResponse response; };   // ref yok: n1 REJECT, 5GSM STATUS ya da boş
 class Smf {                                                    // Nsmf_PDUSession; çağıran: AMF
  public:
   virtual ~Smf() = default;
@@ -1541,7 +1559,10 @@ class UserPlane {                                              // N4 oturum mode
 - `NasPduBuffer` tek `protect` içindir: şifreleme yerindedir ve yeniden gönderilen mesaj yeni COUNT alır. `open_unverified`'da `integrity_verified` = `false`, `ul_count` = 0'dır.
 - SMF'nin `n1` ve `n2` yanıtlarını AMF gönderir. Servis isteğinde AMF birden çok oturumun `N2SetupRequest`'ini tek Initial Context Setup Request'te birleştirir [23.502 §4.2.3.2].
 - `activate` yanıtında `n2` boşsa SMF kullanıcı düzlemini açmıyordur: AMF kaynak kurmaz; oturumu UE istediyse `PDU session reactivation result`'ta biti 1 yapar [24.501 §9.11.3.42]. `released` da doğruysa oturum bitmiştir.
-- Aynı `PduSessionKey` için ikinci `create_sm_context`'ten önce AMF eski bağlamı `release_sm_context(replaced)` ile bırakır; oturum, UE'nin yeni isteğiyle yerel olarak bırakılmış olur [24.501 §6.4.1.7 c]. `sm_context_released` bu yüzden anahtar değil `SmContextRef` taşır: olay kuyruktayken UE aynı oturum kimliğini yeniden kurmuş olabilir.
+- Aynı `PduSessionKey` için ikinci `create_sm_context`'ten önce AMF eski bağlamı `release_sm_context(replaced)` ile bırakır; oturum, UE'nin yeni isteğiyle yerel olarak bırakılmış olur [24.501 §6.4.1.7 c]. UE bağlıyken biten oturumun gNB'deki kaynaklarını AMF, NAS'sız PDU Session Resource Release Command ile bırakır; gNB aynı oturum kimliğiyle yeni kuruluma ancak yanıtından sonra hazırdır [38.413 §8.2.2.2], AMF yeni oturumun N2 isteklerini o zamana kadar bekletir. SMF bu Release için `n2` vermez: `replaced` SMF'den mesaj doğurmaz, komutu yeni kurulumdan önce AMF kendisi gönderir. Aynısı UE'nin PDU session status'ünde olmayan oturum ve canlı bağlantıdan gelen initial registration için de geçerlidir. `sm_context_released`, anahtar değil `SmContextRef` taşır: olay kuyruktayken UE aynı oturum kimliğini yeniden kurmuş olabilir. Aynı nedenle eski bağlamın geciken N2 yanıtı (Setup, Modify, Release Response) yeni `SmContextRef`'e verilmez; AMF onu atar.
+- AN bırakılınca AMF, UE'nin **her** oturumu için `update_sm_context(deactivate)` çağırır; gNB'nin listelemediği ve kurulum yanıtı beklenen oturumlar da buna girer. Çağrı gelmezse SMF yanıtı beklemeyi sürdürür, DL verisi tamponda kalır ve UE çağrılmaz (7.4).
+- `create_sm_context` `ref` döndürmediyse oturum yoktur; `response.n1` REJECT, 5GSM STATUS ya da boş olabilir (mesaj doğru bir PDU SESSION ESTABLISHMENT REQUEST değilse, 2.2). AMF doluysa iletir.
+- SMF, gNB'nin bir oturumdaki değiştirmeleri istek sırasıyla yanıtladığını varsayar: UE'nin reddiyle biten değiştirmenin geciken N2 yanıtı o değiştirmeye sayılır, sonrakinin yanıtı olmaz; tünel kapanınca beklenen yanıt kalmaz.
 - **`n1n2_transfer`, UE CM-IDLE** [23.502 §4.2.3.3 adım 3b, §4.3.3.2 adım 3b]:
 
 | `on_idle` | AMF | Yanıt |
@@ -1550,7 +1571,7 @@ class UserPlane {                                              // N4 oturum mode
 | `defer` | N1'i aynı kuyruğa ekler, paging yapmaz. N2 verilmez | `deferred` |
 
   UE CM-CONNECTED olunca AMF, yalnızca N2 istenmiş oturumlarda `update_sm_context(activate)` çağırır; saklı N1'leri sırayla gönderir: ilki, yanıtta `n2` varsa o oturumun kaynak kurma isteğindeki `PDU Session NAS-PDU`'da [38.413 §9.2.1.1, §9.2.2.1], diğerleri DL NAS TRANSPORT ile. Yalnız N1'i olan oturumun kullanıcı düzlemi açılmaz. Yanıt `released` ise oturumun N1'leri atılır. Paging başarısızsa `page` ile gelen N1'ler atılır, `n1n2_failed` bildirilir, `defer` olanlar kalır. Oturum bitince hepsi atılır. UE CM-CONNECTED iken `page` ile `defer` aynıdır: `sent`.
-- **"UE ile eşitlenecek" işareti** (1.3, 7.4): UE CM-IDLE ise SMF komutu hemen `defer` ile verir ve T3591'i başlatmaz, çünkü komutun ne zaman gönderileceğini bilmez; işaret COMPLETE gelince kalkar. Bu durumda SMF `ACTIVE` kalır, yeni PCC değişikliğini bekletmez ve işaretliyken gelen COMPLETE'i kabul eder. `MODIFICATION_PENDING`'e geçseydi, COMPLETE gelmediğinde sonraki PCC değişiklikleri oturum boyunca bekler ve ses kurulamazdı. T3591 5. kez dolduysa SMF komutu oturumun sonraki değiştirmesinde veya sonraki `activate`'inde yeniden gönderir [23.502 §4.3.3.2 adım 1d].
+- **"UE ile eşitlenecek" işareti** (1.3, 7.4): UE CM-IDLE ise SMF komutu hemen `defer` ile verir ve T3591'i başlatmaz, çünkü komutun ne zaman gönderileceğini bilmez; işaret COMPLETE gelince kalkar. Bu durumda SMF `ACTIVE` kalır, yeni PCC değişikliğini bekletmez ve işaretliyken gelen COMPLETE'i kabul eder. Yanıtı kaybolan silme sonraki yanıtı kendine almasın diye SMF her yeni COMMAND'a bekleyen komutun işlemlerini de koyar; AMF `sent` döndürdüyse veya bekleyen komut artık bitmiş bir bağlantıda iletildiyse iki komut tek yanıtla biter. Kuralı ikinci kez silmek veya var olan kimlikle yeniden kurmak UE'de hata değildir [24.501 §6.3.2.4 a, durum 7, 11, 12, 14]. AMF'nin hâlâ sakladığı komut kendi yanıtını alır. `MODIFICATION_PENDING`'e geçseydi, COMPLETE gelmediğinde sonraki PCC değişiklikleri oturum boyunca bekler ve ses kurulamazdı. T3591 5. kez dolduysa SMF komutu oturumun sonraki değiştirmesinde veya sonraki `activate`'inde yeniden gönderir [23.502 §4.3.3.2 adım 1d].
 - gNB'den gelen listeler (`FlowList`, `FailedList`) `try_push_back` ile doldurulur; sığmayan liste iletiyi geçersiz kılar. `push_back` süreci durdurur ve ağ girdisinde kullanılmaz (7.4).
 - N2 SM bilgisi SMF'de C++ türüdür; ASN.1'e yalnızca AMF'nin NGAP katmanı çevirir. SMF, ASN.1'e bağlı değildir.
 - Akış kaybı `UpReportSink` ile gelmez: UPF tek bir QoS akışının kaybını göremez, yalnızca DL verisi, kullanım ve tünel hatası bildirir [29.244 §7.5.8.1]. gNB kaybı N2'den bildirir; SMF bunu `update_sm_context` ile alıp `rule_report` ile PCF'ye verir.
@@ -1631,7 +1652,8 @@ Bağımlılık yönü: `amf → {ausf, smf, udm, nas, security}`, `smf → {udm,
 
 - **NAS codec:** her mesaj için kodla→çöz→karşılaştır; IE uzunluk sınırları; kesik, uzatılmış ve bit çevrilmiş girdilerle ASan/UBSan altında çökme olmaması; UERANSIM'den kaydedilen gerçek mesajlar regresyon verisi olur. Bağımsız çözücü olarak Wireshark/`tshark` kullanılabilir (aday sürüm `3.6.2-2`, kurulu değil).
 - **Durum makinesi:** sahte saat ile her zamanlayıcı yolu (tekrar, 5. zaman aşımı); tanımsız geçiş taraması.
-- **SQN:** vektör ile veritabanı yazması arasında süreç öldürme; AUTS: SQN_HE aralıktayken değişmez, aralık dışında ve MAC-S doğruysa yazılır, MAC-S yanlışsa değişmez.
+- **SQN:** vektör ile veritabanı yazması arasında süreç öldürme; deponun her yazma ve sync noktasında öldürme; yalnızca sync edilen veriyi bırakan elektrik kesintisi modeli (`tests/core/udm_store/durability_test.cpp`); AUTS: SQN_HE aralıktayken değişmez, aralık dışında ve MAC-S doğruysa yazılır, MAC-S yanlışsa değişmez.
+- **Veritabanı kilidi:** dosyalardaki her yazma, sync ve silme kilit altındadır (SQLite'ın dosya katmanında sayılır); kilidi tutan süreç durdurulunca yazma 1 s sonra hata döner, öldürülünce hemen sürer; iki süreç aynı anda yazar ve checkpoint yapar (`tests/core/udm_store/write_lock_test.cpp`).
 - **UPF:** `unshare -Urn` ile ayrıcalıksız ağ ad alanında TUN testi; AMBR doğruluğu; tamponlama sırası; 6.3 kıyaslaması.
 - **Yeniden başlatma:** bölüm 7.4'teki her satır bir test.
 - **Ses akışı:** sahte gNB ve UE ile Modify (kabul, ret, kısmi), Notify, Capability Check, süren aramada değişiklik reddi (gNB, UE, T3591), değiştirme sırasında SERVICE REQUEST, korunan ve korunmayan nedenlerle UE Context Release, oturumun Notify ile bırakılması; UPF'de UL PDR'nin istekten önce, DL PDR'nin yanıttan sonra değiştiği denetlenir.

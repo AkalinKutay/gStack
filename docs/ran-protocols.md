@@ -137,12 +137,15 @@ Referans desen `phy.md` 1.5'tekiyle aynıdır: 5 ms, 7D + S (6D : 4G : 4U) + 2U.
 |---|---|---|---|
 | HARQ-ACK en erken | T_proc,1 = (N1 + d)·sembol; N1 = 13 (ek DMRS varken) | 463,8 µs | [214] 5.3, Tablo 5.3-1 |
 | PUSCH en erken | T_proc,2 = (N2 + d2,1)·sembol; N2 = 12, d2,1 = 1 | 463,8 µs | [214] 6.4, Tablo 6.4-1 |
+| Aynı slotta başka PUCCH veya PUSCH ile çakışan HARQ-ACK ve PUSCH | (N1 + d + 1)·sembol; (N2 + d2,1 + 1)·sembol | 499,5 µs | [213] 9.2.5 |
 | Msg4 ACK en erken | N_T,1 + 0,5 ms | 963,8 µs | [213] 8.4 |
 | Msg3 en erken | N_T,1 + N_T,2 + 0,5 ms | 1391,9 µs | [213] 8.3 |
 | Msg3 slotu | n + K2 + Δ, Δ = 3 | — | [214] Tablo 6.1.2.1.1-5 |
 | UL öne alma | N_TA,offset = 25600·Tc | 13,0 µs | [133] Tablo 7.1.2-2 |
 
 Sembol süresi 35,677 µs (hesap: (2048 + 144)·κ·Tc/2).
+
+HARQ-ACK, aynı slotta PUSCH veya başka PUCCH ile çakışabildiğinden K1 ve K2 bir sembol fazlasıyla süzülür: (N1 + d1,1 + 1) ve (N2 + d2,1 + 1) sembol = 499,5 µs ([213] 9.2.5). PDSCH slot sonunda bitince K1 = 2 bu yüzden geçersizdir: öne alma düşülünce 487,0 µs kalır (hesap: 500 − 13,0).
 
 Referans desende geçerli değerler (hesap: PDSCH S = 1, slot sonuna kadar; UL kaynağı sembol 0'da başlar; PDCCH en çok 2 sembol):
 
@@ -154,8 +157,10 @@ Referans desende geçerli değerler (hesap: PDSCH S = 1, slot sonuna kadar; UL k
 | 3 | 5→8, 6→9 | 5, 6 | 5, 6 | 2, 3 |
 | 4 | 4→8, 5→9 | 4, 5 | 4, 5 | 1, 2 |
 | 5 | 3→8, 4→9 | 3, 4 | 3, 4 | 1 (→9) |
-| 6 | 2→8, 3→9 | 3 | 2, 3 | 9 (→8, sonraki periyot) |
-| 7 (S) | 2→9 | yok | 2 (→9) | 8, 9 (sonraki periyot) |
+| 6 | 3→9 | 3 | 2, 3 | yok |
+| 7 (S) | 2→9 | yok | 2 (→9) | 8 (→8, sonraki periyot) |
+
+SIB1 listesi K2 = 1…8 olduğundan slot 6'da RAR gönderilmez; slot 7'deki RAR, K2 = 8 ile aynı UL slotuna (18) ulaşır.
 
 Kararlar:
 - **K0 = 0.** PDSCH, DCI ile aynı slottadır.
@@ -169,6 +174,10 @@ Kararlar:
   4. Bir UE'ye bir DL slotunda en çok bir UL izni yazılır.
 
   Sonuç (hesap): slot 18'in son izni DL slotu 16'da, slot 19'unki DL slotu 17'dedir; karar tikindeki iki yeniden iletim izni de sırayı bozmaz.
+- **UL izninden sonra PDSCH yok:** UE, bir UL slotu için PUSCH izni aldıktan sonra, onayı aynı slota düşen yeni bir PDSCH DCI'sı beklemez ([213] 9; HARQ-ACK o PUSCH'a bindirilir). Zamanlayıcı kuralları (karar):
+  1. Bir tikte önce DL, sonra UL çizelgelenir. Aynı DL slotundaki PDSCH onayı, izindeki UL DAI'ye girer.
+  2. UL izni yazıldıktan sonraki DL slotlarında, onayı o UL slotuna düşen PDSCH o UE'ye verilmez; K1 başka slota kaydırılmaz. Erken verilen UL izni bu yüzden UE'nin aradaki DL slotlarını kapatır: slot 8'e DL slotu 0'da verilen izin, 1–3'ü (hesap).
+- **PUCCH önceliği:** PUCCH, ızgaraya PUSCH'tan önce yazılır. PUCCH bandı (2.13) bir PUSCH'a yalnızca iki koşul birlikte tutarsa açılır (karar): o slotta başka kullanıcının PUCCH'i yoktur; o slota onay ekleyebilecek DL slotu kalmamıştır. İkincisi slot 8'de DL slotu 3'ten, slot 9'da DL slotu 7'den itibaren sağlanır (hesap: yukarıdaki K1 kararı). Böylece verilmiş bir PUSCH hiçbir HARQ-ACK'in yerini almaz.
 - **PDSCH zaman listesi:** {S = 1, L = 13} normal slot, {S = 1, L = 5} özel slot; tip A, K0 = 0. SIB1'den önce varsayılan tablo A kullanılır; satır 1: S = 2, L = 12 ([214] Tablo 5.1.2.1.1-2).
 
 ### 2.3 HARQ
@@ -257,7 +266,7 @@ Kurallar:
   - Tablo 512 kayıttır. Slot başına en çok 40 PDU (8 PUSCH + 32 PUCCH) ve kayıt ömrü 8 tik (u − 3'ten u + 5'e) olduğundan olağan doluluk ≤ 80'dir (hesap: 9 ardışık slotta en çok 2 UL slotu); kalan, geciken sonuçlar içindir. Boş kayıt yoksa PDU çizelgelenmez, sayaç artar.
   - Kural küçük bir modelle tam tarandı (1 süreç, 6 TB, 4 kayıt, rastgele `HarqRelease`: 55 203 durum): eski sonuç yeni TB'ye yazılmaz, kayıt açık kalmaz. (`rnti`, `harq_id`) ile eşleme aynı taramada eski sonucu yeni TB'ye yazar.
 - HARQ-ACK kod kitabı: `dynamic` (Tip 2). DCI sayaç DAI'si 2 bit ([213] 9.1.3, [212] 7.3.1.2.1). Boş sıra için DTX/NACK yazılır.
-- PUSCH ve PUCCH aynı slota düşerse UCI, PUSCH'a bindirilir; zamanlayıcı `PuschPdu.uci` alanını doldurur ve DCI 0_1'de UL DAI'yi verir.
+- PUSCH ve PUCCH aynı slota düşerse UCI, PUSCH'a bindirilir; zamanlayıcı `PuschPdu.uci` alanını doldurur ve DCI 0_1'de UL DAI'yi verir. İzinden sonra o slota yeni onay eklenmez (2.2).
 
 ### 2.4 Zamanlayıcı
 
@@ -320,9 +329,11 @@ Tek UE'de (ilk hedef) sınıf seçimi atlanır; tüm serbest PRB'ler tek UE'ye v
 | CCE yeri | Karma işlevi; C-RNTI başlangıçlı | [213] 10.1 |
 
 - İki CORESET aynı sembolde örtüşür. Doluluk CCE değil REG düzeyinde tutulur.
-- Geri dönüş DCI'sı (0_0, 1_0) yalnızca ortak arama uzayındadır. Böylece C-RNTI için 3 DCI boyu oluşur: {0_0 = 1_0}, 0_1, 1_1.
-- Ortak arama uzayında 1_0'ın boyu CORESET0'a (48 RB) göredir; 0_0, 1_0 boyuna doldurulur veya frekans alanının üst bitleri kesilir ([212] 7.3.1.0 adım 0). Kesilen alanda zamanlayıcı yalnızca kodlanabilen RIV'leri seçer.
+- Geri dönüş DCI'sı (0_0, 1_0) yalnızca ortak arama uzayındadır. Böylece C-RNTI için 3 DCI boyu oluşur: {0_0 = 1_0}, 0_1, 1_1. UE arama uzayında geri dönüş DCI'sı (`dci_sizes()`'ın `fallback_in_uss` seçeneği) yapılandırılmıyor.
+- Ortak arama uzayında 1_0, CORESET0'a (48 RB) göre 28 + 11 = 39 bittir; 0_0 bu boya sıfırla doldurulur (20 MHz'te 8, 40 MHz'te 6 bit) ([212] 7.3.1.0 adım 0). Frekans alanı kesilmez: en küçük CORESET0'da (24 RB) 1_0 37 bit, en geniş BWP'de (275 RB) 0_0 36 bittir (hesap). Kesilseydi `to_riv()` kodlanamayan aralığı reddederdi.
 - `dci/` modülü boy hesabını [212] 7.3.1.0 adımlarıyla yapar; boylar UE yapılandırması değişince bir kez hesaplanır.
+- DCI'daki zaman alanının gösterdiği liste arama uzayına bağlıdır ([214] Tablo 5.1.2.1.1-1, 6.1.2.1.1-1, 6.1.2.1.1-1A): Tip 0 ortak arama uzayında SI-RNTI ile (SIB1) varsayılan tablo A (alan 0 = satır 1); CORESET0'daki öbür ortak arama uzaylarında 1_0 ve 0_0 için, C-RNTI ile de, SIB1'deki liste (`CellConfig.pdsch_alloc`, `pusch_alloc`); 1_1 ve 0_1 için `UeL2Config`'in listeleri.
+- `txConfig = codebook` yalnızca `UeL2Config.srs.enabled` iken kodlanır; `srs.enabled = false` iken DCI 0_1 kullanılamaz ([214] 6.1.1).
 
 **Yapılandırma geçişi:** RRC'nin L1/L2'yi değiştirdiği her yordamda, `…Complete` alınana kadar UE yalnızca geri dönüş DCI'sı ile çizelgelenir. Bu DCI'ların boyu UE'ye özel yapılandırmaya bağlı değildir. Geçiş `AddUe` veya `ReconfigureUe` ile başlar, `ActivateConfig` ile biter (10.3).
 
@@ -334,6 +345,7 @@ Tek UE'de (ilk hedef) sınıf seçimi atlanır; tüm serbest PRB'ler tek UE'ye v
 | DMRS | pos2 (`phy.md` 2.3, 3.3) | pos1 |
 | Frekans | Tip 1 | DL tip 1; UL tip 1 |
 | VRB→PRB | serpiştirmesiz | serpiştirmesiz |
+| PUSCH frekans atlaması | yok: 0_0 bayrağı ve RAR izninin atlama biti 0 | yok: `frequencyHopping` yapılandırılmaz, alan 0 bit (karar) |
 
 - 256QAM DL, FR1'de sinyalleşmeli zorunlu yetenektir; UL'de isteğe bağlıdır ([306] 4.2.7). Yetenek alınmadan 64QAM tablosu kullanılır.
 - DCI 0_1 için `txConfig = codebook` ve 1 portlu SRS kaynağı yapılandırılır (`phy.md` 3.3). SRS kaynağı 2.13'tedir; L1 işlemez, MAC o sembolü boş bırakır.
@@ -412,7 +424,7 @@ MAC RAR, 7 oktet: R(1) · TA(12) · UL izni(27) · TC-RNTI(16) ([321] 6.2.3). Al
 
 RAR UL izni, 27 bit ([213] Tablo 8.2-1): atlama 1 · frekans 14 · zaman 4 · MCS 4 · TPC 3 · CSI isteği 1.
 
-Zaman çizelgesi (hesap; PRACH sonucu en geç tik u + 2, `phy.md` 5.1; L = 2): PRACH çerçeve k slot 19 → tik çerçeve k+1 slot 1 → RAR slot 4 → Msg3 slot 8 veya 9 (K2 = 1). Slot 8'deki Msg3'ün sonucu tik 10'da gelirse Msg4 slot 13, ACK slot 18; `pusch_due`'da (tik 13) gelirse Msg4 slot 16, ACK slot 19. Alma gecikmeleri `platform.md` 2.6'dadır.
+Zaman çizelgesi (hesap; PRACH sonucu en geç tik u + 2, `phy.md` 5.1; L = 2): PRACH çerçeve k slot 19 → tik çerçeve k+1 slot 1 → RAR slot 4 → Msg3 slot 8 veya 9 (K2 = 1 veya 2). Slot 8'deki Msg3'ün sonucu tik 10'da gelirse Msg4 slot 13, ACK slot 18; `pusch_due`'da (tik 13) gelirse Msg4 slot 16, ACK slot 19. Alma gecikmeleri `platform.md` 2.6'dadır.
 
 Kararlar:
 - **Msg3 izni tam 7 bayttır:** 48 bit CCCH + 1 oktet alt başlık. 2 PRB, MCS 0 (hesap: 132 RE/PRB, N_info = 2·132·2·120/1024 = 61,9 → TBS 56 bit). Daha büyük izin verilmez: C-RNTI MAC CE'den (3 bayt) sonra kalan 4 bayta SRB bölütü (en az 2 + 2 + 1 = 5 bayt) sığmaz; 9.5'teki anahtar güvenliği buna dayanır.
@@ -435,7 +447,7 @@ Kararlar:
 
 ### 2.7 MAC PDU
 
-- Alt başlık: R/F/LCID(6)/L(8 veya 16). F = 0: L 8 bit. Sabit boylu CE, dolgu ve UL CCCH alt başlığı L taşımaz ([321] 6.1.2).
+- Alt başlık: R/F/LCID(6)/L(8 veya 16). F = 0: L 8 bit. Sabit boylu CE, dolgu ve UL CCCH alt başlığı L taşımaz ([321] 6.1.2). 256 bayttan kısa SDU ve değişken boylu CE'de F = 0, diğerlerinde F = 1 yazılır ([321] 6.2.1); alıcı, kısa SDU'da F = 1'i de kabul eder.
 - DL'de MAC CE'ler SDU'lardan önce; UL'de SDU'lardan sonra, dolgudan önce gelir ([321] 6.1.2).
 
 | Yön | LCID | İçerik |
@@ -461,6 +473,8 @@ UL çözümleme hatası, UE için [321] 5.13'teki ayrımla (karar):
 
 İkisinde de sayaç artar; UE bağlamı bozulmaz.
 
+**Alt PDU sınırı:** Bir UL PDU'dan en çok 32 + ⌊bayt/32⌋ alt PDU okunur; kalanı atılır, sayaç artar (karar). Dolgu sayılmaz. Gerekçe (hesap): sınır olmasaydı bozuk bir UE, en büyük TB'ye (14081 bayt) 2 baytlık 7040 boş SDU koyup `ran-slot`'un süresini tüketebilirdi (11). Sınırla tek TB'de 472, slotu paylaşan 8 PUSCH'ta en çok 8·32 + ⌊14081/32⌋ = 696 alt PDU işlenir. Gerçek trafik sınıra değmez: en küçük UDP paketi (28 bayt) RLC AM ve 18 bit PDCP SN ile 37, RLC UM ve 12 bit PDCP SN ile SDAP başlığı olmadan 33 baytlık alt PDU'dur, ikisi de 32'den büyüktür. Baştaki 32, STATUS PDU'ları (en çok 18 kanal), CE'ler ve ROHC'li kısa ses paketleri içindir.
+
 DL mantıksal kanal seçimi: CE → SRB1 → SRB2 → DRB'ler (öncelik, sonra jeton kovası). UE tarafındaki LCP parametreleri ([321] 5.4.3.1: `priority`, `prioritisedBitRate`, `bucketSizeDuration`) RRC ile verilir.
 
 ### 2.8 BSR, SR, PHR
@@ -470,6 +484,7 @@ DL mantıksal kanal seçimi: CE → SRB1 → SRB2 → DRB'ler (öncelik, sonra j
 | LCG | 0: SRB, 1: 5QI 5, 2: 5QI 1, 3: 5QI 2, 4: diğer non-GBR, 5–7: boş (karar) | en çok 8 LCG |
 | Short BSR | LCG 3 bit + boy 5 bit | [321] Tablo 6.1.3.1-1 |
 | Long BSR | 8 bit eşlem + LCG başına 8 bit. İndeks 254 = > 81338368 bayt; 255 ayrılmış, alınırsa BSR yok sayılır ve sayaç artar | [321] Tablo 6.1.3.1-2 |
+| Long Truncated BSR | Boylar, verisi olan LCG'lerden en öncelikli mantıksal kanalı en yüksek olanlara aittir (o kanalda veri olmasa da); eşitlikte küçük LCG kimliği öndedir. Boylar artan LCG sırasıyla yazılır; boyu gelmeyen LCG'nin eski tahmini korunur | [321] 5.4.5, 6.1.3.1 |
 | Boy değeri | RLC ve MAC başlıklarını içermez; MAC pay ekler | [321] 6.1.3.1 |
 | Tablo değeri | Aralığın üst sınırı kullanılır; "daha büyük" indeksi (5 bitte 31, 8 bitte 254) → 1 slotluk azami TB | karar |
 | Zamanlayıcılar | `periodicBSR-Timer` sf10, `retxBSR-Timer` sf80 | [331] 9.2.2 ile aynı |
@@ -492,7 +507,7 @@ Alınan her MAC SDU, ilgili LCG'nin tahmini tamponundan düşülür; yeni BSR de
 - Girdi: L1 `timing_offset_ns` (PUSCH, PUCCH F2). Üstel süzgeç, 100 ms (karar).
 - T_A = 31 + yuvarla(offset / 260,4 ns), 0…63 ile sınırlı; N_TA,yeni = N_TA,eski + (T_A − 31)·16·64/2^μ ([213] 4.2). MAC CE: TAG kimliği 2 bit + T_A 6 bit ([321] 6.1.3.4).
 - Komut, |offset| ≥ 1 adım olduğunda ve en geç `timeAlignmentTimer`/2'de bir gönderilir. ACK alınana kadar yeni komut üretilmez; komuttan sonra süzgeç sıfırlanır.
-- `timeAlignmentTimer` = ms10240 (karar). gNB aynı zamanlayıcıyı tutar. Dolunca UE, HARQ tamponlarını boşaltır ve PUCCH ile SRS'i bırakır ([321] 5.2): gNB DL/UL çizelgelemeyi keser, HARQ süreçlerini boşaltır (`HarqRelease`), PDCCH emriyle RA başlatır ([212] 7.3.1.2.1). RA sonrası kaynaklar 2.6'daki yolla yeniden verilir.
+- `timeAlignmentTimer` = ms10240 (karar). gNB aynı zamanlayıcıyı tutar. Dolunca UE, HARQ tamponlarını boşaltır ve PUCCH ile SRS'i bırakır ([321] 5.2): gNB DL/UL çizelgelemeyi keser, HARQ süreçlerini boşaltır (`HarqRelease`; süreçlerin son NDI değeri saklanır, 2.12), PDCCH emriyle RA başlatır ([212] 7.3.1.2.1). RA sonrası kaynaklar 2.6'daki yolla yeniden verilir.
 - **PDCCH emri** (karar): çekişmelidir (`ra-PreambleIndex` = 0b000000, [321] 5.1.2), C-RNTI'ye DCI 1_0 ile yazılır, 40 ms'de bir yinelenir (DRX varsa etkin zamanda; 2.11'deki döngü de 40 ms'dir). Yanıtı en çok 40 slot = 20 ms sonra gelir (hesap: 2.12'deki Msg3 toplamı, emir beklemesi olmadan). İlk emirden sonraki 40 ms'de Msg3 gelmezse `RadioLinkFailure {TimingAlignment}` yazılır; emrin sonrası 2.12'dedir.
   - **Hücrede Msg3'ü beklenen bir RA varken hiçbir UE'ye emir yazılmaz**: `RachEntry`'den o RA'nın Msg3'ünün son sonucuna kadar bekletilir. Öndizi çekişmelidir; gNB onu hangi UE'nin gönderdiğini Msg3'ten önce bilemez. Emir, C-RNTI'ye gelen bir PDCCH olduğundan Msg3'ü yoldaki UE'ye çekişmeyi yanlışlıkla çözülmüş gösterirdi ([321] 5.1.5); kurtulmuş UE'ye ikinci RA ve ikinci bir RRCReconfiguration yaptırırdı.
 
@@ -527,12 +542,13 @@ DTX sayımı: UE'nin iletim yapması gereken her fırsat bir olaydır: `CrcEntry
 | | `Dtx`, `TimingAlignment` | `RlcMaxRetx`; `StopCell`'den sonra her UE (olaysız) |
 |---|---|---|
 | Durum | UE'nin taşıyıcıları sağlamdır; duyulması yeter | RLC varlığı bir SDU'yu teslim edemedi veya HARQ durumu silindi; yalnızca yeniden kurma düzeltir |
-| HARQ süreçleri, NDI | Bırakılmaz | `HarqRelease` ile bırakılır |
+| HARQ süreçleri, NDI | `Dtx`: ikisi de durur. `TimingAlignment`: süreçler zamanlayıcı dolarken bırakılmıştır (2.10); yalnızca son NDI değerleri saklanır, kurtulunca her süreç yeni TB ile ve NDI çevrilerek başlar | `HarqRelease` ile bırakılır |
 | SR | UL izniyle yanıtlanır | Yanıtsız |
 | C-RNTI CE'li Msg3 | Olağan yol (2.6) | Yanıtsız: TC-RNTI bırakılır, çekişmeyi çözecek izin yazılmaz |
 | PDCCH emri (2.10) | 40 ms'de bir, kopma bitene kadar | 40 ms'de bir, C-RNTI CE'li ilk Msg3 alınana kadar; sonra o C-RNTI'ye hiç PDCCH yazılmaz. Msg3'ten sonra 1,2 s içinde `QuiesceBearers` veya `RemoveUe` gelmezse emirler yeniden başlar |
 | Bitişi | C-RNTI CE taşıyan `tb_ok` Msg3'ün kendisi (TC-RNTI ile çizelgelenmiştir) veya SR'ye verilen izinle gelen, C-RNTI'li `tb_ok` PUSCH: `RadioLinkRecovered`; Msg3'te ardından `UlResourcesLost` (2.6). Ya da yeniden kurma veya `RemoveUe` | Yeniden kurma (`QuiesceBearers`) veya `RemoveUe` |
 
+- **`TimingAlignment`'ta NDI neden çevrilir:** UE zamanlayıcı dolunca bütün HARQ tamponlarını boşaltır ([321] 5.2) ve boş tamponlu sürece gelen izni, NDI aynı olsa da, yeni iletim sayar ([321] 5.4.2.1). gNB eski TB'yi sürdürseydi L1, UE'nin yeni TB'sini eski LLR'lerle birleştirir, CRC tutmazdı.
 - **Emir neden Msg3'te kesilir:** PDCCH emriyle başlamış RA'da, Msg3'ten sonra C-RNTI'ye gelen her PDCCH çekişmeyi çözülmüş sayar ([321] 5.1.5). 40 ms sonraki emir, 64 ms'lik `ra-ContentionResolutionTimer`'ın içine düşer; UE RA'yı başarılı sayar, yeniden kurma istemez ve 5 s'de düşerdi. 1,2 s, aşağıdaki 840 ms ile isteğin 84 ms'lik RA'sını ve hücre seçimine 276 ms'yi kapsar (hesap); yeniden başlayan emir, Msg3'ü yanıtsız kalıp RA'yı yine de bitmiş sayan UE'yi geri getirir.
 - **Kurtulunca UL izni hemen verilir**, Msg3'te 2.6'daki çekişme izni budur; gönderilmiş ama alınamamış BSR'nin yinelenmesi için `retxBSR-Timer` (80 ms) beklenmez.
 - **Kurtulma süresi, SR ile** (hesap): SR beklemesi 10 slot + SR → `Uci` 3 tik + izin L + 1 = 3 slot + izin → PUSCH 5 slot + sonuç 5 slot (`pusch_due`) = 26 slot = 13 ms; MAC süresiyle ≤ 14 ms.
@@ -2185,6 +2201,7 @@ Atamayı `platform.md` yapar. L2/L3'ün istekleri:
 
 - `ran-slot`: gerçek zamanlı öncelik, ayrı çekirdek, `ind_slot`'taki tik ve `ind_dl`'deki `Control` ile uyanır (hücre dururken `l2_cmd` ile de, 10.2); diğer bildirimler uyandırmaz, tik işlenmeden önce boşaltılır (2.1). Uyuma futex'i, uyuyan `ran-up` ve `ran-cp`'nin `eventfd`'sine yazma ve `sched_yield()` dışında sistem çağrısı, `malloc`, kilit, günlük biçimlendirme yok.
 - `ran-slot`, L1 işçisini beklememelidir. PUCCH ve PUSCH üstü UCI hedefte tik u + 2'de, en geç tik u + 3'te; PRACH en geç tik u + 2'de; PUSCH en geç `pusch_due` tikinde hazırdır. Süre sınırını L1 uygular ve `deadline_hit` bildirir (`phy.md` 5.1, 5.4). 2.3'teki süreç sayısı ve yeniden iletim gecikmesi bu tiklere dayanır.
+- **UL alt PDU seli:** bozuk bir UE'nin en kötü yükünü 2.7'deki alt PDU sınırı belirler. Sınırsız okumada tek TB'deki 7040 boş SDU, MAC ve RLC AM'de p99 311 µs sürer ve 300 µs'lik en kötü sınırı tek başına tüketir (ölçüm, R1 denetimi). Sınırla, denenen dört SDU boyunun en kötüsünde (1 baytlık RLC yükü) p99, tek PDU'da (472 alt PDU) 70 µs, slotu paylaşan 8 PDU'da (696) 100 µs'dir (ölçüm: i7-1355U, `taskset -c 2`, OTHER öncelik, `g++` 11.4 `-O3`; `read_ul_control` ve her SDU için RLC AM `on_pdu`, 1000 slot).
 - `ran-slot` ve `l1-dl` i7-1355U'da aynı CPU'da ve eşit önceliktedir (F80), `ran-slot` tik sonunda `sched_yield()` çağırır; LDPC işçisi bu CPU'da çalışmaz (`phy.md` 5.4, 6.4). Orin NX'te ayrı CPU'dadırlar (`orin-nx.md` 6.1).
 - **`ran-up` ve `ran-cp` `epoll` ile bekler** (karar): `ran-up` N3 soketini (`IN3Port::fd()`), `ran-cp` SCTP soketini (`ISctpTransport::fd()`), ikisi de halkalarının uyandırması için bir `eventfd`'yi izler; soket ile halka tek yerde beklenir. Uyandırma `FdNotifier`'dır (`src/common/buffer`): `Notifier` ile aynı protokolü kullanır (`platform.md` 4.2; `prepare`, halkaları boşalt, bekle) ve `eventfd`'ye yalnızca bekleyen kayıtlıysa yazar. Uyanık tüketiciye yazan üretici, `ran-slot` dahil, sistem çağrısı yapmaz.
 - `ran-up`'ın toplu iş boyu ≤ 32 paket.
@@ -2240,7 +2257,7 @@ Atamayı `platform.md` yapar. L2/L3'ün istekleri:
 | `ngap` | api, asn1, sctp |
 | `src/gnb` | tümü |
 
-Modüller birbirinin iç başlığını kullanmaz; yalnızca `ran/api` ve `common` görünür. Çalışırken kurulan varlıklar bu yüzden fabrikalardan alınır (`IRlcFactory`, `IDrbPdcpFactory`, `ISrbPdcpFactory`); nesneleri `src/gnb` birleştirir. Tablonun makinece okunan hali `src/ran/CMakeLists.txt`'teki `GSTACK_RAN_DEPS_*` listeleridir; CMake `#include` ve bağlantı yönünü yapılandırırken denetler.
+Modüller birbirinin iç başlığını kullanmaz; yalnızca `ran/api` ve `common` görünür. Çalışırken kurulan varlıklar bu yüzden fabrikalardan alınır (`IRlcFactory`, `IDrbPdcpFactory`, `ISrbPdcpFactory`); nesneleri `src/gnb` birleştirir. Tablonun makinece okunan hali `src/ran/CMakeLists.txt`'tedir: `GSTACK_RAN_DEPS_*` `src/ran` içindeki yolları, `GSTACK_RAN_LIBS_*` `src/common`'un ayrı kitaplıklarını (asn1, crypto, gtpu, sctp) sayar. CMake yapılandırırken üç şeyi denetler: `#include`, bağlantı ve derlenen kaynak dosyalar.
 
 Paralel geliştirme:
 

@@ -112,9 +112,9 @@ TX akışı: cpu_format=sc16, otw_format=sc12|sc16, underflow_policy=next_packet
 | Burst içinde art arda k paket geç geldi | İlki için `UNDERRUN` (kendisi olaysız yutulur), kalan k − 1'i için `TIME_ERROR` | O k paket |
 | Burst içinde slot hiç gönderilmedi | `UNDERRUN` | O slot **ve sonraki slotun ilk paketi** (2560 / 1920 örnek) |
 | Paket USB'de kayboldu | Sonraki pakette bir sıra hatası | Kaybolan ve sonraki paket |
-| Burst'ün `end_of_burst` taşıyan son paketi yayınlanmadı | Yukarıdakiler; `burst_ack` gelmez. USB'de kaybolduysa `UNDERRUN` | Geç geldiyse yalnız kendisi; kaybolduysa sonraki burst'ün ilk paketi de |
+| Burst'ün `end_of_burst` taşıyan son paketi yayınlanmadı | Yukarıdakiler; `burst_ack` gelmez. USB'de kaybolduysa: sonraki burst'ün paketi zaten kuyruktaysa sıra hatası (3.5 akışında olağan durum: DL'siz slotlar ve burst payı beklemeden gönderilir), kuyruk boşsa `UNDERRUN` | Geç geldiyse yalnız kendisi; kaybolduysa sonraki burst'ün ilk paketi de |
 
-- **Karar: geç kalan slot yalnız kendini kaybettirir** (`Radio` sözleşmesi, 3.1). `transmit`, burst içinde `late` dönerken UHD sürücüsü slotun yerine T(n) damgalı, `end_of_burst` taşıyan **tek örneklik sıfır paketi** gönderir. Zamanında varırsa burst onunla kapanır (`burst_ack`); `UNDERRUN`'dan sonra varırsa yutulan paket o olur. İki durumda da slot n + 1 yeni burst'tür ve ilk örneğinden yayınlanır.
+- **Karar: geç kalan slot yalnız kendini kaybettirir** (`Radio` sözleşmesi, 3.1). `transmit`, burst içinde `late` dönerken UHD sürücüsü slotun yerine T(n) damgalı, `end_of_burst` taşıyan **tek örneklik sıfır paketi** gönderir. Zamanında varırsa burst onunla kapanır (`burst_ack`); `UNDERRUN`'dan sonra varırsa yutulan paket o olur. İki durumda da slot n + 1 yeni burst'tür: sürücü onu `tx_lead` kadar sıfır örnekle T(n + 1) − `tx_lead`'de başlatır ve slot ilk örneğinden yayınlanır. Pay olmasaydı verici geçişi (≤ 10 µs) slotun ilk sembolüne düşerdi.
 
 **Burst sınırı ve anten anahtarı**
 - Anten anahtarını FPGA'nın ATR mantığı `run_rx`/`run_tx` durumuna göre sürer ([UHD-SRC] `radio_legacy.v`, `gpio_atr.v`, `b200_impl.cpp` `update_atrs()`). Yazılım GPIO sürmez. Tek anten için RX anteni `TX/RX` seçilir: burst yokken TRX dinlenir, burst sırasında TRX yayındadır. `RX2` yapılandırmayla seçilebilir.
@@ -1656,9 +1656,10 @@ Seçim `l1_backend` anahtarıyladır; `ldpc_backend` yalnızca `CpuL1` içindir 
 | `cuda*.h` ve `cuda*` işlevleri, `*.cu` | `src/phy/cuda/cuda_runtime.cu` |
 | `src/radio`, `src/phy`, `src/ran`, `src/core` arasında `#include`; `src/common`'dan dışarı `#include` | Yalnızca `api/` başlıkları; `src/common`'dan hiçbiri (3.5) |
 | `src/phy` modülleri arasında `#include` | `src/phy/CMakeLists.txt`'teki `GSTACK_PHY_DEPS_<modül>` yolları, `GSTACK_PHY_HIDDEN_<modül>` altındakiler hariç (`phy.md` 7) |
+| `src/ran` modülleri arasında `#include`; `src/ran`'dan `src/common`'ın ayrı kütüphanelerine | `src/ran/CMakeLists.txt`'teki `GSTACK_RAN_DEPS_<modül>` yolları; `GSTACK_RAN_LIBRARIES` içinden yalnızca `GSTACK_RAN_LIBS_<modül>` (`ran-protocols.md` 12) |
 | `src/core` modülleri arasında `#include` | `src/core/CMakeLists.txt`'teki `GSTACK_CORE_DEPS_<modül>` ve `GSTACK_CORE_CALLBACKS_<modül>` (`core-network.md` 8.2) |
 
-`#include` derleyicinin gördüğü gibi okunur: yorumlar silinir, `\` ile süren satırlar birleştirilir, `%:include` tanınır. Dosyanın yanında ve `src/` altında bulunmayan ad, modülün eklediği bir `-I` ile ulaşabileceği bütün `src/` başlıklarına göre denetlenir.
+`#include` derleyicinin gördüğü gibi okunur: yorumlar silinir, `\` ile süren satırlar birleştirilir, `%:include` tanınır. Dosyanın yanında ve `src/` altında bulunmayan ad, modülün eklediği bir `-I` ile ulaşabileceği bütün `src/` başlıklarına göre denetlenir; `src/` dışındaki bir dosyaya da ulaşabiliyorsa hatadır. CMake dosyalarında `-include`, `-imacros` ve `target_precompile_headers` yasaktır: başlığı denetimden saklarlar.
 
 ---
 
@@ -1719,7 +1720,7 @@ Sürümler Ubuntu 22.04 amd64 deposu ve dizüstündeki kurulu durum: `apt-cache 
 | `python3-yaml` | 5.4.1-1ubuntu1 | Evet | `rt.sh` (4.9) ve `scripts/ims/gen_site.py` (`ims.md` 6.3) |
 | `libsctp-dev` | 1.0.19 | Evet | N2 (SCTP) |
 | `libssl-dev` | 3.0.2 | Evet | Kripto (`core-network.md` 3.6) |
-| `libsqlite3-dev` | 3.37.2-2ubuntu0.10 | Evet | Abone veritabanı (`core-network.md` 5) |
+| `libsqlite3-dev` | 3.37.2-2ubuntu0.10 | Evet | Abone veritabanı (`core-network.md` 5); 3.51.3'te düzeltilen WAL-reset hatası bu sürümde vardır, yazma kilidiyle önlenir |
 | `libgtest-dev` | 1.11.0 | Evet | Birim testi |
 | `libbenchmark-dev` | 1.6.1-1 | Evet | Kıyaslama |
 | `clang-format-14`, `clang-tidy-14` | 14.0.0-1ubuntu1.1 | Evet | Biçim ve denetim |
@@ -1749,6 +1750,7 @@ ASN.1 derleyicisi mouse07410/asn1c'dir, commit `2483a0168f2c6854f7cd59f39fd18fd9
 |---|---|---|---|
 | Birim | `unit` | Her modül, sahte arayüzlerle; `InlineExecutor` | CI + yerel |
 | Karşılaştırma | `unit` | SIMD ↔ skaler, `tests/vectors` referansları (dosya biçiminin tanımı `tests/reference/common/vecfile.py`'nin başındadır) | CI + yerel |
+| Karşı uç | `peer` | `tests/reference` modeli ve çözücüleri ↔ Sionna ve OAI (`GSTACK_PEERS_DIR`; tanımlıysa ama dizin yoksa test düşer). Varsayılan ön ayarlarda koşmaz: `ctest --preset peer` | Yalnız yerel; `tests/reference`, `tests/vectors` veya uç sürümü değişince zorunlu |
 | Bulandırma | `fuzz` | Ağdan veya havadan gelen her çözücü; `-fsanitize=address,undefined` | CI (kısa), yerel (uzun) |
 | Simülasyon | `sim` | `stepped` loopback: gNB + test UE'si + çekirdek; kayıt, PDU oturumu, trafik | CI + yerel |
 | Kıyaslama | `bench` | `libbenchmark`, sabit frekans, sabit CPU | Yalnız yerel |
@@ -1782,8 +1784,10 @@ Dayanıklılık ve 40 MHz testlerinde grafik oturum ve geliştirme araçları ka
 
 - Herkese açık depoda standart çalıştırıcılar ücretsizdir ([GHA-BILL]). `ubuntu-22.04` çalıştırıcısı 4 vCPU, 16 GB RAM'dir ([GHA-RUN]).
 - aarch64 işi `ubuntu-24.04-arm` çalıştırıcısında yerel derlenir (4 vCPU, 16 GB, açık depoda ücretsiz; [GHA-RUN]): Orin NX ile aynı Ubuntu sürümü ve g++ 13. `GSTACK_ENABLE_CUDA=HOST`; `nvcc` CI'da koşmaz.
-- İşler: `lint` (clang-format, clang-tidy, `check_arch.py`), `build` (`dev` + `release`), `test` (`asan`, `tsan`, `coverage`; `unit` + `sim`), `fuzz`, `arm64` (`dev`; `unit` + `sim`, NEON testleri).
+- İşler: `lint` (clang-format, `check_arch.py`), `tidy` (clang-tidy; sıralı dosya listesi 4 parçaya bölünür, `tidy.sh --part`), `build` (`dev` + `release`), `test` (`asan`, `tsan`, `coverage`; `unit` + `sim`), `fuzz`, `arm64` (`dev`; `unit` + `sim`, NEON testleri).
 - **CI'da UHD yoktur:** bütün işler `GSTACK_ENABLE_UHD=OFF` ile derlenir. Ubuntu 22.04'ün deposundaki UHD 4.1'dir, sürücü 4.11 ister (6.3) ve üçüncü taraf paket deposu CI'ya eklenmez. UHD sürücüsü yalnız yerelde derlenir ve sınanır; ayrı bir UHD'siz iş gerekmez.
+- Test koşan işler testlerden önce çekirdeğin SCTP modülünü yükler (`scripts/dev/load_sctp.sh`; gerekirse `linux-modules-extra-$(uname -r)` paketinden). Modül yoksa iş açık iletiyle düşer.
+- İş akışının ortam değişkenleri `APT_` veya `GSTACK_` ile başlar: `INSTALL` gibi bir ad, asn1c'yi derleyen `configure` ve `make`'e de geçer.
 - CI'da süre ölçülmez: paylaşılan sanal CPU'nun frekansı ve komut seti denetimimizde değildir. x86 işlerinin başında `avx2` ve `fma` denetlenir.
 - Kıyaslama, RT, donanım ve dayanıklılık yalnızca hedef makinelerde koşar; ölçütler makine başınadır. Sonuç `tests/bench/results/` altına makine ve commit bilgisiyle yazılır.
 - `main`'e gönderilen her commit yerelde `dev` + `asan` testlerinden geçmiş olmalıdır.
@@ -1909,7 +1913,7 @@ Denetim: `rt_guard` kancası (`tests/common/rt_guard/`), `RtScope` içindeki thr
     │                         replace_file.py; rt.sh kullanır)
     ├── ims/                  build_kamailio.sh, gen_site.py, patches/ (ims.md 6.2, 6.3), test betikleri
     ├── test/                 soak.sh, hw_loopback.sh, bench_compare.py
-    └── dev/                  format.sh, tidy.sh, check_arch.py, trace2perfetto.py
+    └── dev/                  format.sh, tidy.sh, check_arch.py, load_sctp.sh, trace2perfetto.py
 ```
 
 - CSCF kodu depoda yoktur; `src/ims/` dizini açılmaz. IMS'in 5G tarafı `src/core/pcf`, `src/core/udm` ve `src/core/dia`'dadır.

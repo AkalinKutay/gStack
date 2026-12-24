@@ -435,7 +435,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Yazar | `src/radio/uhd/`, `src/tools/radio_probe/`, `configs/radio/b206mini.yaml`, `tests/radio/uhd/`, `tests/hw/radio/` |
 | Bağımlı | F1, C4 |
 | Belge | `platform.md` 1.2, 1.3, 1.4, 2.4, 3.4, 4.10 |
-| Arayüz | `uhd` sürücüsü, `sc12_avx2.cpp`, `gstack-radio-probe`; `configs/radio/b206mini.yaml`'da `fs` başına `delivery_delay_ns` anahtarı ve onu ölçen kip (`platform.md` 4.10: L_min / 2, en az 19 200 ns; bölüştürme hatasını da yazar). `transmit` burst içinde `late` dönerken T(n) damgalı, `end_of_burst` taşıyan tek örneklik sıfır paketi gönderir: `late` yalnız slot n'i kaybettirir (`platform.md` 1.3) |
+| Arayüz | `uhd` sürücüsü, `sc12_avx2.cpp`, `gstack-radio-probe`; `configs/radio/b206mini.yaml`'da `fs` başına `delivery_delay_ns` anahtarı ve onu ölçen kip (`platform.md` 4.10: L_min / 2, en az 19 200 ns; bölüştürme hatasını da yazar). `transmit` burst içinde `late` dönerken T(n) damgalı, `end_of_burst` taşıyan tek örneklik sıfır paketi gönderir; slot n + 1 yeni burst'tür ve `tx_lead` sıfırlarıyla T(n + 1) − `tx_lead`'de başlar: `late` yalnız slot n'i kaybettirir (`platform.md` 1.3) |
 | Test, bağımsız referans | Dönüştürücü, UHD'nin kendi çekirdeğiyle rastgele örneklerde bit bit karşılaştırılır; olay işleme sahte UHD akışıyla sınanır. `delivery_delay_ns` ölçümü, gecikmesi bilinen sahte akışta 5 µs adım içinde doğru L_min'i bulur. Donanım testi H5'tedir. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. Sahte akışta taşma, geç paket ve sıra hatası `platform.md` 1.3 tablosundaki gibi sonuçlanır; geç slottan sonraki slot, sonlandırma paketi `UNDERRUN`'dan önce ve sonra varınca ilk örneğinden yayınlanır |
 
@@ -468,7 +468,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | | |
 |---|---|
 | Amaç | DCI 0_0, 0_1, 1_0, 1_1 kodlama, boy hizalama ve CCE karma işlevi. |
-| Yazar | `src/ran/mac/dci/`, `tests/ran/dci/` |
+| Yazar | `src/ran/mac/dci/`, `tests/ran/dci/`, `tests/ran/dci_rrc/` |
 | Bağımlı | A3 |
 | Belge | `ran-protocols.md` 2.4; `phy.md` 2.2 |
 | Arayüz | `DciSizes`, `pack_*()`, `unpack_*()`, `cce_candidates()` |
@@ -703,7 +703,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Belge | `ran-protocols.md` 2.6, 2.12, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 10.2 |
 | Arayüz | `IRrc`, CellGroupConfig ve RadioBearerConfig üretici, SRB PDCP kullanımı |
 | Test, bağımsız referans | Durum × mesaj taraması; üretilen mesajlar pycrate ile çözülüp alan alan karşılaştırılır. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. Tanımsız geçiş 0; 6.3'teki 23 adım sahte NGAP ve MAC ile baştan sona koşar; bağlantı kopması her durumda bayraktır: 1 s'lik koruma süresi durur (toplam ≤ 10 s), yeni istek kuyruğa girer, `RadioLinkRecovered` ile yordam kaldığı yerden sürer (6.6) |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. Tanımsız geçiş 0; 6.3'teki 23 adım sahte NGAP ve MAC ile baştan sona koşar; bağlantı kopması her durumda bayraktır: 1 s'lik koruma süresi durur (toplam ≤ 10 s), yeni istek kuyruğa girer, `RadioLinkRecovered` ile yordam kaldığı yerden sürer (6.6); ürettiği her `UeL2Config`, `tests/ran/dci_rrc` denetçisinden geçer |
 
 #### R10 · NGAP yordamları
 
@@ -861,7 +861,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Belge | `phy.md` 3.4, 6.3 |
 | Arayüz | `PucchReceiver` (F0, F1, F2; `Detection.margin_db`) |
 | Test, bağımsız referans | T3 örnekleri + AWGN. F1'i nrUE yeterince sınamaz; dış referansı `nr_pucchsim`'dir (T5): aynı SNR'lerde hata oranları karşılaştırılır. Tarama P16'dadır. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. F0'ın bütün m_cs hipotezleri testli; gürültüde DTX→ACK ≤ %1 |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. F0'ın bütün m_cs hipotezleri testli; gürültüde DTX→ACK ≤ %1; A ≥ 12'de DMRS yanlış alarmı (hedef %5) ve DTX→ACK (beklenen yaklaşık %0,3) benzetimle doğrulanır (`phy.md` 3.4, madde 7) |
 
 #### R11 · Zamanlayıcı politikası ve bağlantı uyarlaması
 
@@ -1103,7 +1103,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Belge | `ran-protocols.md` 2.1, 2.12, 9, 10.2, 10.3, 11, 13.1, 13.3; `phy.md` 6.1, 6.4 |
 | Arayüz | `ran-slot` iş işlevi, `IPhyPort` kullanıcısı, Wireshark MAC-NR çerçevesi. UL PDU'sunun `Error`'ı `Crc`'den (PUCCH'te `Uci`'den) önce gelir (`phy.md` 6.1) |
 | Test, bağımsız referans | 10⁶ slot: rastgele UE, HARQ hatası, SR/BSR, `LateRequest` ve `SlotMissed`; R8'in çakışma denetçisi. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 13.1'in zamanlayıcı, HARQ ve bağlantı kopması satırları geçer; `RadioLinkFailure` kopma başına bir kez, `RadioLinkRecovered` ilk `tb_ok` PUSCH'ta yazılır; `SlotMissed` alan slotun `Dtx`'i OLLA, AL ve bağlantı hatası sayacına yazılmaz; slot işi ≤ 100 µs ortalama, ≤ 300 µs en kötü (hedef) ölçüldü |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 13.1'in zamanlayıcı, HARQ ve bağlantı kopması satırları geçer; `RadioLinkFailure` kopma başına bir kez, `RadioLinkRecovered` UE duyulunca yazılır; `Dtx`'ten sonra süren HARQ süreçleri aynı NDI ile devam eder, `TimingAlignment`'tan sonra her süreç yeni TB ve çevrilmiş NDI ile başlar (2.12), ikisi de testli; `SlotMissed` alan slotun `Dtx`'i OLLA, AL ve bağlantı hatası sayacına yazılmaz; slot işi ≤ 100 µs ortalama, ≤ 300 µs en kötü (hedef) ölçüldü |
 
 #### V2 · Zamanlayıcı: GBR ve DRX
 

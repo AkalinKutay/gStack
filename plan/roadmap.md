@@ -65,7 +65,7 @@ Kod işi değildir; root, donanım, SIM, telefon veya kullanıcı kararı ister.
 
 | # | Adım | Bekleyen | Dayanak |
 |---|---|---|---|
-| H1 | Dizüstüne paket kurulumu (root): `libpcap-dev`, `libmnl-dev`, `tshark`, `sip-tester`; `cuda-nvcc-13-2` ve `cuda-cudart-dev-13-2`. Ayrıca `platform.md` 2.8'deki `install` komutları: root'a ait `/opt/gstack`, içinde root'a ait `scripts/host` ve `configs/host`, kullanıcıya ait yalnızca `/opt/gstack/kamailio` | K16 (ardından K15, K18, K17, V4), V5, K23, J7 (ardından J11); I3 (ardından I4, J10, E2) | `platform.md` 2.8, 6.3, 10 (P3); `ims.md` 6.2, 10.1; `core-network.md` 9.2; `orin-nx.md` 7.4 |
+| H1 | Dizüstüne paket kurulumu (root): `libpcap-dev`, `libmnl-dev`, `tshark`, `sip-tester`; `cuda-nvcc-13-2` ve `cuda-cudart-dev-13-2`. Ayrıca `platform.md` 2.8'deki `install` komutları: root'a ait `/opt/gstack`, içinde root'a ait `scripts/host` ve `configs/host`, kullanıcıya ait yalnızca `/opt/gstack/kamailio`. Ardından `ims.md` 6.2'deki `install` komutları: root'a ait `scripts/ims/gen_site.py` ve `configs/kamailio` | K16 (ardından K15, K18, K17, V4), V5, K23, J7 (ardından J11); I3 (ardından I4, J10, E2) | `platform.md` 2.8, 6.3, 10 (P3); `ims.md` 6.2, 10.1; `core-network.md` 9.2; `orin-nx.md` 7.4 |
 | H2 | free5GC 4.3.0 UPF'sinin `gtp5g` çekirdek modülü (root) | I2'nin free5GC kısmı | `ran-protocols.md` 13.3, 15 (K3); [FREE5GC-BLD] |
 | H3 | Konak ayarları (root, yeniden başlatma), sırası aşağıda: ayrı GRUB girdisi, `rt.sh apply`; ardından 1 saatlik uyanma gecikmesi kabulü | E1'in kabulü, H5 | `platform.md` 2.7, 2.8 |
 | H4 | Telefon modeli, SIM türü ve ADM anahtarı, PLMN; SIM'in programlanması | H7, H8 | `core-network.md` 4.1, 4.2, 10; `ims.md` 5, 11 |

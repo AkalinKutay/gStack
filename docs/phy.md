@@ -478,7 +478,10 @@ Uzunluk ve bit sınırları: [211] Tablo 6.3.2.1-1, [213] 9.2.2. RRC öncesi ort
    - Hesabı MAC yapar; `PucchPdu.n_rb` gerçek sayıyı taşır. L1 bu değeri değiştirmez; DMRS, gürültü kestirimi, ters karıştırma ve rate matching (E = 16·N_sym·n_rb, [212] Tablo 6.3.1.4-1) yalnız bu PRB'leri kapsar.
 7. DTX, her bit sayısında iki ölçütle sınanır; biri eşiğin altındaysa `detection = Dtx`:
    - DMRS'in evre uyumlu gücü / kestirim gürültüsü.
-   - 3–11 bit: ρ = \|C_kazanan\| / √(32·Σy²); y = birleştirilmiş 32 LLR, C = Hadamard çıkışı. 12 bit ve üstünde bunun yerini CRC alır (`crc = Fail`).
+   - 3–11 bit: ρ = \|C_kazanan\| / √(32·Σy²); y = birleştirilmiş 32 LLR, C = Hadamard çıkışı.
+   - 12 bit ve üstü: ρ'nun yerini CRC alır (`crc = Fail`), DMRS ölçütünün yerini tutmaz. SCL sekiz yolu da denediğinden saf gürültü CRC6'yı (A = 12–19) %12, CRC11'i (A ≥ 20) %0,4 olasılıkla geçer (ölçüm: `phy_polar_bench --benchmark_filter=false_alarm`).
+   - DMRS eşiği, 12 bit ve üstü (karar): gürültüde yanlış alarm hedefi %5. Eşik, F dağılımının %95 noktasıdır; serbestlik dereceleri ν₁ = 2·N_atlama·n_rx, ν₂ = 2·n_rx·(N_DMRS − N_atlama). N_DMRS: anten başına DMRS RE sayısı; N_atlama: ayrı kestirilen atlama parçası sayısı. 1 RX, 2 PRB, atlamalı 2 sembolde N_DMRS = 16, eşik F(4, 28) = 2,71; atlamasız F(2, 30) = 3,32 (hesap).
+   - Sonuç, A = 12–19: DTX→ACK ≈ 0,05 · 0,12 · 0,5 = %0,3 (hesap; 0,5: yanlış çözülen bitin ACK olması). P13 benzetimle doğrular.
 
 **DTX, tüm biçimler:** DTX→ACK olasılığı ACK/NACK taşıyan her PUCCH biçiminde ≤ %1 olmalıdır ([104] 8.3.1). Eşikler gürültü girişiyle bu sınıra göre ayarlanır. `Detection.margin_db`, ölçütün eşiğe oranıdır ve L2'ye güven bilgisi olarak gider. Yalnız SR taşıyan F0/F1'de `Dtx` negatif SR demektir.
 
@@ -747,14 +750,14 @@ Parite biti konumları ([212] 5.3.1.2). Q_I, |Q_I| = K + n_PC en güvenilir konu
 
 Tablo 5.3.1.2-1 V17.13.0'dan betikle ayrıştırıldı: 0…1023'ün permütasyonudur, V15.9.0'daki tabloyla 1024/1024 aynıdır.
 
-**Çözücü** (yalnızca UCI, A ≥ 12): CRC yardımlı, LLR tabanlı ardışık iptal liste (SCL) [SCL].
+**Çözücü** (üretimde yalnız UCI, A ≥ 12; S2'de PBCH ve DCI de): CRC yardımlı, LLR tabanlı ardışık iptal liste (SCL) [SCL]. Çağıran, beklenen CRC kalanını verir: UCI ve PBCH'te 0, DCI'da crc(24 bir ‖ K − 16 sıfır ‖ 16 bitlik RNTI) ([212] 7.3.2).
 
 | Konu | Karar |
 |---|---|
 | Liste boyu | L = 8 |
 | Veri düzeni | LLR `int8`; yollar bitişik 8 şerit; g/f işlemleri vektör boyunca (AVX2 32, NEON 16 şerit) |
 | Yol ölçütü | `int16`, normalize edilir |
-| Özel düğümler | Rate-0, rate-1, tekrar ve tek parite düğümleri tek adımda |
+| Özel düğümler | Rate-0, rate-1, tekrar, çift tekrar (yalnız son iki bit bilgi) ve tek parite düğümleri tek adımda |
 | Parite biti | n_PC = 3 iken yol içinde hesaplanır; yol elemede kullanılır |
 | n_max | 10 ([212] 6.3.1.3) |
 
@@ -763,7 +766,7 @@ Tablo 5.3.1.2-1 V17.13.0'dan betikle ayrıştırıldı: 0…1023'ün permütasyo
 ### 4.3 CRC, karıştırma, modülasyon
 
 - **CRC** ([212] 5.1: 24A, 24B, 24C, 16, 11, 6): x86-64'te 256 bitlik `VPCLMULQDQ`, aarch64'te 128 bitlik polinom çarpımı (uzantı bayrağı `orin-nx.md`'de) ile katlama, ardından 128 bite indirgeme ve Barrett indirgeme; yöntem [CRC]. Ayrı tablo yolu yoktur: tablo yalnız birkaç baytlık girdide ve birkaç nanosaniye hızlıdır (`phy_crc_bench`). Katsayılar derleme anında (`constexpr`) polinomdan üretilir.
-- **Gold dizisi** ([211] 5.2.1): x1 ve x2 durumu 1600 adım ileri `GF(2)` matris atlamasıyla kurulur; üretim 64 bitlik sözcüklerle. x1(1600…) herkes için ortak ve önceden hesaplıdır.
+- **Gold dizisi** ([211] 5.2.1): x1 ve x2, istenen konuma (N_C = 1600 dahil) `gold_tables.h`'deki tablolarla atlar: konumun her baytı bir basamaktır, dizi başına 5 × 256 adet D^n mod P(D) katsayısı vardır, sıfır olmayan her bayt en çok bir adımdır. x1(1600…) herkes için ortak ve önceden hesaplıdır. İlk 64 bayt 64 bitlik sözcüklerle, kalanı c(n)'nin 62. dereceden çarpım özyinelemesiyle (uzaklıklar 8, 16, …, 256 katı) bayt bayt üretilir; döngüyü derleyici vektörler.
 - **Karıştırma:** DL'de paketli bitlerde XOR; UL'de LLR işaret çevirme.
 - **Modülasyon:** Q_m bitlik indeksle tablo; `cf32` çıkış, güç ölçeği tabloya gömülü.
 - **Demodülasyon:** max-log parçalı doğrusal; 16 bit ara değer, `int8` çıkış.
@@ -903,7 +906,7 @@ Bu bölüm `CpuL1`'in (6.5) i7-1355U'daki düzenidir.
 | Ters RM + HARQ birleştirme | P | ≤ 40 µs | 84 (hesap: 0,7 çevrim/LLR) | — |
 | LDPC çözme, C = 14 | 1 P + 4 E | `pusch_due` tikine kadar | aşağıda | CB başına çevrim |
 | TB CRC, birleştirme, bildirim | P | ≤ 30 µs | 63 | — |
-| PUCCH F0/F1/F2, kaynak başına | P | ≤ 10 µs | 21 | — |
+| PUCCH F0/F1/F2, kaynak başına | P | ≤ 10 µs; UCI'de A ≤ 64 ve E ≤ 288 için, Polar çözmenin payı ≤ 8 µs. Daha uzun UCI hedef dışıdır | 21 | — |
 | PRACH, 22 kök | E | ≤ 150 µs | 225 | — |
 
 - DL toplamı, 2 DCI ve SSB ile: 50 + 100 + 16 + 20 = 186 µs ≤ 200 µs.
@@ -929,7 +932,7 @@ Bu bölüm `CpuL1`'in (6.5) i7-1355U'daki düzenidir.
 
 `l1-ul`'un sırası: `harq_release` → PUCCH (her kaynak bitince yazılır) → tüm PUSCH'ların kestirimi, demodülasyonu ve UCI çözmesi (3.3, adım 1–10) → ortak yineleme planı (kural 4) → ters RM, HARQ birleştirme ve `submit` (adım 11–12). Böylece UCI, hiçbir TB'nin ters RM'sini beklemez.
 
-n: slottaki PUCCH ile UCI'lı PUSCH sayısının toplamı. Bir UE'nin UCI'si PUSCH'taysa PUCCH'i yoktur (`ran-protocols.md` 2.3), bu yüzden n ≤ `max_ue` = 32. UCI çözme hedefi her ikisinde ≤ 10 µs'dir. w: uyanma. Hazır olma, örnek varışından, µs (hesap):
+n: slottaki PUCCH ile UCI'lı PUSCH sayısının toplamı. Bir UE'nin UCI'si PUSCH'taysa PUCCH'i yoktur (`ran-protocols.md` 2.3), bu yüzden n ≤ `max_ue` = 32. UCI çözme hedefi her ikisinde ≤ 10 µs'dir (A ≤ 64, E ≤ 288; yukarıdaki tablo). w: uyanma. Hazır olma, örnek varışından, µs (hesap):
 
 | Sonuç | Formül | n = 4, w = 37 | n = 32, w = 37 | n = 32, w = 150 |
 |---|---|---|---|---|
@@ -958,7 +961,7 @@ n: slottaki PUCCH ile UCI'lı PUSCH sayısının toplamı. Bir UE'nin UCI'si PUS
 - 37 µs, futex uyandırmanın p99,9 değeridir (`platform.md` 2.4); 150 µs, `platform.md` 2.7'nin kabul ettiği en büyük gecikmedir ve hesapta her uyanmaya birden uygulanır.
 - Son satırda plan 8 / 8 verir, çünkü uyanmayı 37 µs sayar. Her uyanma gerçekte 150 µs olunca slot 9'un üç CB'si süre sınırında kesilir; hiçbiri 4 yinelemenin altında kalmaz.
 - Hesaba giren `l1-ul` işleri: ön uç, plan (denetim başına 1,3 µs), TB başına ters RM ve gönderme, tamamlanmada 30 µs TB CRC ve bildirim (CPU 0'daki işçiyi keser). 20 MHz'te ön uç bütçeleri yarıdır.
-- **CPU 8–9 yüklüyken** CPU 10–11 yavaşlar (5.3). Atama ölçülen hıza dayanır (aşağıda): iş CPU 0, 6 ve 7'ye kayar. Hız öğrenilmeseydi plan 8 / 8 seçer, × 1,20'de slot 9'un iki CB'si kesilirdi (hesap).
+- **CPU 8–9 yüklüyken** CPU 10–11 yavaşlar (5.3). Atama ölçülen hıza dayanır (aşağıda): iş CPU 0, 6 ve 7'ye kayar. Hız öğrenilmeseydi plan 8 / 8 seçer, × 1,20'de slot 9'un bir CB'si kesilirdi (hesap).
 - **Dört E işçisi birden yavaşlarsa** kaydırılacak yer yoktur; ortak plan sınırı indirir (40 MHz, iki slotta 4. iletim; slot 8 / 9; eski kural: tek TB'ye göre sınır, sığmayan CB başlatılmaz):
 
 | Yük | n, uyanma | Eski kural | Ortak plan | Pay |
@@ -978,11 +981,11 @@ n: slottaki PUCCH ile UCI'lı PUSCH sayısının toplamı. Bir UE'nin UCI'si PUS
 | Durum | Eski kural | Ortak plan ve kural 5 | En küçük pay, k*'a |
 |---|---|---|---|
 | Hız biliniyor, 10 240 durum | 399 | **0** (plan payı 50 µs iken 9, 0 iken 23) | 0 µs |
-| Yavaşlama yeni başladı, 8192 durum: slot 8 eski hızla planlanır | 844 | 413; bir slotta en çok 5 CB | 0 µs |
-| Gerçek hız bilinenden %10 yavaş, 10 240 durum | — | 243; bir slotta en çok 3 CB | 0 µs |
-| Gerçek hız bilinenden %20 yavaş, 10 240 durum | — | 838; bir slotta en çok 4 CB | 0 µs |
+| Yavaşlama yeni başladı, 8192 durum: slot 8 eski hızla planlanır | 844 | 191; bir slotta en çok 6 CB | 0 µs |
+| Gerçek hız bilinenden %10 yavaş, 10 240 durum | — | 216; bir slotta en çok 3 CB | 0 µs |
+| Gerçek hız bilinenden %20 yavaş, 10 240 durum | — | 787; bir slotta en çok 4 CB | 0 µs |
 
-- **Karar tiki k*:** uyanmalar 37 µs iken hiç aşılmaz; yavaşlamanın çözmenin rastgele bir anında başladığı 40 000 durumda en küçük pay 88 µs'dir. **Her uyanma 150 µs iken** aynı taramada 121 kez, en çok 34 µs aşılır: yavaşlama son yinelemede başlarsa çözme t_son'u en çok 35 µs aşar ve 180 µs'lik pay uyanma ve bildirimle tükenir. Hızın bilindiği, slot başına 1–8 TB'li 20 000 rastgele durumda da bir kez, 5 µs aşıldı (uyanma 150 µs). Aşımda sonuç atılmaz: `CrcEntry` geldiği tikte kullanılır, süreç o ana kadar meşguldür, yeniden iletim gerekiyorsa sonraki periyoda (u + 20) kalır (6.4 "Kaçırma davranışı").
+- **Karar tiki k*:** uyanmalar 37 µs iken hiç aşılmaz; yavaşlamanın çözmenin rastgele bir anında başladığı 40 000 durumda en küçük pay 95 µs'dir. **Her uyanma 150 µs iken** aynı taramada 119 kez, en çok 34 µs aşılır: yavaşlama son yinelemede başlarsa çözme t_son'u en çok 35 µs aşar ve 180 µs'lik pay uyanma ve bildirimle tükenir. Hızın bilindiği, slot başına 1–8 TB'li 20 000 rastgele durumda da bir kez, 5 µs aşıldı (uyanma 150 µs). Aşımda sonuç atılmaz: `CrcEntry` geldiği tikte kullanılır, süreç o ana kadar meşguldür, yeniden iletim gerekiyorsa sonraki periyoda (u + 20) kalır (6.4 "Kaçırma davranışı").
 - İki slotun çözmesi üst üste biner: slot 9'un CB'leri geldiğinde slot 8'inkiler sürer. C ≤ 14 ve satır ≤ 46 olduğundan hiçbir tek TB 4. iletimden ağır değildir.
 - **Satır kümesinin etkisi** (hesap; MCS 27, tüm PRB'ler, iki UL slotunda aynı iletim; en küçük pay, µs; "eski" = en yüksek dolu sütuna kadar tüm satırlar):
 
@@ -1037,9 +1040,9 @@ Gönderimde her CB için, sırayla:
 | Hazır anı, slot u + 1 | **En erken varışla, d = 0:** T(u + 2) + 10 + 37 + 10·n + 80 + Σ_{i ≤ t} RM_i. Pay, gerekebilecek her durumda ayrılır. İşi olmayan işçide başlangıca 37 µs uyanma eklenir |
 | Takvim | **En geç varışla, d = 150 µs** (aşağıda). İki d bilerek farklıdır: takvim de d = 0 ile kurulsaydı pencereler gerçek kesintiden önce biter, hızın bilindiği 10 240 durumun 214 TB'sinde CB 4 yinelemenin altında kalırdı (hesap). Kesintiler planın içinde sayılır; takvimde olmayanlar plan payındadır (kural 4) |
 | Ölçüt | Her slotta son grubun bitişi ≤ t_son − 60 µs |
-| İş çalma | Hesaba katılmaz: çalma koşulu (işçi döngüsü, adım 2) işi yalnızca daha erken bitirecekse taşır. Gerçek bitişi az sayıda durumda geciktirir; plan payı ve kural 5 bunun içindir |
+| İş çalma | Hesaba katılmaz: çalma koşulu (işçi döngüsü, adım 2) işi daha erken bitirecekse veya sahibi gecikmişse taşır. Gerçek bitişi az sayıda durumda geciktirir; plan payı ve kural 5 bunun içindir |
 | Ölçülen hız | r_i planda ve atamada aynıdır. Yavaşlama ilk CB'de öğrenilir: süren slot eski hızla planlanmıştır, sonraki slotun planı yenisiyle kurulur. Süren slotun sınırı düşürülmez, kural 5 sınırlar |
-| Yükseltme | Önceki slotun son `on_done`'ı veya `lost_samples` > 0 gelince, arka uçta tek slot kaldıysa `raise_ul`: kalan CB'ler (`cbs_left`) hiç başlamamış, bütün işçiler boş sayılır (`from_idle`); sınır artarsa `iteration_limit` yazılır. Bu kestirim **kesin üst sınır değildir**: iş fazla, dağılım iyimser sayılır, çünkü kuyruktaki CB'ler yeniden dağıtılmaz. Yavaş işçinin kuyruğunda kalan CB'yi çalma ve adım 1'deki bırakma P işçisine taşır; yine de sığmayan kural 5'e düşer |
+| Yükseltme | Önceki slotun son `on_done`'ı veya `lost_samples` > 0 gelince, arka uçta tek slot kaldıysa `raise_ul`: kalan CB'ler (`cbs_left`) hiç başlamamış, bütün işçiler boş sayılır (`from_idle`); sınır artarsa `iteration_limit` yazılır. Bu kestirim **kesin üst sınır değildir**: iş fazla, dağılım iyimser sayılır, çünkü kuyruktaki CB'ler yeniden dağıtılmaz. Yavaş işçinin kuyruğunda kalan CB'yi adım 1'in ilk bakışı ve çalma P işçisine taşır; yine de sığmayan kural 5'e düşer |
 | Yükseltmeden sonra kuyruk | Yayımlanmış iş değişmez: çevrimleri ve b, gönderimdeki sınırındır. Bundan sonra yalnız çalma kararında kullanılırlar; görev gerçek sınırı `iteration_limit`'ten okur. Yükseltilen slot havuzda tek olduğundan sonraki planın son_i'si etkilenmez (sonraki UL slotu en erken 2,5 ms sonradır) |
 
 **Hesap maliyeti** (ölçüm, CPU 0, 2,1 GHz; ortanca; CPU 6'nın takviminde 19 pencere): sığma denetimi başına slotta 1 TB / 14 CB ile 0,5 µs, 8 TB / 16 CB ile 1,3 µs, 8 TB / 128 CB ile 4,3 µs (`g++ -O2 cost.cpp`; taslak depoda değildir).
@@ -1083,12 +1086,15 @@ struct LdpcCostModel {                 // çekirdek sınıfı (P, E) başına bi
 - Kural her işçiye uygulanır; CPU 10 ve 11'de komşu yükünü, tüm işçilerde frekans düşüşünü yansıtır. `ldpc_cycle_ratio{cpu}` metriği bu değerdir (`platform.md` 4.3).
 
 İşçi döngüsü:
-1. Kendi kuyruğunun başındaki işe bakar. *Sığma:* şimdi + en az çevrim · r / frekans ≤ işin süre sınırı (LDPC'de en az çevrim 4 yinelemeninki, süre sınırı t_son'dur).
-   - İş kendisinde sığıyorsa alır.
-   - Kendisinde sığmıyor ama başka bir işçide sığıyorsa kuyrukta bırakır ve 2. adıma geçer; hızlı işçi onu çalar.
-   - Hiçbir işçide sığmıyorsa yine alır: her iş tam bir kez çalışır, `NotDecoded` kararını görev verir (kural 5).
-2. Kuyruğu boşsa veya başındaki işi bıraktıysa, diğer kuyrukların sonundaki başlamamış işlerden b'si en büyük olana bakar; koşul: şimdi + kendi süresi < max(b, şimdi + sahibinin süresi) ve adım 1'in sığma kuralı. Süreler işin gönderimdeki çevrimleridir. **Tam sınırın t_son'a yetişmesi aranmaz:** 4 yinelemeyle sığan iş çalınabilir, gerisini kural 5 belirler.
-3. Alacak iş yoksa ama havuzda başlamamış CB varsa (`pending` > 0) uyumaz; `cpu_relax()` ile 1. ve 2. adımı yineler. Sahibi gecikirse iş kendiliğinden çalınabilir hale gelir; kimsenin uyandırması gerekmez.
+1. *Sığma:* şimdi + en az çevrim · r / frekans ≤ işin süre sınırı (LDPC'de en az çevrim 4 yinelemeninki, süre sınırı t_son'dur).
+   - **Önce diğer kuyrukların başlamamış ilk işine bakar.** İş sahibinde sığmıyorsa ve kendisinde sığıyorsa ya da hiçbir işçide sığmıyorsa alır; birden çoksa süre sınırı en yakın olanı. Bırakılan iş kuyruğun başındadır, 2. adım ise sona bakar: bu bakış olmasaydı iş arkasındakiler bitene kadar görünmez, gerçek hız bilinenden %10 ve %20 yavaşken k* 8 ve 88 durumda, en çok 176 µs aşılırdı (hesap, yukarıdaki 10 240 durum).
+   - Sonra kendi kuyruğunun başındaki işe bakar. İş kendisinde sığıyorsa alır. Kendisinde sığmıyor ama başka bir işçide sığıyorsa kuyrukta bırakır ve 2. adıma geçer. Hiçbir işçide sığmıyorsa yine alır: her iş tam bir kez çalışır, `NotDecoded` kararını görev verir (kural 5).
+2. Kuyruğu boşsa veya başındaki işi bıraktıysa, diğer kuyrukların her birinin son başlamamış işine bakar; koşulu sağlayanlar arasında b'si en büyük olanı alır. Koşul: iş kendisinde sığar ve
+   - şimdi + kendi süresi < max(b, şimdi + sahibinin süresi); ya da
+   - sahibi gecikmiştir (şimdi + sahibinin süresi ≥ b + 37 µs) ve kendi süresi ≤ 1,25 · sahibinin süresi.
+
+   Süreler işin gönderimdeki çevrimleridir. **Tam sınırın t_son'a yetişmesi aranmaz:** 4 yinelemeyle sığan iş çalınabilir, gerisini kural 5 belirler.
+3. Alacak iş yoksa ama havuzda başlamamış CB varsa (`pending` > 0) uyumaz; `cpu_relax()` ile 1. ve 2. adımı yineler. Sahibi 37 µs gecikirse iş, süresi sahibininkinin 1,25 katını aşmayan işçi için çalınabilir olur; kimsenin uyandırması gerekmez.
 4. `pending` = 0 ise `platform.md` 2.4'teki bekleme biçimi: en çok 5 µs `cpu_relax()`, sonra futex.
 
 **Uyandırma:** yalnızca `submit` uyandırır, uyuyan tüm işçileri tek çağrıyla. Uyuyan işçi varken başlamamış CB kalmış olamaz: uyku koşulu `pending` = 0'dır, onu yalnızca `submit` artırır ve b sonradan değişmez. Yoklama en geç t_son'da biter. Tablodaki süreler bu kuralla hesaplanmıştır.
@@ -1120,27 +1126,31 @@ class WorkerPool final : public Executor {
   [[nodiscard]] bool execute(Task, uint32_t producer) noexcept override;      // çevrim 0: en erken boşalan işçi
   // Yalnızca o işçinin kendisi:
   void report_ratio(size_t worker, uint32_t ratio_q16) noexcept;              // r_i
+  // Her thread:
+  [[nodiscard]] uint64_t steals(size_t worker) const noexcept;                // başka kuyruklardan aldığı iş (pool_steals)
 };
 struct QueueCell {                     // iç yapı; n. iş, halkanın n mod 128. elemanındadır (n: bilet)
   std::atomic<uint64_t> state;         // 4n boş, 4n + 1 hazır, 4n + 2 alındı
   std::atomic<uint64_t> finish_ns;     // b
-  std::atomic<uint64_t> cycles, min_cycles, deadline_ns;   // task'taki değerlerin kopyası (P | E << 32); çalan CAS'tan önce okur
-  PoolTask              task;          // yalnız işi alan okur
+  std::atomic<uint64_t> cycles, min_cycles, deadline_ns;   // PoolTask'taki değerler (P | E << 32); işçi CAS'tan önce okur
+  Task fn;                             // yalnız işi alan okur
 };
 ```
 
-**Kuyruk protokolü.** Tek üretici `l1-ul`'dur. Sahip baştan, çalan sondan ilerler; işi, `state`'i CAS ile değiştiren alır. Kilit yoktur, bir iş tam bir kez çalışır.
+**Kuyruk protokolü.** Tek üretici `l1-ul`'dur. Sahip baştan ilerler, diğerleri ilk ve son başlamamış işe bakar; işi, `state`'i CAS ile değiştiren alır. Kilit yoktur, bir iş tam bir kez çalışır.
 
 | Adım | Kim | İşlem | Bellek sırası |
 |---|---|---|---|
-| 1. Yer denetimi | `l1-ul` | Yazılacak tüm elemanlarda `state` = 4n mi? Biri değilse hiçbiri yazılmaz, `submit` `false` döner | `acquire` (adım 5 ile eşleşir) |
-| 2. Yayımlama | `l1-ul` | `pending` += k; `task`, `finish_ns`, `cycles`, `min_cycles` ve `deadline_ns` yazılır; `state` ← 4n + 1; kuyruk sonu ← n + 1 | `pending` ve atomik kopyalar `relaxed`; `state`, kuyruk sonu `release` |
+| 1. Yer denetimi | `l1-ul` | Yazılacak tüm elemanlarda `state` = 4n mi? Biri değilse hiçbiri yayımlanmaz, `submit` `false` döner | `acquire` (adım 5 ile eşleşir) |
+| 2. Yayımlama | `l1-ul` | `pending` += k; `fn`, `finish_ns`, `cycles`, `min_cycles` ve `deadline_ns` yazılır; `state` ← 4n + 1; kuyruk sonu ← n + 1 | `pending` ve atomik kopyalar `relaxed`; `state`, kuyruk sonu `release` |
 | 3. Uyandırma | `l1-ul` | Tüm elemanlardan sonra bekleme sayacı + 1, uyuyan varsa futex | `release`; işçi sayacı kuyruklara bakmadan önce `acquire` ile okur |
-| 4. Sahiplenme | Sahip veya çalan | Çalan, `state` = 4n + 1 olan son elemanın atomik kopyalarını okur ve koşula bakar. CAS 4n + 1 → 4n + 2; başarısızsa eleman başkasınındır, aramaya devam edilir | `state` okuma `acquire`, atomik kopyalar `relaxed`; CAS başarı `acquire`, başarısızlık `relaxed` |
-| 5. Boşaltma | İşi alan | `task` yerel kopyaya alınır, **iş çalıştırılmadan önce** `state` ← 4(n + 128); `pending` −= 1 | `state` `release`; `pending` `relaxed` |
+| 4. Sahiplenme | Sahip veya çalan | `state` = 4n + 1 olan elemanın atomik kopyaları okunur ve koşula bakılır; işçi kendini meşgul yazar; CAS 4n + 1 → 4n + 2. Başarılıysa hemen `pending` −= 1. Başarısızsa eleman başkasınındır: çalan için bu bakış boş döner ve döngü yinelenir, sahip sıradaki elemana geçer | `state` okuma `acquire`, atomik kopyalar `relaxed`; CAS başarı `acquire`, başarısızlık `relaxed`; `pending` `relaxed` |
+| 5. Boşaltma | İşi alan | `fn` yerel kopyaya alınır, **iş çalıştırılmadan önce** `state` ← 4(n + 128) | `release` |
 
 - Atomik kopyalar yayımlandıktan sonra değişmez; bırakılan iş (adım 1) kuyrukta aynı biletle kalır. Çalan onu okurken eleman başkasına geçip yeniden doldurulursa bilet değişmiştir ve CAS başarısız olur; eski b ile iş alınamaz.
-- Kuyruk başı yalnızca sahibin değişkenidir; çalınmış elemanları atlar.
+- Başı yalnız sahip yazar ve çalınmış elemanları atlar; çalanlar ipucu olarak okur.
+- "İşçi boş" bilgisini (atama, adım 1) işçi, iş bulamadığı bakışın sonunda kuyruk başıyla birlikte yazar ve CAS'tan önce geri alır. `l1-ul` onu, o biletten sonraki elemanların hepsi boşaltılmışsa (`acquire`) ve sonra yeniden okuduğunda değişmemişse kabul eder: CAS'ın hemen ardından kesilen işçi boş sayılmaz.
+- **Kapanış.** Yıkıcı önce durdurma bayrağını yazar, sonra bekleme sayacını artırır. İşçi her turda sırayla sayacı, bayrağı ve kuyrukları okur; bayrağı gördüğü turda iş bulamazsa ve `pending` = 0 ise çıkar. Böylece gönderilmiş her iş çalışır ve hiçbir işçi uykuda kalmaz. Havuz, işlerinin yazdığı `SerialExecutor` ve `Notifier`'dan önce kapatılır: son işin tamamlanması tüketildiğinde işçi hâlâ `execute` içinde olabilir.
 - Taslağı, bırakma kuralı ve atomik kopyalarla birlikte, 5 işçi ve rastgele dağıtılmış 600 000 işle denendi: her iş tam bir kez çalıştı, ThreadSanitizer uyarı vermedi (`g++ -std=c++20 -fsanitize=thread`, `setarch -R`). `cbs_left` `complete_one`'dan sonra eksiltilince aynı denemede 6 kez, geri verilip yeniden kullanılan işin sayacına yazıldı.
 - Derinlik 128: en kötü durumda bir UL slotunda `kMaxPusch` 8 · `kMaxCb` 16 = 128 CB. `submit` yer bulamazsa `false` döner; TB çözülmeden `deadline_hit = true` ile bildirilir.
 
@@ -1839,7 +1849,8 @@ Slot yolunda sanal çağrı yoktur: üreticiler iki `Notifier`'ı `open`'dan son
   api/          L1–L2 mesaj türleri ve l1.h (Bölüm 6)
   common/       kaynak ızgarası (resource_grid.h), L1 sabitleri (limits.h: kMaxCb, kMaxLdpcJobs, kMaxPlanTb), CbCrc (cb_crc.h),
                 1.3'ün bağıntıları ve üç koşulu (frequency.h; L2 kendi hesabını ayrıca yapar)
-  sequences/    Gold, PSS/SSS, düşük PAPR, Zadoff-Chu
+  sequences/    Gold, DMRS ve CSI-RS c_init, PSS/SSS, düşük PAPR, PUCCH atlaması, Zadoff-Chu, PRACH öndizileri
+    tables/     kısa düşük PAPR dizilerinin φ tabloları (üretilmiş)
   crc/          CRC
   ldpc/         kodlayıcı, bölütleme, rate matching, row_set.h, ul_plan.h, decoder.h (4.1)
     tables/     BG1 ve BG2 kaydırma tabloları (üretilmiş)
@@ -1872,7 +1883,7 @@ Kurallar:
 - **Bağımlılık yönü:** `src/phy` yalnızca `src/common`'a bağlıdır; `src/radio`, `src/ran` ve `src/gnb`'yi tanımaz. `radio-rx` ve `radio-tx` gövdeleri, tik üretimi ve `L1Ports`'un kurulması `src/gnb`'dedir. `SampleTime`, `SlotPoint` ve `SlotClock` `src/common/time`'dadır.
 - `processor` ve `cuda` dışındaki modüller iş parçacığını bilmez. `processor`, platformun verdiği `Executor` arayüzüne iş gönderir (tanımı platform.md); `ldpc/cpu`, kendisine verilen `WorkerPool`'a. `uplink` çözücünün yalnızca `decoder.h`'sini görür.
 - `ldpc`, `api`'ye bağlanmaz: ortak sınırlar `phy/common/limits.h`'dedir.
-- **Tablolar:** üretilmiş olanlar `ldpc/tables/` ve `polar/tables/` altındadır; elle değiştirilmez, üreten betik depodadır (`platform.md` 8.1). `crc` ve `sequences` sabitleri `constexpr` olarak kendi başlıklarında hesaplanır. Hepsi düz dizidir, mimariye özgü kod içermez; `cuda` da aynı başlıkları kullanır.
+- **Tablolar:** üretilmiş olanlar `ldpc/tables/`, `polar/tables/` ve `sequences/tables/` altındadır; elle değiştirilmez, üreten betik depodadır (`platform.md` 8.1). `crc` sabitleri ve Gold atlama tabloları `constexpr` olarak kendi başlıklarında hesaplanır. Hepsi düz dizidir, mimariye özgü kod içermez; `cuda` da aynı başlıkları kullanır.
 - Örnek sınırı `L1Ports`'tadır (6.5): `cs16` slot halkaları, zaman damgası, `tx_active` maskesi, kayıp örnek sayısı.
 - `cs16`, `cf32`, hizalı bellek, `BufferPtr`/`BufferRef`, `StaticVector`, halkalar ve CPU özellik denetimi `src/common`'dadır (`platform.md` 4); L1 kendi kopyasını tanımlamaz.
 - Intrinsics ve vektör türleri yalnızca aşağıdaki çekirdek dosyalarındadır; CUDA kodu yalnızca `cuda/` altındadır. Taban bayrakları, ek uzantı sonekleri ve denetim `platform.md` 5 ve 5.1'dedir.
@@ -1897,7 +1908,7 @@ Kurallar:
 | `uplink/` | `pucch_scalar.cpp` | `pucch_avx2.cpp` | skaler | Dizi korelasyonu |
 | `uplink/` | `prach_scalar.cpp` | `prach_avx2.cpp` | skaler | Kök çarpımı, güç profili |
 
-Gold dizisi, LDPC ve Polar kodlayıcı 64 bitlik sözcüklerle taşınabilir C++'tır; çekirdek dosyası yoktur. FFT, FFTW'dedir.
+Gold dizisi ile 64 bitlik sözcüklerle çalışan LDPC ve Polar kodlayıcı taşınabilir C++'tır; çekirdek dosyası yoktur. FFT, FFTW'dedir.
 
 Paralel geliştirme sırası:
 
