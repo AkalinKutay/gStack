@@ -302,7 +302,7 @@ TEST(Wipe, NasSecurityContext) {
                [&] {
                  NasSecurityContext context(1, kamf, IntegrityAlg::nia2, CipherAlg::nea2);
                  NasPduBuffer buffer;
-                 buffer.data.resize(NasPduBuffer::kHeadroom + 40);
+                 buffer.data.assign(NasPduBuffer::kHeadroom + 40, 0);
                  use(context.protect(buffer, SecurityHeader::integrity_ciphered).value().data());
                  const Key256 kgnb = context.derive_kgnb(0);
                  use(&kgnb);

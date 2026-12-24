@@ -49,6 +49,7 @@ void expect_key_compare_finds_every_difference() {
   std::vector<uint8_t> a(N);
   std::iota(a.begin(), a.end(), uint8_t{0x71});
   const auto key = [](std::span<const uint8_t> octets) {
+    GSTACK_ASSERT(octets.size() == N);
     return SecretBytes<N>(octets.template first<N>());
   };
   EXPECT_TRUE(key(a) == key(a));

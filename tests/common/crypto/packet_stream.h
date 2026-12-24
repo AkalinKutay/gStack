@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "common/crypto/secret.h"
+#include "common/types.h"
 
 namespace gstack::crypto::test {
 
@@ -22,6 +23,7 @@ inline std::vector<uint8_t> from_hex(std::string_view hex) {
 
 inline Key128 key_from_hex(std::string_view hex) {
   const std::vector<uint8_t> bytes = from_hex(hex);
+  GSTACK_ASSERT(bytes.size() == Key128::size());
   return Key128(std::span<const uint8_t, 16>(bytes));
 }
 
