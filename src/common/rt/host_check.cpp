@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <map>
 #include <optional>
 #include <system_error>
@@ -221,8 +220,13 @@ class HostCheck {
     for (const fs::directory_entry& entry : fs::directory_iterator(root_ + "/proc", error)) {
       if (read_line(entry.path() / "comm") == "irqbalance") {
         std::ifstream file(entry.path() / "cmdline");
-        const std::string text{std::istreambuf_iterator<char>(file), {}};
-        return split(text, '\0');
+        std::vector<std::string> arguments;
+        for (std::string argument; std::getline(file, argument, '\0');) {
+          if (!argument.empty()) {
+            arguments.push_back(argument);
+          }
+        }
+        return arguments;
       }
     }
     return std::nullopt;

@@ -244,8 +244,9 @@ TEST(RaiseUl, FollowsTheGpuTimeline) {
 
 template <class Fits>
 bool fits_with(std::vector<UlPlanSlot> slots, uint8_t first, uint8_t second, const Fits& fits) {
-  slots[0].limit = first;
-  slots[1].limit = second;
+  // at(): for g++ 13 the copy may be empty, and it warns about a null pointer.
+  slots.at(0).limit = first;
+  slots.at(1).limit = second;
   return fits(std::span<const UlPlanSlot>(slots));
 }
 

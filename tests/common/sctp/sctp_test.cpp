@@ -32,6 +32,7 @@
 #include <memory>
 #include <numeric>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -131,24 +132,33 @@ bool run_until(const Transports& transports, const std::function<bool()>& done,
   return true;
 }
 
+// These three throw, which fails the test: no caller can go on without the object.
 std::unique_ptr<SctpListener> listen(uint16_t streams = kSctpStreams) {
   auto listener = SctpListener::create(kServer, kNgapPort, streams);
-  EXPECT_TRUE(listener) << listener.error().message;
-  return listener ? std::move(listener).value() : nullptr;
+  if (!listener) {
+    throw std::runtime_error("no listener: " + listener.error().message);
+  }
+  return std::move(listener).value();
 }
 
 std::unique_ptr<ISctpTransport> connect(uint16_t streams = kSctpStreams) {
   auto transport = sctp_connect(kClient, kServer, kNgapPort, streams);
-  EXPECT_TRUE(transport) << transport.error().message;
-  return transport ? std::move(transport).value() : nullptr;
+  if (!transport) {
+    throw std::runtime_error("no client: " + transport.error().message);
+  }
+  return std::move(transport).value();
 }
 
 std::unique_ptr<ISctpTransport> accept(SctpListener& listener) {
   pollfd polled{listener.fd(), POLLIN, 0};
   EXPECT_EQ(poll(&polled, 1, 5000), 1);
   auto transport = listener.accept();
-  EXPECT_TRUE(transport);
-  EXPECT_NE(transport.value(), nullptr);
+  if (!transport) {
+    throw std::runtime_error("no server end: " + transport.error().message);
+  }
+  if (transport.value() == nullptr) {
+    throw std::runtime_error("no server end: no client is waiting");
+  }
   return std::move(transport).value();
 }
 

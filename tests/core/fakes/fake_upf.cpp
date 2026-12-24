@@ -61,6 +61,7 @@ const Pdr* classify(const SessionRules& rules, Direction direction,
 
 bool gate_open(const SessionRules& rules, const Pdr& pdr) {
   const Qer* qer = find_id(rules.qers, pdr.qer_id);
+  GSTACK_ASSERT(qer != nullptr && "check_rules has accepted the rules");
   return pdr.direction == Direction::ul ? qer->ul_open : qer->dl_open;
 }
 

@@ -30,8 +30,7 @@ class FakeSecurityTest : public testing::Test {
   static Key256 key(uint8_t value) { return key(value, value); }
   static NasPduBuffer buffer(const Bytes& message) {
     NasPduBuffer out;
-    out.data.resize(NasPduBuffer::kHeadroom + message.size());
-    std::copy(message.begin(), message.end(), out.data.begin() + NasPduBuffer::kHeadroom);
+    out.data.insert(out.data.end(), message.begin(), message.end());
     return out;
   }
   static Bytes bytes(BytesView view) { return {view.begin(), view.end()}; }

@@ -150,11 +150,12 @@ int set_nice(int nice) noexcept {
   pthread_attr_getstack(&attr, &lowest, &size);
   pthread_attr_destroy(&attr);
 
-  // Downwards from at least one page below this frame. lowest is the start of a page.
+  // Downwards from at least one page below this frame. lowest is the start of a page. Not from the
+  // address of a local: ASan's use-after-return check keeps the locals outside the stack.
   const ptrdiff_t page = sysconf(_SC_PAGESIZE);
-  volatile char here = 0;
+  const volatile char* const frame = static_cast<char*>(__builtin_frame_address(0));
   volatile char* const base = static_cast<char*>(lowest);
-  for (ptrdiff_t offset = (&here - base) / page * page - page; offset >= 0; offset -= page) {
+  for (ptrdiff_t offset = (frame - base) / page * page - page; offset >= 0; offset -= page) {
     base[offset] = 0;
   }
 }

@@ -132,11 +132,9 @@ TEST(GtpuGPdu, IgnoresTheDlBitsInAnUlContainer) {
 
 // Container with the given two octets, zeros behind them, units * 4 octets in all.
 Octets with_container(uint8_t first, uint8_t second, uint8_t units) {
-  Octets out{0x34, 0xFF, 0x00, static_cast<uint8_t>(4 + units * 4), 0, 0, 0, 1, 0, 0, 0, 0x85};
+  Octets out{0x34,  0xFF,  0x00,  static_cast<uint8_t>(4 + units * 4), 0, 0, 0, 1, 0, 0, 0, 0x85,
+             units, first, second};
   out.resize(12 + size_t{units} * 4);
-  out[12] = units;
-  out[13] = first;
-  out[14] = second;
   return exact(out);
 }
 

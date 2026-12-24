@@ -179,6 +179,7 @@ class Explorer {
   void construct_world();
   void explore_all();
   void advance(State& state, size_t thread);
+  void replay(State& state, size_t thread);
   void expand(const State& state);
   void step(const State& state, size_t thread);
   void step_wake(const State& state, size_t thread);
@@ -241,9 +242,18 @@ void Explorer::construct_world() {
 }
 
 // Runs one thread from its start: recorded results are replayed, non-atomic accesses behind them
-// are executed at once. Returns if the thread ends; its next atomic operation or a violation leaves
-// through exit_ instead.
-void Explorer::advance(State& state, size_t thread) {
+// are executed at once. Returns if the thread ends, reaches its next atomic operation or violates a
+// rule; the last two abandon the replay through exit_.
+// A function of its own, without locals: the compiler does not see that the call below can continue
+// a second time behind the builtin, and by then may have reused the stack slots of its temporaries.
+// The builtin, because the sanitizer runtimes keep records for the library version.
+[[gnu::noinline]] void Explorer::advance(State& state, size_t thread) {
+  if (__builtin_setjmp(exit_.data()) == 0) {
+    replay(state, thread);
+  }
+}
+
+[[gnu::noinline]] void Explorer::replay(State& state, size_t thread) {
   current_ = &state;
   running_ = thread;
   cursor_ = 0;
@@ -258,9 +268,6 @@ void Explorer::advance(State& state, size_t thread) {
 }
 
 void Explorer::explore_all() {
-  // Every abandoned replay comes back here. What has to survive lives in members, not in locals.
-  // The builtin, because the sanitizer runtimes keep records for the library version.
-  static_cast<void>(__builtin_setjmp(exit_.data()));
   while (violation_ == nullptr) {
     if (!unfinished_.empty()) {
       Unfinished& next = unfinished_.back();

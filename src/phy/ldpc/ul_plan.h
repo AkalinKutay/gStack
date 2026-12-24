@@ -50,13 +50,13 @@ template <class Fits>
   }
 }
 
-// Takes TBs one by one, in slot and priority order, as long as the plan fits with 4 iterations.
+// Takes TBs one by one, in slot and priority order, as long as the plan fits with 4 iterations: the
+// limit that set_common_limit left behind when nothing fitted.
 template <class Fits>
 void accept_what_fits(std::span<UlPlanSlot> slots, const Fits& fits) noexcept {
   const std::span<const UlPlanSlot> plan(slots);
   for (UlPlanSlot& slot : slots) {
     slot.accepted = 0;
-    slot.limit = kMinLdpcIterations;
   }
   for (UlPlanSlot& slot : slots) {
     for (size_t i = 0; i < slot.tbs.size(); ++i) {
