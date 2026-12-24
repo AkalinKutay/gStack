@@ -111,7 +111,9 @@ struct SmResponse {
   bool released = false;  // the context is gone, the SmContextRef is invalid
 };
 struct CreateSmResponse {
-  std::optional<SmContextRef> ref;  // empty: response.n1 is the REJECT
+  // Empty: there is no session. response.n1 is the REJECT or, if the message is no correct PDU
+  // SESSION ESTABLISHMENT REQUEST, a 5GSM STATUS or empty (TS 24.501 clause 7).
+  std::optional<SmContextRef> ref;
   SmResponse response;
 };
 // Nsmf_PDUSession; called by the AMF
