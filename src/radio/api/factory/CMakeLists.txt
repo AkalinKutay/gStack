@@ -1,0 +1,8 @@
+gstack_add_module(gstack_radio DEPS gstack_radio_api)
+foreach(driver uhd file loopback)
+  if(TARGET gstack_radio_${driver})
+    target_link_libraries(gstack_radio PRIVATE gstack_radio_${driver})
+    string(TOUPPER ${driver} upper)
+    target_compile_definitions(gstack_radio PRIVATE GSTACK_RADIO_${upper}=1)
+  endif()
+endforeach()

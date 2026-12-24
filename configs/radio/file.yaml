@@ -1,0 +1,18 @@
+# Plays a SigMF recording (ci16_le) as the received signal and records what is sent
+# (docs/platform.md 3.2). A recording is <name>.sigmf-meta and <name>.sigmf-data; one of rx and tx
+# may be left out. Its sample rate must be the one of the cell.
+driver: file
+tx_min_lead_us: 100
+rates:
+  - sample_rate_hz: 23040000
+    samples_per_packet: 1920
+    tx_lead_samples: 230
+    tx_tail_samples: 230
+  - sample_rate_hz: 46080000
+    samples_per_packet: 2560
+    tx_lead_samples: 460
+    tx_tail_samples: 460
+
+file:
+  rx: rx.sigmf-meta
+  tx: tx.sigmf-meta

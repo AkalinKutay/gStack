@@ -1,0 +1,1 @@
+gstack_add_module(gstack_radio_api DEPS gstack_common)
