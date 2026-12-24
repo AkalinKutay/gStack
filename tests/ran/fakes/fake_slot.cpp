@@ -436,6 +436,7 @@ void FakeSlot::send_event(L2Event event) {
     GSTACK_ASSERT(!ue.refresh && "test: no RadioLinkFailure while a key refresh waits (9.5)");
     GSTACK_ASSERT(!ue.failed && "test: the link has failed already");
     ue.failed = event.rlf.cause;
+    event.rlf.epoch = ue.bearers.at(1).epoch;
   }
   event.seq = next_seq_++;
   event.slot = {.hsfn = 0, .sfn = 0, .slot = 0};

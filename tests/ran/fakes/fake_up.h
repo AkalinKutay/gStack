@@ -1,11 +1,11 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <map>
 #include <optional>
-#include <set>
 #include <span>
 #include <utility>
 #include <vector>
@@ -32,7 +32,8 @@ class FakeUp {
     UeKey key{};
     std::map<PduSessionId, UpCommand::Tunnel> sessions;
     std::map<DrbId, Drb> drbs;
-    std::set<DrbId> used;  // under the present key (6.8.6)
+    // The last keys of every identity (6.8.6). A new key of a UE without a DRB shows only here.
+    std::map<DrbId, std::array<uint8_t, 32>> used;
     std::optional<std::pair<UpCommand::Type, uint16_t>> last_event;  // that took a new epoch
     uint32_t integrity_max_kbps_dl = 0;
   };
@@ -59,7 +60,7 @@ class FakeUp {
   void add_tunnel(const UpCommand& command);
   void add_drb(Ue& ue, const UpCommand& command);
   static void check_flows(const Ue& ue, const UpCommand& command);
-  static bool take_epoch(Ue& ue, UpCommand::Type type, uint16_t epoch);
+  static void take_epoch(Ue& ue, UpCommand::Type type, uint16_t epoch);
   // The new epoch of one direction of the DRB.
   void barrier(const BearerId& bearer, uint16_t Drb::*epoch, SecurityConfig Drb::*security);
 

@@ -79,7 +79,8 @@ class FakeSlot {
   void send_srb(UeKey ue, Lcid lcid, std::span<const uint8_t> pdcp_pdu);
   // The UE's RLC has acknowledged everything on this SRB.
   void acknowledge_srb(UeKey ue, Lcid lcid);
-  // Any other event; seq and slot are filled in. RadioLinkRecovered comes from the methods above.
+  // Any other event; seq, slot and the epoch of a RadioLinkFailure are filled in.
+  // RadioLinkRecovered comes from the methods above.
   void send_event(L2Event event);
 
   bool cell_running() const noexcept { return running_; }

@@ -99,9 +99,10 @@ struct L2Event {
     // The UE gets no data any more. Bearers, configurations and epochs stay, and RLC still takes
     // SDUs. Not reported again before RadioLinkRecovered or the re-establishment (2.12).
     //   Dtx, TimingAlignment: the UE may come back. An SR gets a grant and a Msg3 with the C-RNTI
-    //     MAC CE its usual answer (2.6). Dtx: HARQ processes and NDIs stay. TimingAlignment: the
+    //     MAC CE its usual answer (2.6). Dtx: HARQ processes and NDIs stay. TimingAlignment: the UL
     //     processes were released when the timer expired (2.10) and only their last NDIs are kept;
-    //     each starts again with a new TB and a toggled NDI.
+    //     each starts again with a new TB and a toggled NDI. The DL TBs without ACK stay and are
+    //     repeated with the same NDI.
     //   RlcMaxRetx: only a re-establishment helps. HARQ is released, and neither an SR nor a Msg3
     //     with the C-RNTI MAC CE is answered. Every UE is in this state after StopCell, without the
     //     event.
@@ -133,6 +134,9 @@ struct L2Event {
   struct LinkFailure {
     RlfCause cause;
     Lcid lcid;  // RlcMaxRetx only
+    // Of SRB1 when ran-slot wrote the event. ran-cp drops an older one than its own: a
+    // re-establishment has ended that failure (ran-protocols.md 6.6).
+    uint16_t epoch;
   };
   struct SrbDelivery {  // unbroken RLC acknowledgement of an SRB
     Lcid lcid;

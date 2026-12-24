@@ -348,6 +348,18 @@ class ProceduresTest : public testing::Test {
         {.lcid_mask = bit(2), .resume_mask = 0, .epoch = epoch, .rnti = 0, .on_arrival = false});
     run();
   }
+  // DRB 1 goes, DRB 2 has its flows.
+  void remove_replaced_drb(uint16_t epoch) {
+    cp_.configure(Command::ReconfigureUe, cp_.make_config({2}, true, epoch));
+    cp_.write(cp_.command(Command::ActivateConfig));
+    UpCommand remove = cp_.up_command(UpCommand::Type::RemoveDrb, 1, 1);
+    remove.epoch = epoch;
+    cp_.write(remove);
+    cp_.write(
+        Command::RemoveBearers,
+        {.lcid_mask = bit(1), .resume_mask = 0, .epoch = epoch, .rnti = 0, .on_arrival = false});
+    run();
+  }
   // 9.5, step 1: up_cmd, then l2_cmd, then dl_srb
   void start_refresh(uint16_t epoch, uint8_t key, Rnti rnti) {
     for (const auto& [drb, state] : up_.ue(kUe).drbs) {
@@ -386,7 +398,7 @@ class ProceduresTest : public testing::Test {
     L2Event event{};
     event.type = Event::RadioLinkFailure;
     event.ue = kUe;
-    event.rlf = {.cause = cause, .lcid = 0};
+    event.rlf = {.cause = cause, .lcid = 0, .epoch = 0};
     return event;
   }
 
@@ -549,6 +561,31 @@ TEST_F(ProceduresTest, AddsAndRemovesAGbrFlow) {
   EXPECT_EQ(ngap_.ue(kUe).sessions.at(1), std::set<Qfi>{9});
 }
 
+// 6.8.6: the COUNT of an AM DRB runs out. The new DRB has all flows of the old one, and both are
+// there until the UE has changed over.
+TEST_F(ProceduresTest, ReplacesADrb) {
+  connected_with_session();
+  cp_.configure(Command::ReconfigureUe, cp_.make_config({1, 2}, true, 3));
+  cp_.add_drb(1, 2, 3, 9, true);
+  cp_.send(1, {0x50});
+  run();
+  EXPECT_TRUE(slot_.ue(kUe).bearers.at(4).dl_open);
+  EXPECT_FALSE(slot_.ue(kUe).bearers.at(5).dl_open);
+  EXPECT_EQ(up_.ue(kUe).drbs.at(1).sdap.qfi_mask, up_.ue(kUe).drbs.at(2).sdap.qfi_mask);
+  complete({0x51});
+  cp_.write(cp_.command(Command::ActivateConfig));
+  cp_.write(Command::ResumeBearers,
+            {.lcid_mask = bit(2), .resume_mask = 0, .epoch = 3, .rnti = 0, .on_arrival = false});
+  remove_replaced_drb(4);
+  EXPECT_TRUE(slot_.ue(kUe).bearers.at(5).dl_open);
+  EXPECT_EQ(up_.ue(kUe).drbs.size(), 1U);
+  // The next one may follow.
+  cp_.configure(Command::ReconfigureUe, cp_.make_config({2, 3}, true, 5));
+  cp_.add_drb(1, 3, 5, 9, true);
+  run();
+  EXPECT_EQ(up_.ue(kUe).drbs.size(), 2U);
+}
+
 // 9.5, key refresh
 TEST_F(ProceduresTest, RefreshesTheKey) {
   connected_with_session();
@@ -638,6 +675,7 @@ TEST_F(ProceduresTest, AFailedBearerWaitsForTheReestablishment) {
   slot_.send_event(link_failure(L2Event::RlfCause::RlcMaxRetx));
   run();
   ASSERT_EQ(cp_.events.back().type, Event::RadioLinkFailure);
+  EXPECT_EQ(cp_.events.back().rlf.epoch, slot_.ue(kUe).bearers.at(1).epoch);
   const size_t messages = slot_.dl_srb.size(), events = cp_.events.size();
   cp_.send(1, {0x70});
   // Commands that crossed the event are applied; they bring nothing on the air.
@@ -857,6 +895,13 @@ TEST_F(ProceduresDeathTest, WrongCommandsForBearersAbort) {
         up_.run();
       },
       "DRB identity is used again");
+  cp_.key_ = 0xB;
+  EXPECT_DEATH(
+      {
+        cp_.add_drb(1, 2, 5, 1, false);
+        up_.run();
+      },
+      "have the same keys");
 }
 
 TEST_F(ProceduresDeathTest, WrongUesOfATestAbort) {
@@ -987,6 +1032,51 @@ TEST_F(ProceduresDeathTest, AWrongRlcModeAborts) {
         slot_.run();
       },
       "RLC mode of a bearer cannot change");
+}
+
+// 6.8.6: only a whole DRB is replaced, and one after the other.
+TEST_F(ProceduresDeathTest, AWrongReplacementOfADrbAborts) {
+  connected_with_session();
+  add_flow_drb(3);  // DRB 2 with the flow 1
+  const auto add = [&](DrbId drb, uint16_t epoch, uint64_t qfi_mask, bool default_drb) {
+    UpCommand c = cp_.up_command(UpCommand::Type::AddDrb, 1, drb);
+    c.drb_config.epoch = epoch;
+    c.drb_config.pdcp.sn_bits = 18;
+    c.drb_config.pdcp.rlc_am = true;
+    c.drb_config.pdcp.sdap_ul_header = true;
+    c.drb_config.sdap = {
+        .default_drb = default_drb, .ul_header = true, .dl_header = false, .qfi_mask = qfi_mask};
+    c.drb_config.sec = security(cp_.key_);
+    cp_.write(c);
+    up_.run();
+  };
+  constexpr uint64_t kFlow9 = uint64_t{1} << 9;
+  EXPECT_DEATH(add(3, 4, kFlow9 | 4, true), "a flow on two DRBs");
+  EXPECT_DEATH(add(3, 4, kFlow9, false), "a flow on two DRBs");
+  add(3, 4, kFlow9, true);
+  EXPECT_DEATH(add(4, 5, kFlow9, true), "a flow on three DRBs");
+  EXPECT_DEATH(
+      {
+        cp_.add_drb(1, 4, 5, 1, false);  // for DRB 2
+        up_.run();
+      },
+      "before RemoveDrb of the old DRB");
+  EXPECT_DEATH(
+      {
+        UpCommand modify = cp_.up_command(UpCommand::Type::ModifyDrb, 1, 1);
+        modify.drb_config.pdcp = up_.ue(kUe).drbs.at(1).pdcp;
+        modify.drb_config.sdap = up_.ue(kUe).drbs.at(1).sdap;
+        cp_.write(modify);
+        up_.run();
+      },
+      "a flow on two DRBs");
+  add(5, 5, 4, false);  // another flow meanwhile
+  UpCommand remove = cp_.up_command(UpCommand::Type::RemoveDrb, 1, 1);
+  remove.epoch = 6;
+  cp_.write(remove);
+  cp_.add_drb(1, 4, 7, 1, false);
+  up_.run();
+  EXPECT_EQ(up_.ue(kUe).drbs.size(), 4U);
 }
 
 TEST_F(ProceduresDeathTest, WrongCommandsForRanUpAbort) {
