@@ -12,7 +12,8 @@
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/$env{GSTACK_BUILD_PREFIX}${presetName}",
       "cacheVariables": {
-        "GSTACK_ENABLE_CUDA": "HOST"
+        "GSTACK_ENABLE_CUDA": "HOST",
+        "GSTACK_LOG_RT_DEBUG": "ON"
       }
     },
     {
@@ -39,6 +40,7 @@
         "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O3 -g",
         "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O3 -g",
         "GSTACK_LTO": "ON",
+        "GSTACK_LOG_RT_DEBUG": "OFF",
         "GSTACK_ENABLE_CUDA": "OFF",
         "GSTACK_ENABLE_ZMQ": "OFF"
       }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
@@ -22,6 +23,12 @@ concept ConfigScalar = ConfigNumber<T> || std::is_same_v<T, bool> || std::is_sam
 template <ConfigNumber T>
 struct Range {  // both ends included
   T min = std::numeric_limits<T>::lowest(), max = std::numeric_limits<T>::max();
+};
+
+// One key that was read, with the value in force.
+struct ConfigEntry {
+  std::string path, value;  // value: "***" for a secret key
+  bool from_file;           // false: the default
 };
 
 // One place in a YAML file. Each module maps its part of the file with a function
@@ -51,11 +58,19 @@ class ConfigNode {
   // The value already in out is the default.
   template <ConfigScalar T>
   void optional(std::string_view key, T& out) {
-    if (ConfigNode node = child(key); node.node_ != nullptr) node.value(out);
+    if (ConfigNode node = child(key); node.node_ != nullptr) {
+      node.value(out);
+    } else {
+      node.record(out);
+    }
   }
   template <ConfigNumber T>
   void optional(std::string_view key, T& out, std::type_identity_t<Range<T>> range) {
-    if (ConfigNode node = child(key); node.node_ != nullptr) node.value(out, range);
+    if (ConfigNode node = child(key); node.node_ != nullptr) {
+      node.value(out, range);
+    } else {
+      node.record(out);
+    }
   }
 
   // The node itself, for elements of items().
@@ -65,6 +80,7 @@ class ConfigNode {
       value(out, Range<T>{});
     } else {
       read(out);
+      record(out);
     }
   }
   template <ConfigNumber T>
@@ -76,6 +92,7 @@ class ConfigNode {
     } else {
       read(out, range.min, range.max);
     }
+    record(out);
   }
 
   // Names for the values of an enum; a missing key keeps the value in out.
@@ -83,17 +100,24 @@ class ConfigNode {
   void choice(std::string_view key, E& out,
               std::initializer_list<std::pair<std::string_view, E>> options) {
     ConfigNode node = child(key);
-    const std::string* text = node.node_ != nullptr ? node.text() : nullptr;
+    if (node.node_ == nullptr) {
+      const auto* const it = std::find_if(options.begin(), options.end(),
+                                          [&](const auto& option) { return option.second == out; });
+      node.record_text(it != options.end() ? std::string(it->first) : "unset");
+      return;
+    }
+    const std::string* text = node.text();
     if (text == nullptr) return;
     std::string names;
     for (const auto& [name, option] : options) {
       if (name == *text) {
         out = option;
+        node.record_text(*text);
         return;
       }
       names.append(names.empty() ? "" : ", ").append(name);
     }
-    node.fail("expected one of: " + names + "; got '" + *text + "'");
+    node.report("expected one of: " + names + "; got '" + node.shown() + "'");
   }
 
   // Reports a rule that a type and a range cannot express, e.g. between two keys. Only the first
@@ -103,6 +127,15 @@ class ConfigNode {
   // Root only: every problem and every key that nobody read, one 'file:line: key.path: reason' per
   // line, in file order.
   Result<void> finish();
+
+  // Hides the value of the key and of everything below it: effective() and the problems show "***"
+  // instead. Call it before the key is read. fail() hides the value of its own node only; a reason
+  // must not contain the value of another secret key.
+  void secret(std::string_view key);
+
+  // Root only, after finish() succeeded: every key that was read, once, in the order of the first
+  // read. A choice whose default has no name is "unset".
+  std::vector<ConfigEntry> effective() const;
 
  private:
   struct Item;
@@ -126,6 +159,27 @@ class ConfigNode {
   template <class T>
   bool read_real(T& out, T min, T max);
   void mistyped(std::string_view expected);
+  void report(std::string_view reason);
+
+  bool is_secret() const;
+  std::string shown() const;     // the text of a scalar for a message
+  std::string describe() const;  // what the node is, for a message
+  template <ConfigScalar T>
+  void record(const T& value) {
+    if constexpr (std::is_same_v<T, std::string>) {
+      record_text(value);
+    } else if constexpr (std::is_same_v<T, bool>) {
+      record_text(value ? "true" : "false");
+    } else if constexpr (std::is_integral_v<T>) {
+      record_text(std::to_string(value));
+    } else {
+      record_text(format_real(value));
+    }
+  }
+  void record_text(std::string value);
+  static std::string format_real(float value);
+  static std::string format_real(double value);
+  static std::string format_real(long double value);
   static void find_unread(const Item& node, const std::string& path, std::vector<Problem>& out);
 
   std::shared_ptr<File> file_;

@@ -12,6 +12,7 @@
 #include <deque>
 #include <map>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <system_error>
 
@@ -36,6 +37,7 @@ struct ConfigNode::Item {
   bool quoted = false;
   int line = 1;
   std::string text;             // scalar
+  std::string converted;        // the value that was read, in the notation of effective()
   std::vector<Item*> elements;  // list
   std::vector<Entry> entries;   // section
   std::vector<Duplicate> duplicates;
@@ -48,12 +50,12 @@ struct ConfigNode::Item {
     return it == entries.end() ? nullptr : &*it;
   }
 
-  std::string describe() const {
+  std::string describe(const std::string& shown) const {
     switch (kind) {
       case Kind::empty:
         return "nothing";
       case Kind::scalar:
-        return quoted ? "the quoted text \"" + text + "\"" : "'" + text + "'";
+        return quoted ? "the quoted text \"" + shown + "\"" : "'" + shown + "'";
       case Kind::list:
         return "a list";
       case Kind::section:
@@ -73,9 +75,15 @@ struct ConfigNode::File {
   std::deque<Item> nodes;  // stable addresses
   Item* root = nullptr;
   std::vector<Problem> problems;
+  std::set<std::string, std::less<>> secrets;  // paths
+  std::vector<ConfigEntry> effective;
+  std::set<std::string, std::less<>> recorded;  // the paths in effective
+  bool finished = false;                        // without a problem
 };
 
 namespace {
+
+constexpr std::string_view kHidden = "***";
 
 std::string join_path(const std::string& path, std::string_view key) {
   return path.empty() ? std::string(key) : path + "." + std::string(key);
@@ -111,6 +119,14 @@ bool quote_closes(std::string_view yaml, size_t open) {
     }
   }
   return false;
+}
+
+void hide(std::string& text, const std::string& secret) {
+  if (secret.empty()) return;
+  for (size_t at = text.find(secret); at != std::string::npos;
+       at = text.find(secret, at + kHidden.size())) {
+    text.replace(at, secret.size(), kHidden);
+  }
 }
 
 Error file_error(const std::string& path, const char* what) {
@@ -365,9 +381,11 @@ Result<ConfigNode> ConfigNode::load(const std::string& path) {
   }
   if (file->root == nullptr) file->root = &file->nodes.emplace_back();
   if (file->root->kind == Item::Kind::scalar || file->root->kind == Item::Kind::list) {
-    return Error{Errc::parse_error, path + ":" + std::to_string(file->root->line) +
-                                        ": expected 'key: value' lines, got " +
-                                        file->root->describe()};
+    return Error{Errc::parse_error,
+                 path + ":" + std::to_string(file->root->line) +
+                     ": expected 'key: value' lines, got " +
+                     // Not the value: it may be a key file by mistake.
+                     (file->root->kind == Item::Kind::list ? "a list" : "a single value")};
   }
   Item* root = file->root;
   return ConfigNode(std::move(file), root, {}, 1, false);
@@ -406,6 +424,16 @@ std::vector<ConfigNode> ConfigNode::items() {
 }
 
 void ConfigNode::fail(std::string_view reason) {
+  std::string text(reason);
+  if (node_ != nullptr && is_secret()) {
+    // The module may have put the value into its reason.
+    hide(text, node_->text);
+    hide(text, node_->converted);
+  }
+  report(text);
+}
+
+void ConfigNode::report(std::string_view reason) {
   if (muted_) return;
   if (node_ == nullptr) {
     muted_ = true;
@@ -423,7 +451,7 @@ void ConfigNode::fail(std::string_view reason) {
 }
 
 void ConfigNode::mistyped(std::string_view expected) {
-  fail("expected " + std::string(expected) + ", got " + node_->describe());
+  report("expected " + std::string(expected) + ", got " + describe());
   node_->state = Item::State::mistyped;
 }
 
@@ -431,6 +459,7 @@ Result<void> ConfigNode::finish() {
   GSTACK_ASSERT(node_ != nullptr && node_ == file_->root);
   std::vector<Problem> problems = file_->problems;
   find_unread(*node_, path_, problems);
+  file_->finished = problems.empty();
   if (problems.empty()) return {};
   std::stable_sort(problems.begin(), problems.end(),
                    [](const Problem& a, const Problem& b) { return a.line < b.line; });
@@ -441,6 +470,38 @@ Result<void> ConfigNode::finish() {
   }
   return Error{Errc::invalid_argument, std::move(message)};
 }
+
+void ConfigNode::secret(std::string_view key) { file_->secrets.insert(join_path(path_, key)); }
+
+std::vector<ConfigEntry> ConfigNode::effective() const {
+  GSTACK_ASSERT(node_ != nullptr && node_ == file_->root && file_->finished);
+  return file_->effective;
+}
+
+// A secret key hides what is below it: keys.k and keys[0] are secret if keys is.
+bool ConfigNode::is_secret() const {
+  const auto& secrets = file_->secrets;
+  for (size_t end = path_.find_first_of(".["); end != std::string::npos;
+       end = path_.find_first_of(".[", end + 1)) {
+    if (secrets.contains(std::string_view(path_).substr(0, end))) return true;
+  }
+  return secrets.contains(path_);
+}
+
+std::string ConfigNode::shown() const { return is_secret() ? std::string(kHidden) : node_->text; }
+
+std::string ConfigNode::describe() const { return node_->describe(shown()); }
+
+void ConfigNode::record_text(std::string value) {
+  if (node_ != nullptr) node_->converted = value;
+  if (!file_->recorded.insert(path_).second) return;
+  if (is_secret()) value = kHidden;
+  file_->effective.push_back({path_, std::move(value), node_ != nullptr});
+}
+
+std::string ConfigNode::format_real(float value) { return format_number(value); }
+std::string ConfigNode::format_real(double value) { return format_number(value); }
+std::string ConfigNode::format_real(long double value) { return format_number(value); }
 
 void ConfigNode::find_unread(const Item& node, const std::string& path, std::vector<Problem>& out) {
   if (node.state == Item::State::mistyped) return;  // nobody could read its keys
@@ -470,11 +531,11 @@ void ConfigNode::find_unread(const Item& node, const std::string& path, std::vec
 
 const std::string* ConfigNode::text() {
   if (node_ == nullptr) {
-    fail("required key is missing");
+    report("required key is missing");
     return nullptr;
   }
   if (node_->kind == Item::Kind::empty) {
-    fail("the value is empty");
+    report("the value is empty");
     return nullptr;
   }
   if (node_->kind != Item::Kind::scalar) {
@@ -490,14 +551,13 @@ const std::string* ConfigNode::number_text(std::string_view expected) {
   const std::string* value = text();
   if (value == nullptr) return nullptr;
   if (node_->quoted) {
-    fail("expected " + std::string(expected) + ", got " + node_->describe() +
-         "; remove the quotes");
+    report("expected " + std::string(expected) + ", got " + describe() + "; remove the quotes");
     return nullptr;
   }
   const size_t first = value->find_first_not_of("+-");
   if (first != std::string::npos && first + 1 < value->size() && (*value)[first] == '0' &&
       (*value)[first + 1] >= '0' && (*value)[first + 1] <= '9') {
-    fail("a number must not start with 0, got " + node_->describe());
+    report("a number must not start with 0, got " + describe());
     return nullptr;
   }
   return value;
@@ -511,7 +571,7 @@ void ConfigNode::read(bool& out) {
   const std::string* value = text();
   if (value == nullptr) return;
   if (node_->quoted || (*value != "true" && *value != "false")) {
-    fail("expected true or false, got " + node_->describe());
+    report("expected true or false, got " + describe());
     return;
   }
   out = *value == "true";
@@ -537,7 +597,7 @@ bool ConfigNode::read_integer(T& out, T min, T max) {
   const char* const end = digits.data() + digits.size();
   const auto [stop, status] = std::from_chars(digits.data(), end, magnitude, base);
   if (digits.empty() || stop != end || status == std::errc::invalid_argument) {
-    fail("expected an integer, got " + node_->describe());
+    report("expected an integer, got " + describe());
     return false;
   }
   // The largest magnitude T can hold with this sign.
@@ -546,7 +606,7 @@ bool ConfigNode::read_integer(T& out, T min, T max) {
   const T result = static_cast<T>(negative ? uint64_t{0} - magnitude : magnitude);
   if (status == std::errc::result_out_of_range || magnitude > limit || result < min ||
       result > max) {
-    fail(*value + " is out of range; " + format_range(min, max));
+    report(shown() + " is out of range; " + format_range(min, max));
     return false;
   }
   out = result;
@@ -568,15 +628,15 @@ bool ConfigNode::read_real(T& out, T min, T max) {
   const char* const end = digits.data() + digits.size();
   const auto [stop, status] = std::from_chars(digits.data(), end, result);
   if (!numeric || stop != end || status == std::errc::invalid_argument) {
-    fail("expected a number, got " + node_->describe());
+    report("expected a number, got " + describe());
     return false;
   }
   if (status == std::errc::result_out_of_range) {  // from_chars does not say on which side
-    fail(*value + " is too large or too close to 0 to be stored");
+    report(shown() + " is too large or too close to 0 to be stored");
     return false;
   }
   if (result < min || result > max) {
-    fail(*value + " is out of range; " + format_range(min, max));
+    report(shown() + " is out of range; " + format_range(min, max));
     return false;
   }
   out = result;

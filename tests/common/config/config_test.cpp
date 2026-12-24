@@ -541,7 +541,7 @@ TEST_F(ConfigTest, SyntaxErrorsNameTheLine) {
       {"? [a, b]\n: 1\n", "1: YAML error at column 3: a key must be plain text"},
       {": 1\n", "1: YAML error at column 1: a key is missing before ':'"},
       {"a: 1\n---\nb: 2\n", "2: YAML error at column 1: the file has a second document"},
-      {"a:1\n", "1: expected 'key: value' lines, got 'a:1'"},
+      {"a:1\n", "1: expected 'key: value' lines, got a single value"},
       {"- 1\n- 2\n", "1: expected 'key: value' lines, got a list"},
   };
   for (const Case& c : kCases) {

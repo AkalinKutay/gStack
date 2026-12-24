@@ -2,7 +2,8 @@
 # imported targets. Modules name them in REQUIRES:
 #   Threads::Threads fmt::fmt yaml-cpp::yaml-cpp OpenSSL::Crypto SQLite::SQLite3 FFTW3f::fftw3f
 #   SCTP::sctp UHD::uhd ZeroMQ::zmq
-# Cross builds only have Threads and GTest; code that can do without a library tests if(TARGET ...).
+# Cross builds only have Threads, fmt and GTest; code that can do without a library tests
+# if(TARGET ...).
 
 # For libraries whose Ubuntu package has no CMake files.
 function(_gstack_find_library target header library)
@@ -38,6 +39,18 @@ if(NOT CMAKE_CROSSCOMPILING)
   endif()
 elseif(GSTACK_ENABLE_UHD OR GSTACK_ENABLE_ZMQ)
   message(FATAL_ERROR "cross builds need GSTACK_ENABLE_UHD=OFF and GSTACK_ENABLE_ZMQ=OFF")
+else()
+  # GSTACK_LOG needs fmt. Its headers are complete without the library and the same for every
+  # architecture. The link keeps the other headers of the host out of the include path.
+  find_path(GSTACK_FMT_HOST_DIR fmt/format.h PATHS /usr/include REQUIRED
+            NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+  mark_as_advanced(GSTACK_FMT_HOST_DIR)
+  file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/host_include)
+  file(CREATE_LINK ${GSTACK_FMT_HOST_DIR}/fmt ${CMAKE_BINARY_DIR}/host_include/fmt SYMBOLIC)
+  add_library(fmt::fmt INTERFACE IMPORTED GLOBAL)
+  set_target_properties(fmt::fmt PROPERTIES
+    INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_BINARY_DIR}/host_include
+    INTERFACE_COMPILE_DEFINITIONS FMT_HEADER_ONLY)
 endif()
 
 if(GSTACK_BUILD_TESTS)
