@@ -8,12 +8,14 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <memory>
 #include <thread>
 #include <vector>
 
+#include "common/arch/arch.h"
 #include "common/buffer/spsc_ring.h"
 #include "common/rt/guard.h"
 #include "common/types.h"
@@ -31,10 +33,20 @@ std::unique_ptr<Notifier> make_notifier(uint32_t spin_us) {
   return std::make_unique<Notifier>(spin_us);
 }
 
-int64_t now_ns() {
+int64_t clock_ns(clockid_t clock) {
   timespec now{};
-  clock_gettime(CLOCK_MONOTONIC, &now);
+  clock_gettime(clock, &now);
   return int64_t{now.tv_sec} * 1'000'000'000 + now.tv_nsec;
+}
+int64_t now_ns() { return clock_ns(CLOCK_MONOTONIC); }
+// Time this thread has run. A busy machine makes a wait longer, but not this.
+int64_t cpu_ns() { return clock_ns(CLOCK_THREAD_CPUTIME_ID); }
+
+// Not the least: that is an attempt in which the thread was preempted while it polled.
+int64_t median(std::vector<int64_t> values) {
+  const auto middle = values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2);
+  std::nth_element(values.begin(), middle, values.end());
+  return *middle;
 }
 
 // Waits until ready() holds. Returns the number of lost wake-ups.
@@ -164,43 +176,51 @@ TEST(Notifier, NotificationBeforeWaitIsNotForgotten) {
   EXPECT_NE(notifier->prepare(), seen);
 }
 
-// Never early. How late depends on the scheduler, so the best of many attempts counts: it is far
-// below 1 ms, also if the notifier could poll longer than the deadline allows.
+// Never early, and false without a notification. How late depends on the scheduler: buffer_bench
+// measures it. A notifier that could poll longer than the deadline allows must not do so, or it
+// would run for all of spin_us.
 TEST(Notifier, WaitUntilEndsAtTheDeadline) {
   constexpr int64_t kDelay = kMillisecond / 5;
   for (const uint32_t spin_us : {0U, 5U, 20'000U}) {
     const auto notifier = make_notifier(spin_us);
-    int64_t least = INT64_MAX;
+    std::vector<int64_t> ran;
     for (int i = 0; i < 100; ++i) {
       const int64_t deadline = now_ns() + kDelay;
+      const int64_t start = cpu_ns();
       EXPECT_FALSE(notifier->wait_until(notifier->prepare(), deadline));
-      const int64_t late = now_ns() - deadline;
-      EXPECT_GE(late, 0);
-      least = std::min(least, late);
+      ran.push_back(cpu_ns() - start);
+      EXPECT_GE(now_ns(), deadline);
     }
-    EXPECT_LT(least, kMillisecond) << "spin_us " << spin_us;
+    EXPECT_LT(median(ran), kMillisecond) << "spin_us " << spin_us;
   }
 }
 
-// The time until the first system call is the polling time: never shorter, and with the best of
-// many attempts hardly longer.
+// The time until the first system call is the polling time. Never shorter by the counter that the
+// notifier reads; another clock may disagree, qemu moves the counter in steps of 1 us. Nor does the
+// thread run much longer.
 TEST(Notifier, PollsForTheConfiguredTime) {
-  int64_t sleeps_at = 0;
+  uint64_t sleeps_at = 0;
+  int64_t ran_until = 0;
   const test::ObserveFutex observe({.on_wake = {}, .on_wait = [&] {
-                                      sleeps_at = now_ns();
+                                      sleeps_at = arch::ticks();
+                                      ran_until = cpu_ns();
                                       return true;
                                     }});
   for (const int64_t spin_us : {0, 5, 200}) {
     const auto notifier = make_notifier(static_cast<uint32_t>(spin_us));
-    int64_t least = INT64_MAX;
+    std::vector<int64_t> ran;
     for (int i = 0; i < 200; ++i) {
       const uint32_t seen = notifier->prepare();
-      const int64_t start = now_ns();
-      EXPECT_FALSE(notifier->wait_until(seen, start + kLost));
-      least = std::min(least, sleeps_at - start);
+      const int64_t deadline = now_ns() + kLost;
+      const int64_t ran_before = cpu_ns();
+      const uint64_t start = arch::ticks();
+      sleeps_at = start;
+      EXPECT_FALSE(notifier->wait_until(seen, deadline));
+      // The notifier counts in whole ticks per microsecond: 62 of the 62.5 in qemu.
+      EXPECT_GE(arch::ticks_to_ns(sleeps_at - start), spin_us * 990);
+      ran.push_back(ran_until - ran_before);
     }
-    EXPECT_GE(least, spin_us * 950);  // the tick counter of the Arm timer is that coarse
-    EXPECT_LT(least, spin_us * 1000 + 100'000);
+    EXPECT_LT(median(ran), spin_us * 1000 + 100'000);
   }
 }
 

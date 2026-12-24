@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <memory>
 #include <thread>
 #include <utility>
@@ -250,6 +251,23 @@ void notifier_round_trip(benchmark::State& state) {
 }
 BENCHMARK_TEMPLATE(notifier_round_trip, 5)->Apply(cpu_pairs);
 BENCHMARK_TEMPLATE(notifier_round_trip, 0)->Apply(cpu_pairs);
+
+// How late wait_until() returns after a deadline that passes without a notification.
+void notifier_deadline(benchmark::State& state) {
+  const auto now_ns = [] {
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return int64_t{now.tv_sec} * 1'000'000'000 + now.tv_nsec;
+  };
+  const Pinned pinned(state);
+  Notifier notifier(0);
+  for (auto _ : state) {
+    const int64_t deadline = now_ns() + 200'000;
+    benchmark::DoNotOptimize(notifier.wait_until(notifier.prepare(), deadline));
+    state.SetIterationTime(static_cast<double>(now_ns() - deadline) * 1e-9);
+  }
+}
+BENCHMARK(notifier_deadline)->Arg(2)->Arg(10)->UseManualTime();
 
 }  // namespace
 }  // namespace gstack
