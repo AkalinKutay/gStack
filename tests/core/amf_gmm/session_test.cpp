@@ -163,6 +163,27 @@ TEST_F(LastCountsTest, RequestWithoutANasCount) {
   EXPECT_TRUE(n_.n2.released(kFirst));
 }
 
+// The request waits for the gNB, and when its turn comes the connection ends: the report about the
+// session, which is still the same, has no connection any more.
+TEST_F(LastCountsTest, RequestHeldBackWithoutANasCount) {
+  n_.initial(kFirst, ue_.initial());
+  n_.run_until(kFirst, ue_, MmType::registration_accept);
+  n_.gmm.on_context_setup(kFirst, true);
+  n_.add_session(kSupi, 4);
+  Connection& c = connection();
+  const Bytes plain = encode(transport(4, n1_));
+  ASSERT_TRUE(n_.gmm.send_session_request(c, 4, {}, N2ReleaseCommand{}));
+  ASSERT_TRUE(n_.gmm.send_session_request(c, 4, plain, N2SetupRequest{}));  // held back
+  for (int i = 0; i < 2; ++i) {
+    ASSERT_TRUE(n_.gmm.send_session_request(c, 5, plain, N2ModifyRequest{}));
+  }
+  n_.gmm.on_session_report(kFirst, 4, N2ReleaseResponse{});
+  EXPECT_TRUE(n_.n2.released(kFirst));
+  EXPECT_EQ(n_.gmm.find(kFirst), nullptr);
+  EXPECT_TRUE(n_.n2.session_setups.empty());
+  EXPECT_TRUE(n_.procedures.session_reports.empty());
+}
+
 // ---- Sessions that end while the connection stays
 
 // TS 24.501 6.4.1.7 c: the UE sets a session up again whose end the network has not noticed.
@@ -208,6 +229,29 @@ TEST_F(SessionTest, SamePduSessionIdAgain) {
   EXPECT_EQ(hex(last<nas::DlNasTransport>(ue_).payload), "2E0401C2");
   n_.gmm.on_session_report(kFirst, 4, N2SetupResponse{});
   EXPECT_EQ(n_.procedures.session_reports, (std::vector<uint8_t>{5, 4}));
+}
+
+// One command releases both; the gNB answers for one session at a time.
+TEST_F(SessionTest, TwoSessionsThatComeBackTogether) {
+  register_ue();
+  n_.add_session(kSupi, 4);
+  n_.add_session(kSupi, 5);
+  n_.uplink(kFirst, ue_.secured(ue_.request(RegistrationKind::initial)));
+  n_.run(kFirst, ue_);
+  ASSERT_EQ(n_.n2.session_releases.size(), 1U);
+  ASSERT_EQ(n_.n2.session_releases[0].sessions.size(), 2U);
+  for (const uint8_t id : {uint8_t{4}, uint8_t{5}}) {
+    n_.add_session(kSupi, id);
+    ASSERT_TRUE(n_.gmm.send_session_request(connection(), id, {}, N2SetupRequest{}));
+  }
+  EXPECT_TRUE(n_.n2.session_setups.empty());
+  size_t answered = 0;
+  for (const uint8_t id : {uint8_t{5}, uint8_t{4}}) {
+    n_.gmm.on_session_report(kFirst, id, N2ReleaseResponse{});
+    ASSERT_EQ(n_.n2.session_setups.size(), ++answered);
+    ASSERT_EQ(n_.n2.session_setups.back().sessions.size(), 1U);
+    EXPECT_EQ(n_.n2.session_setups.back().sessions[0].pdu_session_id, id);
+  }
 }
 
 TEST_F(SessionTest, NewSessionThatEndsBeforeTheGnbKnowsIt) {

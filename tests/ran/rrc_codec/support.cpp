@@ -244,15 +244,13 @@ void Change::connect() {
 }
 
 Reconfiguration Change::message(uint8_t transaction) const {
-  Reconfiguration message{};
-  message.occasion = occasion;
-  message.transaction = transaction;
-  message.current = {.l2 = &l2_before, .drbs = drbs_before};
-  message.next = {.l2 = &l2_after, .drbs = drbs_after};
-  message.security = {.nea = NeaId::Nea2, .nia = NiaId::Nia2};
-  message.refresh = refresh;
-  message.nas = nas;
-  return message;
+  return {.occasion = occasion,
+          .transaction = transaction,
+          .current = {.l2 = &l2_before, .drbs = drbs_before},
+          .next = {.l2 = &l2_after, .drbs = drbs_after},
+          .security = {.nea = NeaId::Nea2, .nia = NiaId::Nia2},
+          .refresh = refresh,
+          .nas = nas};
 }
 Result<Bytes> Change::encode(uint8_t transaction) const {
   return encode_reconfiguration(cell, message(transaction));

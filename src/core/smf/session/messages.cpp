@@ -215,13 +215,12 @@ Result<Bytes> make_modification_command(uint8_t pdu_session_id, const Modificati
 }
 
 N2SetupRequest make_setup_request(const Session& session) {
-  N2SetupRequest request;
-  request.ul = session.cn;
-  request.snssai = session.snssai;
-  request.session_ambr = session.session_ambr;
-  request.security = session.security;
-  request.max_integrity = session.max_integrity;
-  request.flows = session.flows;
+  N2SetupRequest request{.ul = session.cn,
+                         .snssai = session.snssai,
+                         .session_ambr = session.session_ambr,
+                         .security = session.security,
+                         .max_integrity = session.max_integrity,
+                         .flows = session.flows};
   if (session.procedure) {
     put_flows(request.flows, session.procedure->modification.add_or_modify);
   }

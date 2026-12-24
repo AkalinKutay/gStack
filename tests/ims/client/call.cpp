@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <utility>
+#include <vector>
 
 #include "tests/ims/client/text.h"
 
@@ -36,6 +37,13 @@ std::string telephone_event(uint32_t clock_hz) {
 
 Error not_now(std::string_view what) {
   return Error{Errc::invalid_state, fmt::format("the call cannot be {} now", what)};
+}
+
+// Every media line stays, the ones we do not use with port 0 (RFC 3264, 6).
+std::vector<SessionDescription::OtherMedia> refused(
+    std::vector<SessionDescription::OtherMedia> lines) {
+  for (auto& media : lines) media.port = 0;
+  return lines;
 }
 
 }  // namespace
@@ -70,10 +78,15 @@ std::vector<PayloadType> Call::offered_types() const {
 }
 
 SessionDescription Call::describe(const Leg& leg, Direction direction) {
-  SessionDescription sdp;
-  sdp.session_id = session_id_;
-  sdp.version = ++session_version_;
-  sdp.address = config().address;
+  using Lines = std::vector<SessionDescription::OtherMedia>;
+  SessionDescription sdp{
+      .session_id = session_id_,
+      .version = ++session_version_,
+      .address = config().address,
+      .before_audio = leg.remote ? refused(leg.remote->before_audio) : Lines{},
+      .audio = {},
+      .after_audio = leg.remote ? refused(leg.remote->after_audio) : Lines{},
+  };
   AudioMedia& audio = sdp.audio;
   audio.port = media_->port();
   audio.rtcp_port = static_cast<uint16_t>(audio.port + 1);
@@ -87,12 +100,6 @@ SessionDescription Call::describe(const Leg& leg, Direction direction) {
     for (const CodecProfile* codec : config().codecs) {
       audio.bandwidth_kbps = std::max(audio.bandwidth_kbps, codec->bandwidth_kbps);
     }
-  }
-  if (leg.remote) {  // every media line stays, the ones we do not use with port 0 (RFC 3264, 6)
-    sdp.before_audio = leg.remote->before_audio;
-    sdp.after_audio = leg.remote->after_audio;
-    for (auto& media : sdp.before_audio) media.port = 0;
-    for (auto& media : sdp.after_audio) media.port = 0;
   }
   if (leg.preconditions) {
     // A called side may only raise the strength for the other segment (RFC 3312, 5.1.2), and asks

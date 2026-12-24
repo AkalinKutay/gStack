@@ -300,9 +300,8 @@ void DciAudit::read_cell_group(const Node& container) {
     dedicated_.harq_codebook = there(*l1, "pdsch-HARQ-ACK-Codebook").word;
   }
   if (group.find("spCellConfig/reconfigurationWithSync") != nullptr) {
-    // The reset of MAC ends the timeAlignmentTimer (TS 38.321 V17.15.0 5.12, 5.2), upon which the
-    // UE releases the SRS resources, but not the sets (TS 38.331 V17.18.0 5.3.12).
-    dedicated_.srs_resources.clear();
+    // The reset of MAC ends the timeAlignmentTimer (TS 38.321 V17.15.0 5.12, 5.2).
+    on_ul_resources_lost();
   }
   if (const Node* const cell = group.find("spCellConfig/spCellConfigDedicated"); cell != nullptr) {
     read_serving_cell(*cell);

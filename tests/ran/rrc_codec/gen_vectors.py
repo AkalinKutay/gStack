@@ -900,6 +900,16 @@ def uplink(out, rrc, inter_node):
         [(41, "eightLayers"), (78, "twoLayers"), (78, "fourLayers"), (78, "twoLayers")],
         nonCriticalExtension={"delayBudgetReporting": "supported", "nonCriticalExtension": {
             "ims-Parameters": VOICE}}))
+    # One combination of both bands, n41 first
+    combined = capability([(41, "eightLayers"), (78, "twoLayers")])
+    radio = combined["rf-Parameters"]
+    radio["supportedBandCombinationList"] = [{
+        "bandList": [band for combination in radio["supportedBandCombinationList"]
+                     for band in combination["bandList"]],
+        "featureSetCombination": 0}]
+    combined["featureSetCombinations"] = [
+        [sets for combination in combined["featureSetCombinations"] for sets in combination]]
+    out.add("capability_combined", ue, combined)
     # The same features for TDD and FR1 only
     in_modes = capability(
         [(78, None)],

@@ -25,7 +25,7 @@ PdschPdu make_pdu(uint16_t n_rb) {
   pdu.bwp_size = n_rb;
   pdu.qam_order = 8;
   pdu.code_rate_x10240 = 9480;
-  pdu.tbs_lbrm_bytes = (n_rb > 66 ? 122976 : 75792) / 8;
+  pdu.tbs_lbrm_bytes = (n_rb > 66 ? 122976U : 75792U) / 8;
   pdu.data_scrambling_id = 500;
   pdu.n_layers = 1;
   pdu.dmrs_symbol_mask = mask(2, 11);

@@ -59,6 +59,12 @@ TEST(RrcCapability, OtherBand) {
   EXPECT_EQ(read("capability_full", 1).max_mimo_layers_dl, 1);
 }
 
+// n41 with 8 layers and n78 with 2 in one combination
+TEST(RrcCapability, BandsOfOneCombination) {
+  EXPECT_EQ(read("capability_combined", 41).max_mimo_layers_dl, 8);
+  EXPECT_EQ(read("capability_combined", 78).max_mimo_layers_dl, 2);
+}
+
 // 2300 combinations of 32 bands n78 that all name one combination of 32 * 128 sets, each of 32
 // carriers. It fits into the 16 segments of 9000 octets that a UE may send.
 Bytes longest_capability() {

@@ -72,6 +72,7 @@ class Session {
                                 Occasion occasion = Occasion::Regular) {
     change_.occasion = occasion;
     if (occasion == Occasion::AfterReestablishment) audit_.on_reestablishment();
+    if (occasion == Occasion::UlResourcesLost) audit_.on_ul_resources_lost();
     if (occasion == Occasion::KeyRefresh) {
       change_.refresh = rrc::KeyRefresh{
           .c_rnti = 0xF000, .t304_ms = 1000, .key_set_change = false, .next_hop_chaining_count = 0};
@@ -205,6 +206,21 @@ TEST(DciAuditTest, FailsForAnotherConfigurationThanThatOfTheMessages) {
 
   audit.on_reestablishment();
   EXPECT_FALSE(audit.agrees(cell, ue));
+}
+
+TEST(DciAuditTest, FailsUntilTheSrsResourceIsBack) {
+  const CellConfig cell = make_test_cell(20);
+  Change change(cell);
+  change.l2_before = change.l2_after = ue_with_srs(cell, true);
+  DciAudit audit = audit_of(cell);
+  audit.on_setup(rrc::encode_setup(0, cell, change.l2_after).value());
+  EXPECT_TRUE(audit.agrees(cell, change.l2_after));
+  audit.on_ul_resources_lost();
+  EXPECT_FALSE(audit.agrees(cell, change.l2_after));
+  EXPECT_TRUE(audit.agrees(cell, ue_with_srs(cell, false)));  // DCI 0_1 cannot be used
+  change.occasion = Occasion::UlResourcesLost;
+  audit.on_reconfiguration(change.encode().value());
+  EXPECT_TRUE(audit.agrees(cell, change.l2_after));
 }
 
 // An RRCSetup whose CellGroupConfig was changed after rrc/codec had written it

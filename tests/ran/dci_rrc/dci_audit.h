@@ -77,6 +77,9 @@ class DciAudit {
   void on_setup(std::span<const uint8_t> dl_ccch);
   // The UE releases the configuration of the cell (TS 38.331 V17.18.0 5.3.7.2).
   void on_reestablishment() { dedicated_ = {}; }
+  // The UE releases the resources for SR, CSI and SRS, but not the SRS resource sets (TS 38.331
+  // V17.18.0 5.3.12). No DCI depends on SR and CSI.
+  void on_ul_resources_lost() { dedicated_.srs_resources.clear(); }
   void on_reconfiguration(std::span<const uint8_t> dl_dcch);
 
   // The configuration that ran-slot gets together with the last message

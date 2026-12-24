@@ -89,7 +89,7 @@ TEST(Fft, EstimatedPlansDoNotDependOnMeasurements) {
   }
 }
 
-// Plans are made, used and destroyed in all threads at once; one more is shared.
+// Plans are made and used in all threads at once; one more is shared.
 TEST(Fft, ThreadsDoNotDisturbEachOther) {
   const VectorFile file = VectorFile::open("ofdm/dft.vec");
   const auto& c = file["n1536"];

@@ -82,11 +82,7 @@ Usim::Answer Usim::authenticate(const Rand& rand, const Autn& autn) {
     return answer;
   }
   accept(sqn);
-  answer.verdict = Verdict::accepted;
-  answer.res = own.res;
-  answer.ck = own.ck;
-  answer.ik = own.ik;
-  return answer;
+  return {.verdict = Verdict::accepted, .res = own.res, .ck = own.ck, .ik = own.ik, .auts = {}};
 }
 
 void Usim::accept(uint64_t sqn) {
