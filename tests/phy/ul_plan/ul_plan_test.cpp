@@ -69,18 +69,28 @@ std::string limits(std::span<const UlPlanSlot> slots) {
 //
 // Times after T(9), when slot 8 ends; its samples arrive 150 us later. A wake-up takes 37 us, n is
 // the number of UCI results. The result is due 2000 us after the slot, and the plan must end
-// 180 + 60 us before that.
+// 180 + 75 us before that.
+constexpr double kPlanLimit = 2000 - 180 - 75;
+
+// Rate recovery of n_cb code blocks on l1-ul, us: RM_i of phy.md 5.4 at 2.1 GHz. 14 blocks fill the
+// band with 122112 LLRs; a first transmission also clears their soft buffers of 66 * Z_c each.
+double rate_recovery(uint64_t rows, uint32_t n_cb, uint16_t lifting_size = 384) {
+  const double llrs = 122'112.0 * n_cb / 14;
+  const bool new_data = rows == kTransmissions[0].rows;
+  return (500 + 0.45 * llrs + (new_data ? 0.2 * n_cb * 66 * lifting_size : 0)) / 2100;
+}
 
 struct CpuCase {
   double n = 0;
   std::array<double, 5> slowdown = {};  // CPU 0, 6, 7, 10, 11
   std::array<double, 5> free_at = {};   // end of what was submitted before
 
-  static constexpr double kArrival = 150 + 10 + 37, kFrontEnd = 80 + 40;
+  static constexpr double kArrival = 150 + 10 + 37;
 
+  double front_end() const { return 10 * n + 80 + rate_recovery(kFourth, 14); }
   std::vector<UlPlanSlot> slots() const {
-    return {slot_of(1760, {tb_of(kFourth, 14, kArrival + 10 * n + kFrontEnd)}),
-            slot_of(2260, {tb_of(kFourth, 14, 500 + 10 + 37 + 10 * n + kFrontEnd)})};
+    return {slot_of(kPlanLimit, {tb_of(kFourth, 14, kArrival + front_end())}),
+            slot_of(500 + kPlanLimit, {tb_of(kFourth, 14, 500 + 10 + 37 + front_end())})};
   }
   CpuModel model(bool second_slot = true) const {
     std::vector<Worker> workers(5);
@@ -90,7 +100,7 @@ struct CpuCase {
       workers[i].free_at = free_at[i];
     }
     if (second_slot) {  // front end, OFDM symbols and PRACH of slot 9 at its latest arrival
-      workers[0].busy = {{500 + kArrival, 500 + kArrival + 10 * n + kFrontEnd}};
+      workers[0].busy = {{500 + kArrival, 500 + kArrival + front_end()}};
       for (int l = 1; l <= 14; ++l) {
         const double end = 500.0 * l / 14 + 150;
         workers[1].busy.push_back({end, end + 10});
@@ -383,9 +393,11 @@ class RandomLoad {
     return std::uniform_int_distribution<uint32_t>(low, high)(random_);
   }
 
-  // 1 to 8 TBs with at most max_cb code blocks together; the k-th one is ready after the inverse
-  // rate matching of the ones before it, 40 us for the whole band.
-  UlPlanSlot slot(double deadline_us, double ready_us, uint32_t max_cb) {
+  enum class RateRecovery : uint8_t { one_by_one, together };
+
+  // 1 to 8 TBs with at most max_cb code blocks together. l1-ul recovers their rate one by one, from
+  // ready_us on; on the GPU all of them are ready with G_UF, at ready_us (orin-nx.md 4.7).
+  UlPlanSlot slot(double deadline_us, double ready_us, uint32_t max_cb, RateRecovery recovery) {
     static constexpr std::array<uint16_t, 4> kLifting{384, 384, 256, 96};
     UlPlanSlot result = slot_of(deadline_us, {});
     const uint32_t tbs = integer(1, 8);
@@ -393,9 +405,12 @@ class RandomLoad {
     for (uint32_t t = 0; t < tbs && left > 0; ++t) {
       const uint32_t n_cb = integer(1, std::min(left, 14U));
       left -= n_cb;
-      ready_us += 40.0 * n_cb / 14;
-      result.tbs.push_back(tb_of(kTransmissions[integer(0, 3)].rows, static_cast<uint8_t>(n_cb),
-                                 ready_us, kLifting[integer(0, 3)]));
+      const uint64_t rows = kTransmissions[integer(0, 3)].rows;
+      const uint16_t lifting_size = kLifting[integer(0, 3)];
+      if (recovery == RateRecovery::one_by_one) {
+        ready_us += rate_recovery(rows, n_cb, lifting_size);
+      }
+      result.tbs.push_back(tb_of(rows, static_cast<uint8_t>(n_cb), ready_us, lifting_size));
     }
     return result;
   }
@@ -429,8 +444,10 @@ TEST(PlanUl, MatchesTheSearchWithTheCpuModel) {
     }
     const uint32_t max_cb = random.integer(1, 112);
     const double first = CpuCase::kArrival + 10 * load.n + 80;
-    std::vector<UlPlanSlot> slots{random.slot(1760, first, max_cb),
-                                  random.slot(2260, 500 + 10 + 37 + 10 * load.n + 80, max_cb)};
+    constexpr auto kOneByOne = RandomLoad::RateRecovery::one_by_one;
+    std::vector<UlPlanSlot> slots{
+        random.slot(kPlanLimit, first, max_cb, kOneByOne),
+        random.slot(500 + kPlanLimit, 500 + 10 + 37 + 10 * load.n + 80, max_cb, kOneByOne)};
     const CpuModel model = load.model();
     check_plan(slots, model, false, statistics);
     slots[0].accepted = all_of(slots[0]);
@@ -454,7 +471,8 @@ TEST(PlanUl, MatchesTheSearchWithTheGpuModel) {
     std::vector<UlPlanSlot> slots = load.slots();
     for (UlPlanSlot& slot : slots) {
       const double ready = static_cast<double>(slot.tbs[0].ready_ns) / 1000;
-      slot = random.slot(static_cast<double>(slot.deadline_ns) / 1000, ready, max_cb);
+      slot = random.slot(static_cast<double>(slot.deadline_ns) / 1000, ready, max_cb,
+                         RandomLoad::RateRecovery::together);
     }
     const GpuModel model = load.model(true, random.integer(0, 3) == 0 ? random.real(0, 900) : 0);
     check_plan(slots, model, true, statistics);
