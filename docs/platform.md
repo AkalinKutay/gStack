@@ -328,12 +328,13 @@ Doluluk (hesap; 40 MHz, 5 ms TDD periyodu ortalaması, sabit frekans, iki UL slo
 | Yük | Pay | Dayanak |
 |---|---|---|
 | İşletim sistemi + masaüstü, geliştirme işi yokken | %53–115 | ölçüm A.10: serbest frekansta bir CPU'nun %24,6'sı (süreç toplamı) – %41'i (`/proc/stat`); hesap: · 2,17–2,80 (1,5 GHz E karşılığı, ölçülen meşgul çevrimden) |
-| `core-upf`, hücre tepe hızı (17 768 paket/s; DL 154 + UL 45 Mb/s) | %17 | ölçüm A.10: 2,73 GHz'te %9,2; hesap |
+| `core-upf`, hücre tepe hızı (17 768 paket/s; DL 154 + UL 45 Mb/s) | ≈ %20 (%17–24) | ölçüm: `core_upf_bench`, 14 400–20 300 çevrim/paket; hesap |
 | NAT ve yönlendirme, aynı hız | %19 | ölçüm A.10: 3,7 GHz'te %7,5; hesap |
 | `ran-cp`, `core-ctrl`, IMS sunucusu, günlük, metrik | %5 | varsayım; ölçülmedi, paket yolunda değiller |
-| **Toplam** | **%94–156 / %200** | |
+| **Toplam** | **%97–159 / %200** | |
 
-- **Sonuç: taşır, koşullu.** Kalan %44–106'dır (hesap). `core-upf` F10 olduğundan masaüstünden etkilenmez; sıkışmada masaüstü yavaşlar.
+- **Sonuç: taşır, koşullu.** Kalan %41–103'tür (hesap). `core-upf` F10 olduğundan masaüstünden etkilenmez; sıkışmada masaüstü yavaşlar.
+- `core-upf` 0,95 s'den uzun doyarsa çekirdek onu saniyede bir 50 ms durdurur: 4 s'lik DL selinde ses gecikmesi p99 ≤ 1,5 ms, en çok 48 ms (ölçüm, `core_upf_bench`).
 - Derleme ve geliştirme araçları çalışırken taşımaz: o anda ölçülen işletim sistemi + masaüstü yükü %219–283'tür (ölçüm A.10). 40 MHz ve dayanıklılık testlerinde (7.2) grafik oturum ve geliştirme araçları kapalıdır.
 - Ağ sürücüsünün paket maliyeti toplamda yoktur (Bölüm 10).
 
@@ -1113,6 +1114,7 @@ class FdNotifier {                                         // tek tüketici thre
 ```
 
 - Tüketici sırası: `seen = prepare()`; halkaları ve soketleri boşalt; iş yoksa `sleep = arm(seen)`, `epoll_wait(…, sleep ? süre : 0)`, `disarm()`.
+- `core-ctrl` ve `core-upf` iki uyanma arasında kayıtlı kalır: `fd()` okunabilir olunca `disarm()`, `prepare()`, boşaltma, `arm(seen)`; `arm` `false` dönerse tüketici `notify()` ile kendini uyandırır. Halka, `fd()` beklenmeden de boşaltılabilir.
 - `notify()` yalnızca kayıtlı tüketici varsa yazar; uyanık tüketicide sistem çağrısı yoktur. Kaydı yalnızca tüketici siler (yukarıdaki uyku sayısı kuralı).
 - Yazmanın tek olağan hatası `EAGAIN`'dir (sayaç dolu); tanıtıcı o anda zaten okunabilirdir, bildirim kaybolmaz.
 - Yazmadan önce kesilen üreticinin geç yazması tüketiciyi bir kez boşuna uyandırır, tekrarlamaz.
@@ -1904,7 +1906,7 @@ RT yolu = F öncelikli thread'lerde çalışan her işlev. Bu işlevler `GSTACK_
 
 - `new`, `malloc`, `std::vector` büyümesi, `std::string` oluşturma, `std::function`, `std::shared_ptr`
 - `std::mutex`, `condition_variable`, bloklayan `future`, `join`
-- Sistem çağrısı (`Notifier`'ın futex'i, `FdNotifier`'ın `eventfd` yazması (yalnız uyuyan `ran-up` veya `ran-cp` için; `ran-slot` ve `ran-up` yapar), `ran-slot`'un `sched_yield`'i ve `src/radio/uhd` içindeki UHD çağrıları dışında; `CudaL1`'in `l1-dl` ve `l1-ul`'unda `cudaGraphLaunch`, `cudaEventRecord`, `cudaStreamWaitEvent` serbesttir), dosya G/Ç, `printf`, biçimlendirme
+- Sistem çağrısı (`Notifier`'ın futex'i, `FdNotifier`'ın `eventfd` yazması (yalnız uyuyan `ran-up`, `ran-cp` veya `core-ctrl` için; `ran-slot`, `ran-up` ve `core-upf` yapar; bekleyen tüketici `disarm()` ile okur), `ran-slot`'un `sched_yield`'i ve `src/radio/uhd` içindeki UHD çağrıları dışında; `CudaL1`'in `l1-dl` ve `l1-ul`'unda `cudaGraphLaunch`, `cudaEventRecord`, `cudaStreamWaitEvent` serbesttir), dosya G/Ç, `printf`, biçimlendirme
 - İstisna atma, `dynamic_cast`, sınırsız döngü, girdiye bağlı özyineleme
 - `rand()`, `std::chrono::system_clock`
 

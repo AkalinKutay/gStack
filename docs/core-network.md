@@ -722,6 +722,8 @@ Tek yönlendirme thread'i; DL: TUN'dan `read`, 16 oktet GTP-U başlığı (8 tem
 | 1400 B, yalnız DL, doyum | E | 487 000 paket/s, 5,46 Gbit/s | 2,05 µs |
 | 1400 B, yalnız UL, doyum | E | 510 000 paket/s, 5,71 Gbit/s | 1,96 µs |
 
+Süre CPU saatine bağlıdır: 3,2 µs, 3,7 GHz'te ≈ 11 800 çevrim/pakettir (hesap). Gerçek UPF (`core_upf_bench`; F10, bağlanmamış soket) hedef satırında 12 400–15 200 çevrim/paket harcar, kayıp 0: CPU 10'da 1,4–1,7 GHz'te %33–45, CPU 2'de 2,4 GHz'te %22–25. 5 × hedef ≈ 8 000 çevrim/paket, yani ≥ 1,7 GHz ister: CPU 2'de kayıpsızdır, CPU 10'da 1,4–1,6 GHz'te sınır 165 000–180 000 paket/s'dir. Hücrenin gerçek tepe hızında (`phy.md` 1.5: 146 + 45 Mb/s, 17 090 paket/s) CPU 10'da pay %16–25'tir.
+
 Doyum hızı boş makinede 40 MHz DL tepe hızının 5460 / 226,9 ≈ 24 katıdır; makinenin %43–44'ü doluyken 3,7–3,8 Gbit/s'e (≈ 16 kat) iner. Bu ölçüm `/tests` altına kıyaslama testi olarak alınır ve her sürümde tekrarlanır.
 
 ### 6.4 Yapı
@@ -758,6 +760,8 @@ Doyum hızı boş makinede 40 MHz DL tepe hızının 5460 / 226,9 ≈ 24 katıd�
 |---|---|---|
 | `internet` | 512 | 5 s |
 | `ims` | 64 | Paging yordamının sonuna kadar (en çok 3 × T3513 = 12 s) |
+
+Tampon belleği DNN başına 16 dolu tamponluktur (paket başına 2 KB; `internet` 8192, `ims` 1024 paket). Dolunca, hangi oturumun olursa olsun, DNN'in en eski paketi atılır ve sayılır. Kullanıcı düzlemi açılınca bekleyen paketler o anki PDR ve kapıya göre yeniden sınıflanır; AMBR, MBR ve MFBR'den ikinci kez düşülmez [29.244 §5.2.4.2].
 
 **Boştaki UE'ye gelen arama** [23.502 §4.2.3.3]:
 
@@ -796,6 +800,7 @@ TUN MTU'sunu root ile çalışan betik yazar (6.7); `gstack-core` yalnızca okur
 - **`ims` ağının ayrılması:** UE ile P-CSCF arasında NAT olmamalıdır [23.228 §Y.5]; P-CSCF aynı makinede `gstun1` adresinde dinlediği için yönlendirme de gerekmez. **Karar:** `gstack` tablosunun forward zincirinin ilk iki kuralı `iifname "gstun1" drop` ve `oifname "gstun1" drop`'tur; `drop` sonraki zincirlerde geri alınamaz [NFT]. Ağ ad alanında denendi: `gstun1`'den dışarıya ve `gstun0` ağına, `gstun0`'dan `gstun1` ağına giden dokuz paketin dokuzu da atıldı (`unshare -Urn`, `nft list chain inet gstack forward` sayaçları).
 - **GTP-U'nun UE'lere kapatılması (karar):** gNB ayrı makinedeyse UE'nin paketi N6 ve `masquerade` üzerinden gNB'nin UDP 2152'sine ulaşır (`unshare -Urn` içinde denendi); geçerli bir TEID'yi tutturan UE başka bir UE'ye paket sokabilirdi. `net.sh` bu yüzden her TUN için `gstack` tablosunun forward zincirine, `accept` kurallarından önce, `iifname "<tun>" udp dport 2152 drop` kuralı yazar. `n3.address` veya AMF'nin N2 adresi `lo` dışında bir arayüzdeyse UE'nin paketi forward zincirine uğramadan yerel sokete ulaşır (`unshare -Urn` içinde denendi: kuralsız ulaştı, kuralla ulaşmadı). Bu yüzden aynı tablonun input zincirine de her TUN için `iifname "<tun>" udp dport 2152 drop` ve `iifname "<tun>" sctp dport 38412 drop` yazılır; ikincisi UE'nin kendini gNB olarak tanıtmasını engeller.
 - **P-CSCF'nin korumalı portları (karar):** `ims.enabled` açıksa `net.sh`, aynı input zincirine `iifname "gstun1" udp dport { 5100-5163, 6100-6163 } meta secpath missing drop` kuralını ve `tcp dport` ile aynısını yazar. Bu portlarda P-CSCF yalnızca SA üzerinden gelen mesajı kabul etmelidir [33.203 §7.1]; Kamailio ise mesajın ESP'den çıkıp çıkmadığını göremez. Kayıttan önceki 5060 açık kalır. Ağ ad alanında denendi: kuralla iki telefonun kaydı, yenilemesi ve araması UDP ve TCP'de tamamlandı, atılan paket 0; ESP'siz gönderilen üç paketin üçü atıldı.
+- **Korumalı portlardan çıkan (karar):** SA takımı bitince Kamailio, yanıtsız kalan NOTIFY'ı korumalı porttan ESP'siz yineler; [33.203 §7.1] buna izin vermez. `net.sh` bu yüzden `gstack` tablosunun output zincirine `oifname "gstun1" udp sport { 5100-5163, 6100-6163 } rt ipsec missing drop` kuralını ve `tcp sport` ile aynısını yazar. Ağ ad alanında denendi: ESP'siz paket 0'a indi; kayıt, yenileme ve aramada atılan paket olmadı.
 
 **Yeniden başlatmada kalıcılık.** TUN, `ip_forward` ve nft tablosu çekirdek belleğindedir; makine yeniden başlayınca kaybolur. **Karar:** systemd birimleri:
 
@@ -976,6 +981,8 @@ Dosya `configs/core/core.yaml`; biçim ve denetim kuralları `platform.md` 4.7'd
 | `db.path`, `db.key_file` | dosya yolu | Zorunlu | Bölüm 5 |
 
 Alanlar arası denetimler: `tun_address` ve sabit IPv4'ler kendi DNN'inin `pool`'u içindedir; havuzlar çakışmaz, TUN adları farklıdır; `dnns[]` dilimleri `slices[]` içindedir; her TUN'un MTU'su `ue_mtu`'ya eşittir. `ims.enabled` açıksa tam bir DNN'de `pcscf` vardır ve o DNN'in `tun_address`'ine eşittir. `ims.test_address` hiçbir havuzun içinde değildir. IMS alan adı PLMN'den türetilir [23.003 §13.2], ayrı anahtarı yoktur; Diameter eşinin Origin-Realm'i ve abonelerin `home_domain`'i bununla karşılaştırılır.
+
+UPF'nin oturum sınırı ayrı anahtar değildir: `max_ues` × `dnns[]` sayısı; 65 535'i aşarsa yapılandırma reddedilir.
 
 NG SETUP RESPONSE bu dosyadan kurulur; zorunlu alanları AMF Name, Served GUAMI List (tek GUAMI: PLMN + region + set + pointer), Relative AMF Capacity ve PLMN Support List'tir (PLMN + `slices[]`) [38.413 §9.2.6.2]. 5G-GUTI = GUAMI + 32 bit 5G-TMSI [23.003 §2.10.1].
 

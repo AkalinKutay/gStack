@@ -397,10 +397,10 @@ CP-OFDM, tek katman. DFT-s-OFDM (transform precoding) ilk sürümde yoktur.
 | 1 | DMRS üretimi: tip 1, c_init biçimi PDSCH ile aynı | [211] 6.4.1.1.1.1 |
 | 2 | LS kestirim: ĥ = y·conj(r)/(β_DMRS·\|r\|²); 2 CDM grubu verisizken β_DMRS = 10^(3/20). ĥ böylece veri RE'lerinin kanalıdır | DMRS RE'lerinde (PRB başına 6); [214] 6.2.2, Tablo 6.2.2-1 |
 | 3 | Zaman ofseti: komşu DMRS RE'lerinin evre farkı toplamı → τ | düzeltme + TA raporu (3.6) |
-| 4 | Frekansta süzme: τ giderildikten sonra gürültü/gecikme yayılmasına göre uzunluğu seçilen FIR, kenarlarda ayrı katsayılar | hedef yöntem |
-| 5 | Zamanda ara değerleme: DMRS sembolleri arasında doğrusal; CFO evresi önce giderilir | tek DMRS sembolünde sabit |
+| 4 | Frekansta süzme: gecikmelerin ortası giderildikten sonra en çok 4 PRB'lik pencerede doğrusal MMSE süzgeci, kenarlarda ayrı katsayılar. Gecikme modeli (100–2800 ns arası beş yayılma ve bir sağlam model) ile SNR sınıfı (−8…40 dB, 6 dB adım) her iletimde pilotlardan seçilir; en uzun blok 6 PRB'den kısaysa veya SNR düşükse sağlam model kullanılır | hedef yöntem |
+| 5 | Zamanda ara değerleme: CFO evresi giderildikten sonra, kestirim hatası ve ölçülen Doppler'le kurulan MMSE ağırlıkları; gürültü ve Doppler küçükken iki sembolde doğrusala yaklaşır | tek DMRS sembolünde sabit |
 | 6 | Gürültü varyansı: β_DMRS²·(LS ile süzülmüş kestirim farkının gücü), süzgeç serbestlik derecesiyle düzeltilir | σ² veri RE'leri içindir |
-| 7 | Eşitleme: n_rx antenli MRC/MMSE: x̂ = Σh*y / (Σ\|h\|² + σ²), yansız ölçekleme. Eşitleme sonrası σ² = σ²/Σ\|h\|²; Σ\|h\|² = 0 ise x̂ = 0, σ² = ∞ (`demap` 0 verir) | n_rx = 1 çalışma, n_rx = 2 uygunluk testi |
+| 7 | Eşitleme: n_rx antenli MRC/MMSE: x̂ = Σh*y / (Σ\|h\|² + σ²), yansız ölçekleme. Eşitleme sonrası σ² = (σ² + σ_h²)/Σ\|h\|²; σ_h²: kanal kestiriminin o semboldeki hata gücü. Böylece σ², `demap`'in istediği E\|hata\|²'dir; Σ\|h\|² = 0 ise x̂ = 0, σ² = ∞ (`demap` 0 verir) | n_rx = 1 çalışma, n_rx = 2 uygunluk testi |
 | 8 | Yumuşak demodülasyon: max-log LLR, `int8`, doymalı | [211] 5.1 yıldız kümeleri |
 | 9 | Ters karıştırma: c_init = n_RNTI·2¹⁵ + n_ID; LLR işaret çevirme. 1–2 bit HARQ-ACK / CSI taşıyan RE'lerde yer tutucular ayrı işlenir (aşağıda) | [211] 6.3.1.1 |
 | 10 | UCI ayrıştırma (PUSCH üzerinde UCI varsa) | [212] 6.2.7, 6.3.2 |
@@ -408,6 +408,22 @@ CP-OFDM, tek katman. DFT-s-OFDM (transform precoding) ilk sürümde yoktur.
 | 12 | HARQ birleştirme: dairesel tampona doymalı `int8` toplama; etkin satır kümesinin güncellenmesi (4.1) | [212] 5.4.2.1; k0 ← RV |
 | 13 | LDPC çözme, CB CRC24B ile erken durdurma | Bölüm 4.1 |
 | 14 | TB CRC, CB birleştirme | [212] 6.2.1 |
+
+**Gecikmelerin ortası** (adım 4). 1–3 pilot aralıklı çarpımların evrelerine uydurulan doğrunun eğimidir; gürültüye göre 0'a çekilir: ağırlık = s²/(s² + v).
+- s = 0,7 µs: FFT penceresinin CP'de iki yana bıraktığı pay ±1,17 µs'dir (CP/2; 1.1, 3.1); bu aralıkta düzgün dağılımın standart sapması (hesap: 1,17/√3).
+- v, eğimin değişintisidir. Hesabında her pilot çarpımı bağımsız bir ölçüm sayılır: pencere başına 1 / 2 / ≥ 4 PRB'de 6 / 12 / 24. Komşu çarpımların ortak gürültüsü evreyi ters yönlerde çevirir ve toplamda, bloğun uçları dışında, sönümlenir. Tek yollu kanalda pilotların gerçek bilgisi 1 PRB'de (≥ 0 dB) 5, 2 PRB'de (≥ −4 dB) en az 16, 4 PRB'de en az 50 bağımsız çarpıma eşittir (hesap: eğimin benzetimdeki değişintisi).
+- Zamanlama hatasının bedeli, QPSK, −4 dB, 1 RX, 2 DMRS sembolü (AWGN'de 2 PRB: 3 sembol). Hücre: zamanında kayıp; ±1 µs'nin eklediği, iki yönden büyüğü (dB):
+
+| PRB | AWGN | TDLA30-10 | TDLB100-400 | TDLC300-100 |
+|---|---|---|---|---|
+| 1 | 1,08; +0,17 | 1,14; +0,14 | 1,29; +0,12 | 1,24; +0,17 |
+| 2 | 0,38; +0,09 | 0,69; +0,20 | 0,82; +0,20 | 0,85; +0,19 |
+| 4 | 0,30; +0,06 | 0,46; +0,16 | 0,60; +0,15 | 0,68; +0,10 |
+| 10 | 0,20; +0,01 | 0,33; +0,08 | 0,52; +0,06 | 0,69; +0,09 |
+| 4, ±0,26 µs | +0,02 | +0,02 | +0,00 | +0,01 |
+| 4, ±0,52 µs | +0,03 | +0,04 | +0,06 | +0,04 |
+
+  TA adımı 30 kHz'te 0,26 µs'dir; son iki satır işletmede beklenen hatadır. −4 dB ortalama SNR'dir: sönüm çukurundaki slotlarda evre bilinmez, merkez 0'a yakın kalır. 16QAM 10 dB ve 64QAM 18 dB'de ±1 µs en çok 0,01 dB ekler. Ölçüm: `tests/phy/channel_estimator/loss.h`, `measure_loss`; nokta başına 600–6000 slot; kalıcı test `TimingErrorLoss`.
 
 **PUSCH DTX** (hedef yöntem). UE, DCI 0_x'i kaçırırsa PUSCH göndermez. Adım 2–6'dan sonra ölçüt = süzülmüş ĥ'nin ortalama gücü / kestirim gürültüsü; eşiğin altında `CrcEntry.pusch = Dtx`:
 - LLR yumuşak tampona **eklenmez**, LDPC çalışmaz, `tb_ok = false`. Gürültünün HARQ tamponunu bozması böyle önlenir.
@@ -564,17 +580,23 @@ Kenar sayıları [212] Tablo 5.3.2-2 ve 5.3.2-3 ayrıştırılarak sayıldı; sa
 | Konu | Karar |
 |---|---|
 | Paralellik | Z_c ekseninde `int8` şeritler: AVX2 32, NEON 16; Z_c = 384 → 12 / 24 vektör. CUDA: `orin-nx.md` |
-| Döngüsel kaydırma | Çalışma alanında sütun sonuna bir vektör boyu (AVX2 32, NEON 16 bayt) başlangıç kopyası; hizasız okuma. Z_c vektör boyunun katı değilse iki parçalı döndürme ve kısmi son vektör |
-| Kontrol düğümü | min1, min2, min1 indeksi, işaret çarpımı; ofset β tam sayı |
-| Nicemleme | LLR `int8`, ölçek sabit 4 (`kLlrScale`); β orana ve modülasyona göre benzetimle seçilir; kontrol mesajı ayrıca sınırlanır |
+| Döngüsel kaydırma | Sütun sonunda bir vektör boyu başlangıç kopyası, hizasız okuma. Satır, sütunu bir tampondan okur ve kendi kaydırmasıyla döndürülmüş olarak öbürüne yazar; geri döndürme yoktur |
+| Satır sırası | Satırlar doğal sırada işlenmez (`kRowOrder`): önce hiç gönderilmeyen iki sütundan yalnız birini, sonra hiçbirini, en son ikisini de içeren satırlar; sınıf içinde az kenarlı önce. Kazanç, 4 satırda ≤ 0,03 dB, daha çok satırda çoğunlukla 0,1–0,35 dB (benzetim) |
+| Kontrol düğümü | Ofset β tam sayı. Kontrol mesajı sıkıştırılmaz; kenarın kendisi dışındaki en küçük büyüklük, kenarlar üzerinde bir ileri bir geri geçişle bulunur. Ölçüm (BG1, Z_c = 384, 8 yineleme): min1/min2'ye göre E'de %21–26, P'de %1–8 az çevrim |
+| Nicemleme | LLR `int8`, ölçek sabit 4 (`kLlrScale`). β orana ve modülasyona göre seçilmez (`LdpcJob`'da Q_m yok): satır 0–3'te 2; öbür satırlarda ilk 2 yinelemede 2, sonra 1. Zayıf LLR'si çok olan CB'de (aşağıda) öbür satırlarda ilk 4 yinelemede 1, sonra 0. Kontrol mesajı 31'de (7,75 LLR) sınırlanır. Denenen en iyi β'ya göre kayıp ≤ 0,11 dB (benzetim) |
 | Dolgu bitleri | +127 |
 | Delinmiş bitler | 0 |
 | Etkin satır kümesi | Satır 0–3 ve parite sütunundan en az bir bit alınmış satırlar; iletimlerin birleşimi (aşağıda) |
 | Yineleme | En çok `ldpc_max_iterations` = 8, en az 4. Sınırı, bekleyen bütün UL slotları için birlikte kurulan plan verir (5.4) |
-| Erken durdurma | Her yinelemede sert karar üzerinde CB CRC (C = 1 ise TB CRC). Sendrom yalnız etkin satırlarla hesaplanır (aşağıda) |
+| Erken durdurma | Her yinelemede sert karar üzerinde CB CRC (C = 1 ise TB CRC). CRC tutsa da bilgi bitlerinden birinin LLR'si 0 ise CB bitmiş sayılmaz: yalnız parite alınmış CB sıfırlarla CRC'yi geçerdi; küçük TB'de yanlış geçişi de azaltır. Sendrom yalnız etkin satırlarla hesaplanır (aşağıda) |
 | İş birimi | Gönderilen iş: bir TB'nin CB grubu; içindeki CB'ler bağımsız ve paralel. İşçiye dağıtım 5.4 |
 
-Min-sum ile BP arasındaki kayıp, 4.4'teki kayan noktalı BP referansına göre ölçülür. Bölüm 8.4 sınırları tutmazsa kontrol düğümü çekirdeği [GAMS] yöntemine çevrilir (yayın, sabit noktalı GA-MS için BP'ye 0,1 dB fark bildirir). Bu yüzden kontrol düğümü ayrı bir şablon parametresidir.
+Min-sum ile BP arasındaki kayıp, 4.4'teki kayan noktalı BP referansına göre ölçülür. Bölüm 8.4 sınırları tutmasaydı kontrol düğümü çekirdeği [GAMS] yöntemine çevrilecekti (yayın, sabit noktalı GA-MS için BP'ye 0,1 dB fark bildirir). Kayıp ölçüldü (8.2), geçiş gerekmedi.
+
+**Zayıf LLR'si çok olan CB.** Ölçüt yalnız LLR'lerden çıkar ve her arka uçta aynıdır: kullanılan her sütunun (bilgi, çekirdek paritesi, etkin genişletme satırlarının paritesi) ilk 64 değerine, Z_c < 64 ise ilk 32'sine bakılır (Z_c < 32'de sütun kendini yineler; dolgu bitleri +127'dir). 0 olmayanların yedide birinden çoğu ±1 ise CB böyledir.
+- 0'lar sayılmaz: hiç alınmamış sütun sonucu değiştirmemelidir ("Doğruluk gerekçesi", aşağıda).
+- 256QAM'ın ve BG2'de 64QAM'ın yeniden iletimlerinde tutar; QPSK'de ±1 payı en çok sekizde birdir. Bu CB'lerde çoğu denetimin söyleyeceği mesaj 1–2 adımdır, β = 2 onu siler.
+- Öbür kurala göre kazanç (BLER = 10⁻², 63 kod/iletim, benzetim): 256QAM yeniden iletiminde BG2'de (R = 0,67) 0,08–0,35 dB, BG1'de 0,05–0,17 dB. En büyük kayıp 0,11 dB'dir (16QAM, BG2, Z_c = 104, 4. iletim). Çevrim farkı ölçüm oynamasının (%1) altındadır.
 
 **Etkin satır kümesi** (`active_rows`; bit r = temel çizgenin r. satırı, BG1'de 46, BG2'de 42 bit). Sayı değil kümedir. Türetimi:
 
@@ -713,7 +735,7 @@ Seçim `ldpc_backend: avx2 | neon` anahtarıyladır; verilmezse mimariye göre y
 | 1 | Gönderme | `submit`'i yalnızca `l1-ul` çağırır; bloklamaz, bellek ayırmaz. `false`: hiçbir CB alınmadı, tamamlanma gelmez. `LdpcJob` dizisinde boş yer yoksa `l1-ul` bunu `false` sayar; yer, `on_done` çalışınca geri verilir |
 | 2 | Tamamlanma | Kabul edilen her iş için tam bir kez `completion->execute(on_done, üretici)`; süre sınırı, iptal ve arka uç hatasında da. Üretici, son CB'yi bitiren işçinin numarasıdır (5.4). Arka ucun tüm yazmaları `on_done`'dan önce görünür (release/acquire). **İşçi, CB'si için `complete_one` çağırdıktan sonra işe, LLR'lere ve bloka dokunmaz**: son çağrıyla `LdpcJob` geri verilebilir. `status`, `iterations` ve `cbs_left` bu yüzden ondan önce yazılır |
 | 3 | Süre | Yineleme sınırını arka uç seçmez: `iteration_limit`'i her CB'nin ve her yinelemenin başında okur. Hiçbir CB, bilinen hızla `deadline_ns`'ten sonra bitecek bir yinelemeye başlamaz; başlatma koşulu 5.4 kural 5'tedir, başlatılmayan CB `NotDecoded` olur. Yavaşlama son yinelemenin içinde başlarsa o yineleme `deadline_ns`'i en çok 35 µs aşar (hesap, 5.4); sonuç yine olağan yoldan bildirilir |
-| 4 | İptal | `cancel`, her CB ve her yineleme öncesinde (yarıda bırakılamayan hesapta hesaptan önce) okunur. Tamamlanma yine gelir: `cancel`'dan sonra en geç 300 µs (Stop sınırı, 6.4) |
+| 4 | İptal | `cancel`, her CB ve her yineleme öncesinde (yarıda bırakılamayan hesapta hesaptan önce) okunur. Tamamlanma yine gelir. Önündeki işler de iptal edilmişse (Stop) tamamlanma en geç 300 µs'de gelir (6.4). Yalnız bir iş iptal edilirse, önündeki işlerin CB'leri bitince gelir |
 | 5 | Sorumluluk | Arka uç RNTI, HARQ kaydı, `pusch_due`, `harq_release`, Stop ve `BufferRef` bilmez. Bunların sahibi `l1-ul`'dur; `pusch_due` ona `deadline_ns`, `harq_release`, süreç yenileme ve Stop `cancel` olarak ulaşır |
 | 6 | Grup | 1–16 CB; önceki iletimde çözülmüş CB'ler konmaz. CB'ler arasında sıra varsayılmaz |
 | 7 | Sınırın yükseltilmesi | `l1-ul`, iş sürerken `iteration_limit`'i yükseltebilir, düşüremez. Süren CB yeni sınırı bir sonraki yinelemede görür; başlamamış CB onunla başlar; eski sınırında bitmiş CB yeniden çözülmez. Anlamı `CudaL1`'in `UlControl` sözcüğüyle aynıdır (`orin-nx.md` 4.7) |
@@ -867,6 +889,15 @@ Frekanstan bağımsızlık: her ölçümün hemen ardından 8000 bağımlı `xor
 | 46 (316): tümü | + RV 1 | 248 / 438 | 217 / 386 | 193 / 337 | 158 / 286 | 130 / 234 |
 
 8 yinelemede CB süresi 2,1 / 1,5 GHz'te (hesap): 37 / 90, 79 / 197, 93 / 237, 118 / 292 µs.
+
+**Üretim çözücüsü** (`src/phy/ldpc/cpu`, `release`; `taskset -c 2 ldpc_decoder_tables cycles 2 - 0.5`, `taskset -c 10 ldpc_decoder_tables cycles - 10 0.5`): BG1, Z_c = 384, CRC her yinelemede, erken durdurma yok, tek işçi. Bin çevrim, CPU 2 / CPU 10:
+
+| Etkin satır | 8 yineleme | 7 | 6 | 5 | 4 |
+|---|---|---|---|---|---|
+| 4 | 67 / 101 | 58 / 90 | 51 / 76 | 43 / 65 | 35 / 52 |
+| 27 | 132 / 216 | 115 / 189 | 101 / 162 | 84 / 136 | 69 / 109 |
+| 37 | 154 / 256 | 135 / 223 | 119 / 191 | 100 / 161 | 80 / 127 |
+| 46 | 194 / 319 | 172 / 280 | 147 / 240 | 124 / 200 | 100 / 160 |
 
 **Maliyet modelinin sınanması.** `./calib3 0 60`, `./calib3 2 60` (P; kardeş HT'de `pause` döngüsü), `./calib3 7 40`, `./calib3 10 40` (E). Aynı çekirdek, tek CPU; noktalar karışık sırayla ölçülür, değer %10'luk dilimdir. Makine başka derlemelerle yüklüydü (1 dk yük 16–19); P köşeleri boş makinedeki yukarıdaki tabloyla %1 içinde aynıdır (K ve A).
 
@@ -1049,10 +1080,10 @@ n: slottaki PUCCH ile UCI'lı PUSCH sayısının toplamı. Bir UE'nin UCI'si PUS
    - **75 µs plan payı** (karar) takvime yazılmayan üç şeyi karşılar: planın kendi süresi (yük sığarken ≤ 1,3 µs, en çok 45 µs; ilk TB'nin gönderilmesini geciktirir), önceki slotun TB CRC ve bildirimi (30 µs; CPU 0'daki işçiyi keser) ve çalmanın tahminden sapması. Üçünün toplamı 75 µs'yi aşabilir, ama ilk ikisi beş işçiden yalnız birini geciktirir. Değer taramayla seçildi (hesap, RM_i ile; hızın bilindiği 10 240 durum): 60, 65 ve 70 µs'de 2 TB'nin birer CB'si hiç başlamaz, 75 µs'de her CB en az 4 yineleme alır. 60 µs'ye göre bedeli, ortalama yineleme sınırının 7,955'ten 7,950'ye inmesidir; hız %10 yanlış bilinirken 4 yinelemenin altında kalan TB 207'den 155'e iner.
 5. **Süre sınırı çözmenin bitişini kapsar.** Kararı, CB'yi alan işçide çalışan görev verir; havuz CB durumu yazmaz:
    - *Başlatma:* CB, güncel `iteration_limit` ile t_son'a yetişiyorsa başlar. Yetişmiyorsa ama 4 yinelemeyle yetişiyorsa yine başlar. 4 yinelemeyle de yetişmiyorsa görev onu `NotDecoded` yazar ve tamamlar. İşçi bu CB'yi almadan önce, onu yetiştirebilecek başka işçiye bırakır (işçi döngüsü, adım 1).
-   - *Süren CB:* bir sonraki yineleme t_son'dan sonra bitecekse CB yineleme sınırında bırakılır, CRC'si tutmamışsa `NotDecoded` olur. Sonraki yinelemenin süresi iki değerin büyüğüdür: modeldeki yineleme süresi · r_i ([çevrim(8) − çevrim(4)]/4) ve bu CB'nin şimdiye kadarki en kısa yinelemesi. En kısası alınır, çünkü kesinti yalnız denk geldiği yinelemeyi uzatır.
+   - *Süren CB:* bir sonraki yineleme t_son'dan sonra bitecekse CB yineleme sınırında bırakılır, CRC'si tutmamışsa `NotDecoded` olur. Sonraki yinelemenin süresi iki değerin büyüğüdür: modeldeki yineleme süresi · r_i ([çevrim(8) − çevrim(4)]/4) ve bu CB'nin şimdiye kadarki en kısa yinelemesi (ilki hariç; ikinci yinelemeden önce tek ölçüm odur). En kısası alınır, çünkü kesinti yalnız denk geldiği yinelemeyi uzatır.
    - **Bu kural CB'nin denenmesini garanti etmez.** Hız biliniyorsa taranan her durumda her CB en az 4 yineleme alır. Yavaşlama yeni başlamışken veya gerçek hız bilinenden yavaşken bazı CB'ler başlamadan kalır (yukarıdaki tablo).
    - *MAC'in gördüğü:* `NotDecoded` CB'si olan TB, `CrcEntry{Present, tb_ok = false, deadline_hit = true}` ile bildirilir (4.1); k* için yukarıdaki sınır geçerlidir. L2 olağan HARQ yeniden iletimini verir: aynı NDI, sıradaki RV, `new_data = false`. Yumuşak tampon ve çözülmüş CB'ler korunduğundan sonraki iletim yalnız eksik CB'leri çözer; yük o iletimde küçülür.
-6. **Çözücü:** 5.3 çevrimleri üretim çözücüsü için üst sınırdır. Yol: min1/min2/işaret olarak sıkıştırılmış kontrol mesajı, satır derecesine göre açılmış döngü, yineleme başına CRC ile erken durdurma.
+6. **Çözücü:** 5.3 çevrimleri üretim çözücüsü için üst sınırdır. Yol: sıkıştırılmamış kontrol mesajı (4.1, "Kontrol düğümü"), satır derecesine göre açılmış döngü, yineleme başına CRC ile erken durdurma.
 
 **Atama algoritması ve kuyruk arayüzü** (`WorkerPool`; yeri `src/common`, `platform.md` 4.3). İş gönderen tek thread `l1-ul`'dur.
 
@@ -1109,10 +1140,12 @@ struct LdpcCostModel {                 // çekirdek sınıfı (P, E) başına bi
 - **Ölçüm:** `open` içinde, işçi thread'leri kendi CPU'larında ve önceliklerindeyken. 2 BG · 51 Z_c · 6 nokta; nokta başına 2 ısınma ve 16 tekrar, ortanca; erken durdurma kapalı, sabit tohumlu rastgele LLR. Tüm işçiler her noktayı aynı anda ölçer (bariyerle), böylece paylaşılan L2'nin etkisi değere girer. Sınıfın değeri, o sınıftaki işçilerin en büyüğüdür. Süre ≈ 0,31 s (hesap: E çekirdeği, 1,5 GHz, vektör sayısıyla orantılı).
 - Süre `ticks()` ile ölçülür, sabit frekansla (`WorkerSpec.khz`) çevrime çevrilir.
 - **Sapması** (5.3): satır + kenar modelinde en büyük hata Z_c ≥ 192'de P %1,7, E %4,1; Z_c = 96'da P %4,3, E %6,5. Ortalama her durumda ≤ %2,2. Yalnız kenar sayısıyla en büyük hata P'de %3,3, E'de %7,2 olurdu. Kalan fark r_i ile kapanır.
-- BG1, Z_c = 384 köşelerinden biri 5.3 tablosunu %20'den çok aşarsa açılış `warn` üretir: 40 MHz ağır yük 8 yinelemeyle sığmaz ("gereken çözücü hızı", yukarıda).
+- BG1, Z_c = 384 köşelerinden biri 5.3 tablosunu %20'den çok aşarsa (`CpuLdpcDecoder::slowdown()` > 1,2) `CpuL1::open` `warn` yazar: 40 MHz ağır yük 8 yinelemeyle sığmaz ("gereken çözücü hızı", yukarıda).
 - **NEON ve skaler çekirdekte yöntem, formül ve kod aynıdır;** yalnızca ölçülen köşeler değişir. Tek türlü makinede tek sınıf vardır. `CudaL1` aynı kümeyi kullanır, süre modeli kendisinindir (`orin-nx.md` 4.7).
 
-**Ölçülen hız r_i** (gerçekleşen / modeldeki çevrim). İşçi her CB'nin sonunda x = en kısa yinelemesinin süresi / modeldeki yineleme süresi ([çevrim(8) − çevrim(4)]/4) değerini bulur ve r_i ← max(1, x, r_i − (r_i − x)/16) yazar: yavaşlama ilk CB'de, hızlanma yavaş yansır.
+**Ölçülen hız r_i** (gerçekleşen / modeldeki çevrim). İşçi her CB'nin sonunda x değerini bulur ve r_i ← max(1, x, r_i − (r_i − x)/16) yazar: yavaşlama ilk CB'de, hızlanma yavaş yansır.
+- x = ilk yineleme dışındaki en kısa yinelemenin süresi / modeldeki yineleme süresi ([çevrim(8) − çevrim(4)]/4). İlk yineleme sayılmaz: mesaj çıkarmaz, E'de %14'e kadar kısadır. Üçten az yinelemede biten CB r_i'yi yükseltmez.
+- Böyle bir CB'de x, CB'nin bütün süresi / modeldeki çevrimidir ve r_i'yi yalnız indirebilir: yüksek SNR'de her CB tek yinelemede bitse de geçmiş bir yavaşlama unutulur.
 - En kısa yineleme alınır; kesinti yalnızca denk geldiği yinelemeyi uzattığından ölçümü bozmaz.
 - Zaman damgası, kural 5'in yineleme sınırında zaten aldığı `ticks()`'tir; ek ölçüm yoktur.
 - Kural her işçiye uygulanır; CPU 10 ve 11'de komşu yükünü, tüm işçilerde frekans düşüşünü yansıtır. `ldpc_cycle_ratio{cpu}` metriği bu değerdir (`platform.md` 4.3).
@@ -1182,7 +1215,7 @@ struct QueueCell {                     // iç yapı; n. iş, halkanın n mod 128
 - Atomik kopyalar yayımlandıktan sonra değişmez; bırakılan iş (adım 1) kuyrukta aynı biletle kalır. Çalan onu okurken eleman başkasına geçip yeniden doldurulursa bilet değişmiştir ve CAS başarısız olur; eski b ile iş alınamaz.
 - Başı yalnız sahip yazar ve çalınmış elemanları atlar; çalanlar ipucu olarak okur.
 - "İşçi boş" bilgisini (atama, adım 1) işçi, iş bulamadığı bakışın sonunda kuyruk başıyla birlikte yazar ve CAS'tan önce geri alır. `l1-ul` onu, o biletten sonraki elemanların hepsi boşaltılmışsa (`acquire`) ve sonra yeniden okuduğunda değişmemişse kabul eder: CAS'ın hemen ardından kesilen işçi boş sayılmaz.
-- **Kapanış.** Yıkıcı önce durdurma bayrağını yazar, sonra bekleme sayacını artırır. İşçi her turda sırayla sayacı, bayrağı ve kuyrukları okur; bayrağı gördüğü turda iş bulamazsa ve `pending` = 0 ise çıkar. Böylece gönderilmiş her iş çalışır ve hiçbir işçi uykuda kalmaz. Havuz, işlerinin yazdığı `SerialExecutor` ve `Notifier`'dan önce kapatılır: son işin tamamlanması tüketildiğinde işçi hâlâ `execute` içinde olabilir.
+- **Kapanış.** Çözücü yok edilmeden kabul ettiği her işin `on_done`'ı çalışmış olmalıdır. Havuzun yıkıcısı önce durdurma bayrağını yazar, sonra bekleme sayacını artırır. İşçi her turda sırayla sayacı, bayrağı ve kuyrukları okur; bayrağı gördüğü turda iş bulamazsa ve `pending` = 0 ise çıkar. Böylece gönderilmiş her iş çalışır ve hiçbir işçi uykuda kalmaz. Havuz, işlerinin yazdığı `SerialExecutor` ve `Notifier`'dan önce kapatılır: son işin tamamlanması tüketildiğinde işçi hâlâ `execute` içinde olabilir.
 - Taslağı, bırakma kuralı ve atomik kopyalarla birlikte, 5 işçi ve rastgele dağıtılmış 600 000 işle denendi: her iş tam bir kez çalıştı, ThreadSanitizer uyarı vermedi (`g++ -std=c++20 -fsanitize=thread`, `setarch -R`). `cbs_left` `complete_one`'dan sonra eksiltilince aynı denemede 6 kez, geri verilip yeniden kullanılan işin sayacına yazıldı.
 - Derinlik 128: en kötü durumda bir UL slotunda `kMaxPusch` 8 · `kMaxCb` 16 = 128 CB. `submit` yer bulamazsa `false` döner; TB çözülmeden `deadline_hit = true` ile bildirilir.
 
@@ -1317,7 +1350,7 @@ struct L1Control {                     // l1_ctl
 - `new_data = false` iken `tb_size_bytes`, `ldpc_base_graph` veya `tbs_lbrm_bytes` kayıtla uyuşmazsa `InvalidPdu`, `NotProcessed`; kayıt değişmez.
 - `tb_ul` boşsa `pusch.state = Present`, `tb_ok = false` ve `PoolExhausted`. LLR'ler korunduğundan L2 RV sırasını sürdürür.
 - **Etkin satır kümesi kayıttadır** (4.1). LLR'ler tampona yazıldığı anda o iletimin satırları kümeye eklenir; `tb_ul` boş olsa veya çözme süre sınırında kesilse de. Yeni kayıtta küme yalnız o iletimin satırlarıdır. DTX, `Late` ve `NotProcessed`'da LLR yazılmadığından küme değişmez. `LdpcJob.active_rows` gönderimde bu değerin kopyasıdır.
-- **Ayırma:** kayıt arama tablosundan hemen çıkar, aynı (RNTI, harq_id) yeni kayıt açabilir. `LdpcJob.cancel` konur; başlamamış CB'ler atlanır, süren CB yineleme sınırında bırakılır (CPU'da ≤ 37 µs; hesap: 438 bin çevrim / 8 / 1,5 GHz; her arka uçta ≤ 300 µs, 4.1). Arka uç bloka yazarken bellek bırakılmaz: tamamlanma gelince `l1-ul`, `CrcEntry`'yi (`NotProcessed`, `tb_ok = false`) yazar, `RxData` üretmez, sonra bloku ve tamponu bırakır.
+- **Ayırma:** kayıt arama tablosundan hemen çıkar, aynı (RNTI, harq_id) yeni kayıt açabilir. `LdpcJob.cancel` konur; başlamamış CB'ler atlanır, süren CB yineleme sınırında bırakılır (CPU'da ≤ 27 µs (hesap: 40 bin çevrim / 1,5 GHz); her arka uçta ≤ 300 µs, 4.1). Arka uç bloka yazarken bellek bırakılmaz: tamamlanma gelince `l1-ul`, `CrcEntry`'yi (`NotProcessed`, `tb_ok = false`) yazar, `RxData` üretmez, sonra bloku ve tamponu bırakır.
 
 ### 6.2 Mesajlar
 
@@ -1997,6 +2030,7 @@ Aynı aşamadaki işler ayrı dizinlere yazar.
 | LLR üretimi | Testte tam log-MAP + toplam-çarpım çözücü, 8 yineleme | BLER = 10⁻²'de kayıp: 16QAM R ≈ 0,33 ve 64QAM R ≈ 0,43'te ≤ 0,15 dB, öbürlerinde ≤ 0,1 dB |
 | LDPC çözme | Sionna kod sözcükleri + AWGN; `/tests/reference` BP | BLER = 10⁻²'de, aynı yineleme sayısındaki BP'ye kayıp ≤ 0,3 dB; altı kodun her biri ayrı (aşağıda, "LDPC kaybı") |
 | Polar çözme | `/tests/reference` SC eğrileri | BLER = 10⁻²'de SC'ye kazanç, kayan noktalı SCL L = 8'inkinin en çok 0,2 dB altında; altı kodun her biri ayrı (aşağıda, "SCL kazancı") |
+| PUSCH kanal kestirimi ve eşitleme | Aynı slotları kanalı bilerek alan alıcı | Kanalı bilen alıcıya kayıp (LLR'lerin karşılıklı bilgisi): ≥ 20 PRB'de AWGN ve TDLA30 ≤ 0,15 dB (−3…0 dB'de AWGN ≤ 0,2; 30 dB'de TDLA30 ≤ 0,25), TDLB100-400 (SNR ≤ 10 dB) ve TDLC300-100 (SNR ≤ 20 dB) ≤ 0,45; 1–4 PRB ≤ 0,8, TDLC300'de 1–2 PRB ve SNR ≥ 20 dB'de ≤ 1,8. QPSK, −4 dB'de ±1 µs zamanlama hatasının eklediği kayıp ≥ 10 PRB'de ≤ 0,1, 4–9 PRB'de ≤ 0,2, 1–2 PRB'de ≤ 0,25 dB; 10 dB ve üstünde ≤ 0,05 dB (ölçülen değerler 3.3'te, "Gecikmelerin ortası") |
 | PUSCH alma | Sionna PUSCH vericisi; OAI nrUE | 8.4 |
 | PUCCH F0, F2 | OAI nrUE | 8.4 |
 | PUCCH F1 | Telefon; OAI `nr_pucchsim` | 8.4 |
@@ -2019,18 +2053,17 @@ Aynı aşamadaki işler ayrı dizinlere yazar.
 
 **LDPC kaybı** (karar). Kayıp = BLER 10⁻²'de çözücümüzün SNR'si − BP referansının SNR'si. İkisi aynı sayıda yineleme yapar: bizim 8 yinelememiz BP'nin 8 yinelemesiyle karşılaştırılır. BP eğrileri `tests/vectors/decoders/ldpc_bler.vec`'tedir (AWGN, QPSK). Sınır, altı kodun her birinde ayrı ayrı ≤ 0,3 dB'dir; ortalama alınmaz.
 
-| Kod (`ldpc_bler.vec`) | BG, Z_c | K' / E | R | Sabit ofsetin kaybı (ön ölçüm) |
-|---|---|---|---|---|
-| `a9_4_rate_0p93` | 1, 384 | 8448 / 9128 | 0,93 | 0,07 dB |
-| `a4_12` | 1, 320 | 6352 / 9792 | 0,65 | 0,15 dB |
-| `a1_5` | 1, 208 | 4376 / 14688 | 0,30 | 0,25 dB |
-| `tbs984_rate_0p46` | 2, 104 | 1000 / 2200 | 0,45 | 0,19 dB |
-| `tbs96_rate_0p21` | 2, 20 | 112 / 528 | 0,21 | 0,27 dB |
-| `a3_12` | 2, 288 | 2808 / 14688 | 0,19 | **0,42 dB** |
+| Kod (`ldpc_bler.vec`) | BG, Z_c | K' / E | R | Sabit ofsetin kaybı (ön ölçüm) | Çözücünün kaybı (`phy_ldpc_loss_test`) |
+|---|---|---|---|---|---|
+| `a9_4_rate_0p93` | 1, 384 | 8448 / 9128 | 0,93 | 0,07 dB | 0,07 dB |
+| `a4_12` | 1, 320 | 6352 / 9792 | 0,65 | 0,15 dB | −0,02 dB |
+| `a1_5` | 1, 208 | 4376 / 14688 | 0,30 | 0,25 dB | 0,04 dB |
+| `tbs984_rate_0p46` | 2, 104 | 1000 / 2200 | 0,45 | 0,19 dB | 0,06 dB |
+| `tbs96_rate_0p21` | 2, 20 | 112 / 528 | 0,21 | 0,27 dB | 0,11 dB |
+| `a3_12` | 2, 288 | 2808 / 14688 | 0,19 | **0,42 dB** | 0,12 dB |
 
 - Ön ölçüm: T3 denetiminin Python denemesi (betik depoda değil); `int8` katmanlı ofset min-sum, LLR ölçeği 4, β = 2 (0,5 LLR), 8 yineleme, SNR başına Z_c ≥ 200'de 400, altında 3000 blok. β = 1 altı kodun hepsinde daha kötüdür (0,13–0,52 dB).
-- Sabit ofset, BG2'nin düşük hızında (R < 0,25) sınırı aşabildiği için P6, ofseti orana ve modülasyona göre seçmeyi denemek zorundadır.
-- `a3_12` bununla da 0,3 dB'yi tutmazsa yalnız bu kod için ≤ 0,5 dB kabul edilir; koşulu, aynı kodu kullanan G-FR1-A3-12'nin [104] sınırının 8.4'teki payla (≥ 0,5 dB) tutmasıdır.
+- `a3_12` istisnası gerekmedi: altı kodun hepsinde sınır 0,3 dB'dir.
 
 `L1` satırları adımlı kipte koşar (6.5): test halkaları doldurur, `step` çağırır, çıktıyı okur. Geç DL mesajı `step`'ten sonra yazılan mesajdır; süre sınırı, saat `step`'ten önce ileri alınarak sınanır.
 
@@ -2123,11 +2156,11 @@ Donanımla duyarlılık: [104] 7.2.2 REFSENS (30 kHz, 20–40 MHz, G-FR1-A1-5, v
 - Doğrulanamadı: Üç yerin V17.11.0 metni; PDF'te görünmüyor, V15.8.0'daki aynı maddelerden alındı: PDCCH karıştırma c_init'i (7.3.2.3), `dedicated` VRB→PRB eşlemesinin demet boyları (7.3.1.6), CSI-RS eşleme formülü (7.4.1.5.3).
 - Doğrulanamadı: Sionna referans vektörlerinin kökeni; depoda belirtilmiyor.
 - Doğrulanamadı: SCF 222 alan adları ve değer aralıkları; yalnızca [FAPI-M] ve [FAPI-S] üzerinden incelendi.
-- Doğrulanamadı: Taslak LDPC çekirdeğinin BP'ye göre kaybı; 5.3 yalnızca AWGN + BPSK'de, yineleme sayıları arası farkı ölçer. 256QAM ve sönümlemeli kanalda ölçülmedi.
+- Doğrulanamadı: LDPC çözücüsünün sönümlemeli kanalda BP'ye göre kaybı; AWGN'de QPSK–256QAM ile ölçüldü (4.1, 8.2).
 - Doğrulanamadı: 5.4'teki UL çözme süreleri. Çevrimler ölçüldü; 2,1 / 1,5 GHz süreleri, kesintiler ve atama zaman adımlı hesaptır. Sabitlenmiş frekansta, yalıtılmış CPU'larda, RT öncelikleriyle ve DL yüküyle birlikte ölçülmedi.
 - Doğrulanamadı: Ortak planın (5.4) yalıtılmış CPU 0'daki süresi ve gerçek iş çalmayla sapması; denetim süresi taslakla, sapma hesapla bulundu.
 - Doğrulanamadı: Ölçülen hız oranının (5.4, r_i) gerçek yük değişiminde yakınsaması; 5.4'te "hız biliniyor" denen payların tümü oranın yakınsadığı durumun hesabıdır.
-- Doğrulanamadı: Maliyet modelinin (5.4) Z_c'si 32'nin katı olmayan değerlerde ve NEON'da sapması; taslak çekirdek yalnız Z_c = 96, 192, 384'te ölçüldü.
+- Doğrulanamadı: Maliyet modelinin (5.4) NEON'da sapması. x86'da üretim çözücüsüyle, 32'nin katı olmayanlar dahil 9 Z_c'de ölçüldü: P'de en çok %2,4, E'de %4,3, ortalama ≤ %1,5.
 - Doğrulanamadı: CPU 4–5'teki USB ve örnek dönüştürme yükünün CPU 6–7 LDPC çevrimine etkisi; gerçek radyo akışıyla ölçülmedi.
 - Doğrulanamadı: 6.4'teki DL bitiş anları; hedef sürelerle yapılan hesaptır, MAC ve DL L1 kodu yokken ölçülemez.
 - Doğrulanamadı: `CudaL1`'in ve NEON çekirdeklerinin 6.5'teki süre sözleşmesini tuttuğu; bu belgedeki hiçbir süre onlara ait değildir (`orin-nx.md`).
