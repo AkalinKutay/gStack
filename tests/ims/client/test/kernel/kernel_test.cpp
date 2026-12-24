@@ -4,7 +4,6 @@
 #include <fcntl.h>
 #include <fmt/format.h>
 #include <gtest/gtest.h>
-#include <sched.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -603,6 +602,23 @@ TEST_F(KernelTest, ASignalLeavesNothingBehind) {
   }
 }
 
+std::string own_path() {
+  std::array<char, PATH_MAX> path{};
+  const ssize_t size = readlink("/proc/self/exe", path.data(), path.size());
+  return {path.data(), size > 0 ? static_cast<size_t>(size) : 0};
+}
+
+// Runs as a program of its own: unshare(CLONE_NEWUSER) fails in a process with several threads, and
+// under TSan a forked child has a second one.
+constexpr std::string_view kUseForeignNetwork = "--use-foreign-network";
+int use_foreign_network() {
+  XfrmDatabase xfrm(kUe, kPcscf);
+  const Result<void> opened = xfrm.open();
+  if (opened) return 1;
+  std::puts(opened.error().message.c_str());
+  return xfrm.guard(20000) ? 1 : 0;
+}
+
 // In a namespace that the program's user namespace does not own it touches nothing. The machine's
 // own namespace looks the same from "unshare -Ur".
 TEST_F(KernelTest, TheProgramRefusesANetworkThatIsNotItsOwn) {
@@ -615,16 +631,11 @@ TEST_F(KernelTest, TheProgramRefusesANetworkThatIsNotItsOwn) {
   EXPECT_EQ(run("ip xfrm policy"), "");
   std::remove(file.c_str());
 
-  // The library itself refuses as well, whoever uses it. In a child, because there is no way back.
-  const pid_t child = fork();
-  if (child == 0) {
-    XfrmDatabase xfrm(kUe, kPcscf);
-    const bool refused = unshare(CLONE_NEWUSER) == 0 && !xfrm.open() && !xfrm.guard(20000);
-    _exit(refused ? 0 : 1);
-  }
-  int status = 0;
-  waitpid(child, &status, 0);
-  EXPECT_EQ(status, 0);
+  // The library itself refuses as well, whoever uses it.
+  const std::string library = run(fmt::format("unshare -Ur {} {}", own_path(), kUseForeignNetwork));
+  EXPECT_NE(library.find("IPsec needs a network namespace of its own"), std::string::npos)
+      << library;
+  EXPECT_EQ(run("ip xfrm policy"), "");
 }
 
 TEST_F(KernelTest, TheProgramReportsAFailedScenario) {
@@ -643,10 +654,11 @@ TEST_F(KernelTest, TheProgramReportsAFailedScenario) {
 
 int main(int argc, char** argv) {
   constexpr std::string_view kInside = "--inside-unshare";
+  using namespace gstack::ims_client;
   std::vector<std::string> arguments(argv + 1, argv + argc);
+  if (!arguments.empty() && arguments.front() == kUseForeignNetwork) return use_foreign_network();
   if (!arguments.empty() && arguments.front() == kInside) {
     // The tests flush XFRM: as root in the machine's own namespace that would end its VPNs.
-    using namespace gstack::ims_client;
     if (const auto isolated = require_isolation(read_network_namespace()); !isolated) {
       std::fputs((isolated.error().message + "\n").c_str(), stderr);
       return 1;
@@ -654,9 +666,7 @@ int main(int argc, char** argv) {
     testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
   }
-  std::array<char, PATH_MAX> self{};
-  if (readlink("/proc/self/exe", self.data(), self.size() - 1) < 0) return 1;
-  arguments.insert(arguments.begin(), {"unshare", "-Urn", "--", self.data(), std::string(kInside)});
+  arguments.insert(arguments.begin(), {"unshare", "-Urn", "--", own_path(), std::string(kInside)});
   std::vector<char*> command;
   command.reserve(arguments.size() + 1);
   for (std::string& argument : arguments) command.push_back(argument.data());
