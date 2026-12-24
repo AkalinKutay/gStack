@@ -46,10 +46,10 @@ struct NoiseTables {
 };
 
 struct ChannelKernels {
-  // sum += x * f
-  void (*add_scaled)(const Block& x, const Factor& f, BlockSum& sum) noexcept;
+  // sum += x * f for kBlockSamples samples x, which need no alignment
+  void (*add_scaled)(const cs16* x, const Factor& f, BlockSum& sum) noexcept;
   // sum += x * (f * turn), each product rounded
-  void (*add_turning)(const Block& x, const Factor& f, const Block& turn, BlockSum& sum) noexcept;
+  void (*add_turning)(const cs16* x, const Factor& f, const Block& turn, BlockSum& sum) noexcept;
   // sum += (radius * angle) * 2^-shift for the next kBlockSamples random numbers
   void (*add_noise)(const RandomState& random, const NoiseTables& tables, int shift,
                     BlockSum& sum) noexcept;

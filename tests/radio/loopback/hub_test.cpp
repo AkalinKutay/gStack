@@ -742,16 +742,6 @@ TEST(Hub, LimitsTheSumOfAllLinks) {
   EXPECT_FALSE(ChannelPort::attach(hub, 0));
 }
 
-TEST(Hub, RejectsFadingWithoutItsModule) {
-#if !GSTACK_RADIO_FADING
-  const std::shared_ptr<ChannelHub> hub = make_hub(2);
-  ChannelLink link;
-  link.tdl_profile = 1;
-  hub->set_link(0, 1, link);
-  EXPECT_FALSE(ChannelPort::attach(hub, 0));
-#endif
-}
-
 TEST(Hub, NoiseOfAllLinksAddsUp) {
   const std::shared_ptr<ChannelHub> hub = make_hub(3);
   ChannelLink link;

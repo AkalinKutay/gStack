@@ -74,6 +74,20 @@ class TwoTaps final : public Fading {
   std::array<uint32_t, 2> delays_ = {0, 100};
 };
 
+// In no order, and as long as a filter can be.
+class LongFilter final : public Fading {
+ public:
+  std::span<const uint32_t> tap_delays() const noexcept override { return delays_; }
+  void gains(SampleTime /*t*/, std::span<cs16> out) const noexcept override {
+    out[0] = {0, 4096};
+    out[1] = {2048, 0};
+    out[2] = {-1024, 0};
+  }
+
+ private:
+  std::array<uint32_t, 3> delays_ = {kMaxTapDelay, 0, 1001};
+};
+
 // --- Same bytes everywhere -------------------------------------------------------------------
 
 // Values of reference.py, which computes the same signal with Python integers.
@@ -222,7 +236,10 @@ class KernelTest : public testing::Test {
 
 TEST_F(KernelTest, ProductsAreTheSame) {
   for (int round = 0; round < kRounds; ++round) {
-    const Block x = samples(32'767), turn = samples(11'585);  // on or inside of the unit circle
+    const Block signal = samples(32'767), turn = samples(11'585);  // on or inside the unit circle
+    std::array<cs16, kBlockSamples + 1> shifted{};
+    cs16* const x = &shifted[round % 2 == 0 ? 0 : 1];  // no alignment is needed
+    std::copy(signal.begin(), signal.end(), x);
     const Factor f = factor();
     BlockSum a = sums(), b = a;
     tested_.add_scaled(x, f, a);
@@ -649,6 +666,27 @@ TEST(Channel, FadingIsAFilterThatChangesPerBlock) {
     const cf64 expected = 0.5 * x(t, 10) + cf64(0, t < 640 ? 1 : -2) * x(t, 110);
     ASSERT_LE(std::abs(expected.real() - received[t].i), 0.51) << t;
     ASSERT_LE(std::abs(expected.imag() - received[t].q), 0.51) << t;
+  }
+}
+
+TEST(Channel, LongFiltersReadAllOfTheSignalTheyNeed) {
+  const std::vector<cs16> sent = white_samples(6000, 8000, 9);
+  SampleRing ring;
+  ring.put(0, sent);
+  for (const uint32_t delay : {0U, 1U, 63U}) {  // the start of the filter within a block
+    ChannelLink link;
+    link.delay_samples = delay;
+    const LinkPath path(link, kRate, 1, std::make_unique<LongFilter>());
+    const std::vector<cs16> received = pass(ring, 6000, &path, NoiseSource(), 0, 11'000);
+    const auto x = [&](size_t t, size_t late) {
+      return t < late || t - late >= sent.size() ? cf64(0) : to_double(sent[t - late]);
+    };
+    for (size_t t = 0; t < received.size(); ++t) {
+      const cf64 expected = 0.5 * x(t, delay) - 0.25 * x(t, delay + 1001) +
+                            cf64(0, 1) * x(t, delay + size_t{kMaxTapDelay});
+      ASSERT_LE(std::abs(expected.real() - received[t].i), 0.51) << t;
+      ASSERT_LE(std::abs(expected.imag() - received[t].q), 0.51) << t;
+    }
   }
 }
 

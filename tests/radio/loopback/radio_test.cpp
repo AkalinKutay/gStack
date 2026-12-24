@@ -821,8 +821,8 @@ TEST(RealtimeRadioEvents, SlotThatFindsNoRoomInTheRingIsLate) {
         *radio,
         full_slot(n * kSlowSlot, std::span(x).subspan(part * kSlowSlot, kSlowSlot), continues));
   };
-  for (;;) {  // a sender that slips in between two reads tries again
-    int64_t n = 0;
+  int64_t n = 0;
+  for (;; n += 3) {  // a sender that slips in between two reads tries again, with later slots
     while (slow.mono_at(n * kSlowSlot) < monotonic_ns() + 100'000'000) ++n;
     static_cast<void>(events_of(*radio));
     ASSERT_EQ(send(n, 0, true), TxStatus::ok);
@@ -831,7 +831,7 @@ TEST(RealtimeRadioEvents, SlotThatFindsNoRoomInTheRingIsLate) {
     std::atomic<bool> done{false};
     std::atomic<uint32_t> reads{0};
     std::thread reader([&] {
-      std::vector<cs16> samples(ChannelPort::kMaxSamples);
+      std::vector<cs16> samples(16'384);
       while (!done) {
         static_cast<void>(slow.receive(oldest, samples));
         ++reads;

@@ -210,6 +210,12 @@ LinkPath::LinkPath(const ChannelLink& link, uint32_t sample_rate_hz, uint64_t ke
     turn_[k] = {static_cast<int16_t>(round_shift(turn.re, kSineBits - kTurnBits)),
                 static_cast<int16_t>(round_shift(turn.im, kSineBits - kTurnBits))};
   }
+  if (fading_ != nullptr) {
+    const std::span<const uint32_t> delays = fading_->tap_delays();
+    GSTACK_ASSERT(!delays.empty() && delays.size() <= kMaxFadingTaps);
+    longest_tap_ = *std::max_element(delays.begin(), delays.end());
+    GSTACK_ASSERT(longest_tap_ <= kMaxTapDelay);
+  }
 }
 
 LinkPath::LinkPath(LinkPath&&) noexcept = default;
@@ -265,35 +271,55 @@ void LinkPath::erase(SampleTime sent_at, Block& x) const noexcept {
   }
 }
 
+// What was sent from sent_at on; false: nothing, x unchanged.
+bool LinkPath::load(const SampleRing& sent, SampleTime end, SampleTime sent_at,
+                    Block& x) const noexcept {
+  if (!sent.copy(sent_at, end, x)) return false;
+  if (erase_threshold_ != 0) erase(sent_at, x);
+  return true;
+}
+
+void LinkPath::add_product(const cs16* x, const Phasor& p, BlockSum& sum) const noexcept {
+  const Factor factor = to_factor(p.re, p.im);
+  if (phase_step_ == 0) {
+    channel_kernels().add_scaled(x, factor, sum);
+  } else {
+    channel_kernels().add_turning(x, factor, turn_, sum);
+  }
+}
+
 void LinkPath::add(const SampleRing& sent, SampleTime end, SampleTime t,
                    BlockSum& sum) const noexcept {
-  const auto add_tap = [&](uint32_t tap_delay, auto&& phasor) {
-    const SampleTime sent_at = t - delay_samples_ - tap_delay;
-    Block x;
-    if (!sent.copy(sent_at, end, x)) return;
-    if (erase_threshold_ != 0) erase(sent_at, x);
-    const Phasor p = phasor();
-    const Factor factor = to_factor(p.re, p.im);
-    if (phase_step_ == 0) {
-      channel_kernels().add_scaled(x, factor, sum);
-    } else {
-      channel_kernels().add_turning(x, factor, turn_, sum);
-    }
-  };
+  const SampleTime direct = t - delay_samples_;
   if (fading_ == nullptr) {
-    add_tap(0, [&] { return phasor_at(t); });
+    Block x;
+    if (load(sent, end, direct, x)) add_product(x.data(), phasor_at(t), sum);
     return;
   }
+
+  // The taps read overlapping parts of the signal, so all of it is copied once. It begins at a
+  // block of the ring, which is then copied in one piece.
+  const SampleTime begin = floor_div(direct - longest_tap_, kBlock) * kBlock;
+  const auto length = static_cast<size_t>(direct + kBlock - begin);
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): written below as far as it is read
+  alignas(kCacheLine) std::array<cs16, kMaxTapDelay + 2 * kBlockSamples> window;
+  bool silent = true;
+  for (size_t at = 0; at < length; at += kBlockSamples) {
+    Block x{};
+    if (load(sent, end, begin + static_cast<SampleTime>(at), x)) silent = false;
+    std::memcpy(&window[at], x.data(), sizeof(x));
+  }
+  if (silent) return;
+
   const std::span<const uint32_t> delays = fading_->tap_delays();
   std::array<cs16, kMaxFadingTaps> gains{};
   fading_->gains(t, std::span(gains).first(delays.size()));
   const Phasor flat = phasor_at(t);
   for (size_t tap = 0; tap < delays.size(); ++tap) {
-    add_tap(delays[tap], [&]() -> Phasor {
-      const int64_t re = gains[tap].i, im = gains[tap].q;
-      return {round_shift(flat.re * re - flat.im * im, kFadingBits),
-              round_shift(flat.re * im + flat.im * re, kFadingBits)};
-    });
+    const int64_t re = gains[tap].i, im = gains[tap].q;
+    const Phasor p = {round_shift(flat.re * re - flat.im * im, kFadingBits),
+                      round_shift(flat.re * im + flat.im * re, kFadingBits)};
+    add_product(&window[static_cast<size_t>(direct - begin) - delays[tap]], p, sum);
   }
 }
 

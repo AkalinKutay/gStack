@@ -45,7 +45,7 @@ void add(std::array<int32_t, kBlockSamples>& sum, size_t k, __m256i v) noexcept 
   store(&sum[k], _mm256_add_epi32(load(&sum[k]), v));
 }
 
-void add_scaled(const Block& x, const Factor& f, BlockSum& sum) noexcept {
+void add_scaled(const cs16* x, const Factor& f, BlockSum& sum) noexcept {
   const Rounding round(f.shift);
   const FactorPairs factor = pairs_of(_mm256_set1_epi32(f.re), _mm256_set1_epi32(f.im));
   for (size_t k = 0; k < kBlockSamples; k += kStep) {
@@ -55,7 +55,7 @@ void add_scaled(const Block& x, const Factor& f, BlockSum& sum) noexcept {
   }
 }
 
-void add_turning(const Block& x, const Factor& f, const Block& turn, BlockSum& sum) noexcept {
+void add_turning(const cs16* x, const Factor& f, const Block& turn, BlockSum& sum) noexcept {
   const Rounding round(f.shift), round_turn(kTurnBits);
   const FactorPairs start = pairs_of(_mm256_set1_epi32(f.re), _mm256_set1_epi32(f.im));
   for (size_t k = 0; k < kBlockSamples; k += kStep) {

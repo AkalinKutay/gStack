@@ -94,7 +94,9 @@ class LinkPath {
   };
 
   Phasor phasor_at(SampleTime t) const noexcept;
+  bool load(const SampleRing& sent, SampleTime end, SampleTime sent_at, Block& x) const noexcept;
   void erase(SampleTime sent_at, Block& x) const noexcept;
+  void add_product(const cs16* x, const Phasor& p, BlockSum& sum) const noexcept;
 
   uint32_t delay_samples_;
   int64_t gain_;                          // 2^32 is one
@@ -103,6 +105,7 @@ class LinkPath {
   int64_t erase_samples_;
   Block turn_;  // phase within a block; kTurnBits
   std::unique_ptr<Fading> fading_;
+  uint32_t longest_tap_ = 0;  // samples
 };
 
 // White Gaussian noise of one receiver.

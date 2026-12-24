@@ -138,14 +138,10 @@ void ChannelHub::set_link(uint32_t from, uint32_t to, const ChannelLink& link) n
   const uint64_t pair = (uint64_t{from} * kMaxEndpoints + to) * kPurposes;
   std::unique_ptr<Fading> fading;
   if (link.tdl_profile != 0) {
-#if GSTACK_RADIO_FADING
     Result<std::unique_ptr<Fading>> made = make_fading(
         link.tdl_profile, link.doppler_hz, sample_rate_hz_, splitmix64(seed_, pair + kFading));
     if (!made) return reject(made.error().message);
     fading = std::move(made).value();
-#else
-    return reject("tdl_profile " + std::to_string(link.tdl_profile) + " is not in this build");
-#endif
   }
   LinkPath path(link, sample_rate_hz_, splitmix64(seed_, pair + kErase), std::move(fading));
 

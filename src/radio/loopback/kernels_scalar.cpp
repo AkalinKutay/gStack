@@ -17,7 +17,7 @@ int32_t add_wrapping(int32_t a, int32_t b) noexcept {
   return static_cast<int32_t>(static_cast<uint32_t>(a) + static_cast<uint32_t>(b));
 }
 
-void add_scaled(const Block& x, const Factor& f, BlockSum& sum) noexcept {
+void add_scaled(const cs16* x, const Factor& f, BlockSum& sum) noexcept {
   const int32_t half = half_of(f.shift);
   for (size_t k = 0; k < kBlockSamples; ++k) {
     const int32_t i = x[k].i, q = x[k].q;
@@ -26,7 +26,7 @@ void add_scaled(const Block& x, const Factor& f, BlockSum& sum) noexcept {
   }
 }
 
-void add_turning(const Block& x, const Factor& f, const Block& turn, BlockSum& sum) noexcept {
+void add_turning(const cs16* x, const Factor& f, const Block& turn, BlockSum& sum) noexcept {
   const int32_t half = half_of(f.shift), turn_half = half_of(kTurnBits);
   for (size_t k = 0; k < kBlockSamples; ++k) {
     const int32_t re = (f.re * turn[k].i - f.im * turn[k].q + turn_half) >> kTurnBits;
