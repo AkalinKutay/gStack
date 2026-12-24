@@ -24,6 +24,7 @@
 #include "common/exec/worker_pool.h"
 #include "common/time/slot_clock.h"
 #include "common/types.h"
+#include "tests/bench/iterations.h"
 
 namespace gstack {
 namespace {
@@ -123,7 +124,7 @@ void per_slot(benchmark::State& state, Before before, Part part, After after) {
     after(*core);
     state.SetIterationTime(static_cast<double>(arch::ticks_to_ns(end - start)) * 1e-9);
   }
-  state.SetItemsProcessed(static_cast<int64_t>(state.iterations()) * 14);
+  state.SetItemsProcessed(bench::iterations(state) * 14);
 }
 
 const std::vector<PoolTask>& slot_of_tasks() {

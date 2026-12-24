@@ -32,12 +32,11 @@ class NoSink final : public IN3Sink {
 
 struct Link {
   Link() {
-    static const bool ready = [] {
+    [[maybe_unused]] static const bool ready = [] {
       enter_network();
       set_up_network();
       return true;
     }();
-    benchmark::DoNotOptimize(ready);
     upf = std::make_unique<Peer>();
     port = std::move(make_n3_port({.local_address = ip(kGnb)}, *packets, *large, sink)).value();
     if (!port->add_tunnel(kUe, 5, {.peer = ip(kUpf), .teid = 1}, kDlTeid)) {

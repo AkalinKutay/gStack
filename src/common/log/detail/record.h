@@ -3,13 +3,14 @@
 // How a message travels from GSTACK_LOG to the log thread: the caller copies the arguments as they
 // are, the log thread formats them with the function that the macro stored for its place.
 
-#include <fmt/format.h>
+#include <fmt/core.h>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -32,7 +33,7 @@ struct Site {
   Module module;
   Level level;
   std::string_view format;
-  void (*append)(const Record&, fmt::memory_buffer&);  // the formatted message
+  std::string (*text)(const Record&);  // the formatted message
 };
 
 inline constexpr uint32_t kNoSlot = UINT32_MAX;
@@ -80,7 +81,7 @@ class Message {
   // give it back in a constant expression.
   static constexpr Site site(Module module, Level level, std::string_view format,
                              fmt::format_string<Wire<Args>...> /*checked*/) noexcept {
-    return {module, level, format, &append};
+    return {module, level, format, &text};
   }
 
   GSTACK_RT static void write(const Site& site, const Args&... args) noexcept {
@@ -135,15 +136,15 @@ class Message {
     }
   };
 
-  static void append(const Record& record, fmt::memory_buffer& out) {
+  // vformat() is in the fmt library. vformat_to() of fmt 9 would compile the whole formatter into
+  // every file that logs, and g++ 13 reports an array-bounds error in its floating-point part.
+  static std::string text(const Record& record) {
     [[maybe_unused]] Reader reader{record.payload.data()};
     // Braces: the elements are read in this order.
     const std::tuple<Wire<Args>...> values{reader.template get<Wire<Args>>()...};
     const fmt::string_view format(record.site->format.data(), record.site->format.size());
-    std::apply(
-        [&](const auto&... value) {
-          fmt::vformat_to(fmt::appender(out), format, fmt::make_format_args(value...));
-        },
+    return std::apply(
+        [&](const auto&... value) { return fmt::vformat(format, fmt::make_format_args(value...)); },
         values);
   }
 };

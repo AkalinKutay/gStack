@@ -1,5 +1,6 @@
 #include "common/log/log.h"
 
+#include <fmt/core.h>
 #include <pthread.h>
 #include <unistd.h>
 
@@ -7,6 +8,7 @@
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <charconv>
 #include <ctime>
 #include <exception>
 #include <iterator>
@@ -103,10 +105,19 @@ int64_t clock_ns(clockid_t clock) noexcept {
   return int64_t{now.tv_sec} * kNsPerSecond + now.tv_nsec;
 }
 
+// What to_chars() needs for any uint32_t or line number
+using Digits = std::array<char, 11>;
+
+template <class T>
+std::string_view decimal(T value, Digits& digits) noexcept {
+  const char* const end = std::to_chars(digits.data(), digits.data() + digits.size(), value).ptr;
+  return {digits.data(), static_cast<size_t>(end - digits.data())};
+}
+
 // Writes the fixed part of a line: "2026-12-23T11:40:22.123456 [slot 512.7] [PHY] [W] ".
 class LineFormat {
  public:
-  void prefix(int64_t unix_ns, uint32_t slot, Module module, Level level, fmt::memory_buffer& out) {
+  void prefix(int64_t unix_ns, uint32_t slot, Module module, Level level, std::string& out) {
     constexpr std::array<std::string_view, detail::kModules> kModuleNames = {
         "COMMON", "RADIO", "PHY", "MAC", "RLC", "PDCP", "RRC", "NGAP", "GNB", "CORE"};
     constexpr std::string_view kLevelNames = "TDIWEF";
@@ -118,16 +129,20 @@ class LineFormat {
       std::strftime(date_.data(), date_.size(), "%Y-%m-%dT%H:%M:%S", &local);
       second_ = second;
     }
-    const auto end = fmt::appender(out);
-    fmt::format_to(end, "{}.{:06}", date_.data(), unix_ns % kNsPerSecond / 1000);
+    Digits digits;
+    const std::string_view micros =
+        decimal(static_cast<uint32_t>(unix_ns % kNsPerSecond / 1000), digits);
+    out.append(date_.data()).append(1, '.').append(6 - micros.size(), '0').append(micros);
+    out.append(" [slot ");
     if (slot == kNoSlot) {
-      fmt::format_to(end, " [slot -]");
+      out.push_back('-');
     } else {
       const SlotPoint point = slot_point(slot);
-      fmt::format_to(end, " [slot {}.{}]", point.sfn, point.slot);
+      out.append(decimal(point.sfn, digits)).push_back('.');
+      out.append(decimal(point.slot, digits));
     }
-    fmt::format_to(end, " [{}] [{}] ", kModuleNames[static_cast<size_t>(module)],
-                   kLevelNames[static_cast<size_t>(level)]);
+    out.append("] [").append(kModuleNames[static_cast<size_t>(module)]).append("] [");
+    out.append(1, kLevelNames[static_cast<size_t>(level)]).append("] ");
   }
 
  private:
@@ -136,11 +151,12 @@ class LineFormat {
 };
 
 // A text from outside must not be able to add lines of its own.
-void append_one_line(std::string_view text, fmt::memory_buffer& out) {
+void append_one_line(std::string_view text, std::string& out) {
+  constexpr std::string_view kHex = "0123456789abcdef";
   for (const char c : text) {
     const auto code = static_cast<unsigned char>(c);
     if (code < 0x20 || code == 0x7f) {
-      fmt::format_to(fmt::appender(out), "\\x{:02x}", code);
+      out.append("\\x").append(1, kHex[code >> 4]).append(1, kHex[code & 15]);
     } else {
       out.push_back(c);
     }
@@ -208,7 +224,7 @@ class LogThread {
   void pass(bool last);
   void collect();
   void write_until(uint64_t end_ticks);
-  void format(const Record& record);
+  static std::string message(const Record& record);
   void note_losses();
   void write_line(uint64_t ticks, uint32_t slot, Module module, Level level, std::string_view text);
   void write_fatal_line(const FatalError& error);
@@ -221,7 +237,7 @@ class LogThread {
   std::vector<Source> sources_;
   std::vector<Record> records_;  // collected, not yet written
   std::vector<Text> texts_;
-  fmt::memory_buffer message_, line_;
+  std::string line_;
   uint64_t now_ticks_ = 0;  // the same moment on both clocks
   int64_t now_ns_ = 0;
 
@@ -301,9 +317,8 @@ void LogThread::write_until(uint64_t end_ticks) {
     const bool have_record = record != records_.end() && record->ticks < end_ticks;
     const bool have_text = text != texts_.end() && text->ticks < end_ticks;
     if (have_record && (!have_text || record->ticks <= text->ticks)) {
-      format(*record);
       write_line(record->ticks, record->slot, record->site->module, record->site->level,
-                 {message_.data(), message_.size()});
+                 message(*record));
       ++record;
     } else if (have_text) {
       write_line(text->ticks, text->slot, text->module, text->level, text->text);
@@ -318,16 +333,12 @@ void LogThread::write_until(uint64_t end_ticks) {
 
 // The format string is checked while compiling, but a width or precision that is an argument is
 // not. One bad message must not end the process.
-void LogThread::format(const Record& record) {
-  message_.clear();
+std::string LogThread::message(const Record& record) {
   try {
-    record.site->append(record, message_);
+    return record.site->text(record);
   } catch (const std::exception& e) {
-    message_.clear();
-    fmt::format_to(fmt::appender(message_),
-                   "log message without its arguments error=\"{}\" "
-                   "format=\"{}\"",
-                   e.what(), record.site->format);
+    return fmt::format("log message without its arguments error=\"{}\" format=\"{}\"", e.what(),
+                       record.site->format);
   }
 }
 
@@ -336,11 +347,9 @@ void LogThread::note_losses() {
   for (const Source& source : sources_) {
     const uint64_t lost = source.ring->lost.load(std::memory_order_relaxed);
     if (lost != source.ring->lost_noted) {
-      message_.clear();
-      fmt::format_to(fmt::appender(message_), "log messages dropped thread={} count={}",
-                     source.ring->name, lost - source.ring->lost_noted);
       write_line(now_ticks_, kNoSlot, Module::common, Level::warn,
-                 {message_.data(), message_.size()});
+                 fmt::format("log messages dropped thread={} count={}", source.ring->name,
+                             lost - source.ring->lost_noted));
       source.ring->lost_noted = lost;
     }
   }
@@ -355,20 +364,18 @@ void LogThread::write_line(uint64_t ticks, uint32_t slot, Module module, Level l
   append_one_line(text, line_);
   line_.push_back('\n');
   if (!config_.path.empty()) {
-    file_.append({line_.data(), line_.size()});
+    file_.append(line_);
   }
   if (config_.console) {
-    console_.append({line_.data(), line_.size()});
+    console_.append(line_);
   }
 }
 
 void LogThread::write_fatal_line(const FatalError& error) {
-  message_.clear();
-  fmt::format_to(fmt::appender(message_), "fatal thread={} at={}:{} what={}", error.thread.data(),
-                 error.file, error.line, error.what);
   config_.console = false;  // on_fatal() has written it to stderr
   write_line(error.ticks, error.slot, Module::common, Level::fatal,
-             {message_.data(), message_.size()});
+             fmt::format("fatal thread={} at={}:{} what={}", error.thread.data(), error.file,
+                         error.line, error.what));
   if (!config_.path.empty()) {
     file_.flush();
     file_.sync();
@@ -403,10 +410,15 @@ void on_fatal(const char* file, int line, const char* what) noexcept {
   const rt::RtExemption exemption;  // the real-time rules end with the process
   // First, and always: whatever is broken may break the log thread as well, and the heap.
   std::array<char, 1024> text{};
-  char* const end =
-      fmt::format_to_n(text.data(), text.size() - 1, "{}:{}: fatal: {}", file, line, what).out;
-  *end = '\n';
-  detail::write_stderr({text.data(), static_cast<size_t>(end - text.data()) + 1});
+  size_t size = 0;
+  Digits digits;
+  for (const std::string_view part :
+       {std::string_view(file), std::string_view(":"), decimal(line, digits),
+        std::string_view(": fatal: "), std::string_view(what)}) {
+    size += part.copy(text.data() + size, text.size() - 1 - size);
+  }
+  text[size++] = '\n';
+  detail::write_stderr({text.data(), size});
 
   // seq_cst, together with the next load: see shutdown().
   if (fatal_entered.exchange(true, std::memory_order_seq_cst)) {

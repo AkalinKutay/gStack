@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <regex>
 #include <sstream>
@@ -425,6 +426,10 @@ bool log_many(const std::string& path) {
   return true;
 }
 
+std::ptrdiff_t open_descriptors() {
+  return std::distance(fs::directory_iterator("/proc/self/fd"), fs::directory_iterator());
+}
+
 class UnreadConsoleTest : public LogTest, public testing::WithParamInterface<Reader> {
  protected:
   void SetUp() override {
@@ -437,6 +442,7 @@ INSTANTIATE_TEST_SUITE_P(Readers, UnreadConsoleTest, kReaders, reader_name);
 // As with a terminal after Ctrl-S: the file goes on, and the end does not wait.
 TEST_P(UnreadConsoleTest, StopsNeitherTheFileNorShutdown) {
   RedirectedStderr console(GetParam());
+  const std::ptrdiff_t descriptors = open_descriptors();
   ASSERT_TRUE(init(config_, named("log")));
   EXPECT_TRUE(log_many(config_.path));
   // Whoever shares stderr must not notice.
@@ -448,6 +454,7 @@ TEST_P(UnreadConsoleTest, StopsNeitherTheFileNorShutdown) {
   });
   for (int i = 0; i < 1000 && !ended.load(); ++i) usleep(10'000);
   EXPECT_TRUE(ended.load()) << "shutdown() waits for the reader";
+  EXPECT_EQ(open_descriptors(), descriptors);
   console.close_reader();  // ends such a wait
   ending.join();
   EXPECT_EQ(read_lines(config_.path).size(), size_t{kMany});
@@ -758,8 +765,9 @@ TEST_F(LogFatalDeathTest, SeveralThreadsFail) {
 // The failure is in the log thread itself: it must not wait for itself.
 TEST_F(LogFatalDeathTest, LogThreadFails) {
   static constexpr detail::Site kSite{Module::gnb, Level::info, "",
-                                      [](const detail::Record&, fmt::memory_buffer&) {
+                                      [](const detail::Record&) -> std::string {
                                         GSTACK_ASSERT(false && "while formatting");
+                                        return {};
                                       }};
   testing::internal::CaptureStdout();
   EXPECT_EXIT(

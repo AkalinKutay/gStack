@@ -14,7 +14,6 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <iterator>
 #include <string>
 #include <thread>
 #include <utility>
@@ -54,19 +53,21 @@ struct TraceFile {
   std::vector<std::string> names;
   std::vector<FileThread> threads;
 
-  const FileThread* find(const std::string& name) const {
+  // Empty if no thread has this name.
+  std::vector<FileEvent> events_of(const std::string& name) const {
     for (const FileThread& t : threads) {
-      if (t.name == name) return &t;
+      if (t.name == name) return t.events;
     }
-    return nullptr;
+    return {};
   }
 };
 
 class Bytes {
  public:
-  explicit Bytes(const fs::path& path) {
+  explicit Bytes(const fs::path& path) : data_(fs::file_size(path), '\0') {
     std::ifstream file(path, std::ios::binary);
-    data_.assign(std::istreambuf_iterator<char>(file), {});
+    file.read(data_.data(), static_cast<std::streamsize>(data_.size()));
+    EXPECT_TRUE(file.good()) << path;
   }
   template <class T>
   T get() {
@@ -285,8 +286,9 @@ TEST_F(TraceTest, TriggerFromRealTimePathAndSignalHandler) {
   sigaction(SIGUSR1, &old, nullptr);
   const TraceFile first = parse(files().at(0));
   EXPECT_EQ(first.reason, "dl_slot_missed");
-  ASSERT_NE(first.find("ran-slot"), nullptr);
-  EXPECT_EQ(first.find("ran-slot")->events.at(0).slot, 5U);
+  const std::vector<FileEvent> events = first.events_of("ran-slot");
+  ASSERT_FALSE(events.empty());
+  EXPECT_EQ(events[0].slot, 5U);
   EXPECT_EQ(parse(files().at(1)).reason, "signal");
 }
 

@@ -121,8 +121,8 @@ class N3 : public testing::Test {
     ASSERT_TRUE(made) << made.error().message;
     port = std::move(made).value();
   }
-  void open_with_tunnel() {
-    open();
+  void open_with_tunnel(const N3Options& options = {}) {
+    open(options);
     ASSERT_TRUE(add(kUe, kSession, kUlTeid, kDlTeid));
   }
   bool add(UeKey ue, PduSessionId session, uint32_t ul_teid, uint32_t dl_teid,
@@ -955,7 +955,8 @@ class N3Log : public N3Path {
     }
     return lines;
   }
-  // What the kernel gives a plain socket that asks for so much
+  // What the kernel gives a plain socket that asks for so much. A port that asks for this gets it,
+  // whatever net.core.rmem_max is, and has nothing to log.
   int granted(int bytes) const {
     int value = 0;
     socklen_t size = sizeof(value);
@@ -969,12 +970,12 @@ class N3Log : public N3Path {
 };
 
 TEST_F(N3Log, WarnsOfAReceiveBufferThatIsTooSmall) {
-  constexpr int kTooMuch = 1'000'000'000;
+  constexpr int kTooMuch = INT_MAX;  // the kernel stops at INT_MAX / 2 even if rmem_max is higher
   const int most = granted(kTooMuch);
-  ASSERT_LT(most, kTooMuch) << "net.core.rmem_max";
+  ASSERT_LT(most, kTooMuch);
   open({.receive_buffer_bytes = kTooMuch});
   EXPECT_EQ(finish(), Lines{"[slot -] [GNB] [W] n3: receive buffer of " + std::to_string(most) +
-                            " bytes instead of 1000000000, see net.core.rmem_max"});
+                            " bytes instead of 2147483647, see net.core.rmem_max"});
 }
 
 TEST_F(N3Log, SaysNothingOfAReceiveBufferThatIsLargeEnough) {
@@ -983,7 +984,7 @@ TEST_F(N3Log, SaysNothingOfAReceiveBufferThatIsLargeEnough) {
 }
 
 TEST_F(N3Log, WritesOneLineASecondAboutExtensionHeaders) {
-  open_with_tunnel();
+  open_with_tunnel({.receive_buffer_bytes = granted(1'250'000)});
   const auto send_both = [&](uint8_t extension) {
     for (int i = 0; i < 2; ++i) {
       upf.send(Bytes{0x34, 0xFF, 0, 8} + be32(kDlTeid) + Bytes{0, 0, 0, extension, 1, 0, 0, 0});
