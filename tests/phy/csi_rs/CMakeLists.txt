@@ -1,0 +1,2 @@
+gstack_add_test(phy_csi_rs_test DEPS gstack_phy)
+gstack_add_bench(phy_csi_rs_bench DEPS gstack_phy)
