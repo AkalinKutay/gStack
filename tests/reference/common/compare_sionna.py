@@ -5,8 +5,8 @@
     compare_sionna.py --sionna DIR --record   also write sionna_evidence.json
 
 Without --sionna the tree is $GSTACK_PEERS_DIR/src/sionna, where scripts/test/peers/fetch_peers.sh
-puts the pinned commit. Without a tree nothing is compared: the script says so and exits with 77,
-which ctest reports as skipped.
+puts the pinned commit. Without both nothing is compared: the script says so and exits with 77,
+which ctest reports as skipped. A tree that does not exist is a failure.
 
 Only data files are read; Sionna itself is neither imported nor needed. sionna_evidence.json holds
 the commit, the SHA-256 of the files and the number of equal items of the last recorded run. A later
@@ -212,10 +212,12 @@ def main():
     tree = arguments.sionna
     if tree is None and os.environ.get("GSTACK_PEERS_DIR"):
         tree = pathlib.Path(os.environ["GSTACK_PEERS_DIR"], "src", "sionna")
-        tree = tree if tree.is_dir() else None
     if tree is None:
-        print("SKIPPED: no Sionna source tree (--sionna DIR or GSTACK_PEERS_DIR), nothing compared")
+        print("SKIPPED: neither --sionna DIR nor GSTACK_PEERS_DIR, nothing compared")
         return SKIPPED
+    if not tree.is_dir():
+        print(f"FAILED: no Sionna source tree {tree}")
+        return 1
 
     results = run(tree)
     failed = [name for name, result in results.items()

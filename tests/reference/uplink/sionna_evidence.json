@@ -1,0 +1,17 @@
+{
+  "source": "https://github.com/NVlabs/sionna",
+  "commit": "e68f1b6bb891e72da4e1d5051030abc21e39364b",
+  "files": "test/unit/nr/pusch_test_configs",
+  "file_count": 83,
+  "sha256": "ece597b719d0e1e72d59326bf70588aea8bd2bee155868f93d76f09f554d77ff",
+  "comparisons": {
+    "data_elements": {
+      "items": 83,
+      "equal": 83
+    },
+    "single_layer_grids": {
+      "items": 4,
+      "equal": 4
+    }
+  }
+}

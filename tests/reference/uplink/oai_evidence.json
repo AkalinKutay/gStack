@@ -1,0 +1,65 @@
+{
+  "source": "https://gitlab.eurecom.fr/oai/openairinterface5g.git",
+  "commit": "c5d3ed26ded26cf8ac46e47dc6d9afc807c6dc93",
+  "comparisons": {
+    "pucch_format_0": {
+      "vectors": 61,
+      "equal": 61,
+      "not_compared": {}
+    },
+    "pucch_format_1": {
+      "vectors": 78,
+      "equal": 78,
+      "not_compared": {}
+    },
+    "pucch_format_2": {
+      "vectors": 16,
+      "equal": 16,
+      "not_compared": {
+        "Polar code on 1 or 2 resource blocks": 1,
+        "Polar code on two symbols": 5,
+        "more than 64 UCI bits": 1
+      }
+    },
+    "pucch_format_2_coding": {
+      "vectors": 21,
+      "equal": 21,
+      "not_compared": {
+        "Polar code with N = 32": 1,
+        "more than 64 UCI bits": 1
+      }
+    },
+    "pusch": {
+      "vectors": 33,
+      "equal": 33,
+      "not_compared": {
+        "frequency hopping": 2,
+        "scattered resource blocks": 1
+      }
+    },
+    "pusch_uci": {
+      "vectors": 29,
+      "equal": 29,
+      "not_compared": {
+        "frequency hopping": 9,
+        "elements: last E mod 8 bits of a Polar code": 5,
+        "elements: placeholders of 1 or 2 CSI bits": 11
+      }
+    },
+    "uci_mapping": {
+      "vectors": 372,
+      "equal": 372,
+      "not_compared": {
+        "no element left for UL-SCH": 6,
+        "frequency hopping": 135,
+        "more than 1024 coded UCI bits": 19,
+        "elements: last E mod 8 bits of a Polar code": 69
+      }
+    },
+    "prach": {
+      "vectors": 11,
+      "equal": 11,
+      "not_compared": {}
+    }
+  }
+}

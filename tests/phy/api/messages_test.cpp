@@ -121,6 +121,31 @@ TEST(Codes, MeanTheSameInTheVectors) {
   }
 }
 
+// phy.md 6.3: the PRACH counts in CRBs, so a BWP that does not start at the carrier is no special
+// case. first_subcarrier counts from the carrier center.
+TEST(Prach, IsPlacedByCommonResourceBlocks) {
+  const auto file = vectors::VectorFile::open("uplink/prach.vec");
+  int away_from_carrier_start = 0;
+  for (const auto& c : file.cases()) {
+    if (c.name().starts_with("occasions/")) {
+      continue;
+    }
+    const int64_t bwp_start = c["bwp_start"].integer();
+    const int64_t carrier_start = c["offset_to_carrier"].integer();
+    PrachConfig config{};
+    config.freq_start_crb = static_cast<uint16_t>(bwp_start + c["freq_start_rb"].integer());
+    PrachPdu pdu{};
+    pdu.fd_occasion = static_cast<uint8_t>(c["fd_occasion"].integer());
+    constexpr int64_t kRbs = 12, kBar = 2;  // TS 38.211 V17.11.0 Table 6.3.3.2-1, 139 and 30 kHz
+    const int64_t first_rb = config.freq_start_crb + kRbs * pdu.fd_occasion - carrier_start;
+    EXPECT_EQ(12 * first_rb + kBar - 6 * c["carrier_n_rb"].integer(),
+              c["first_subcarrier"].integer())
+        << c.name();
+    away_from_carrier_start += bwp_start != carrier_start ? 1 : 0;
+  }
+  EXPECT_GT(away_from_carrier_start, 0);
+}
+
 // The largest elements, full to the last list entry, arrive unchanged.
 TEST(Rings, CarryFullRequests) {
   UlTtiRequest request;
