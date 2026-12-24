@@ -234,11 +234,12 @@ class IN3Port {
   GSTACK_RT virtual bool add_tunnel(UeKey, PduSessionId, const GtpTunnel& ul,
                                     uint32_t dl_teid) noexcept = 0;
   GSTACK_RT virtual void remove_tunnel(UeKey, PduSessionId) noexcept = 0;
-  // One batch; returns the number of items. Answers Echo and faulty messages itself.
+  // One batch; returns the number of items. Answers Echo and faulty messages itself, so 0 does not
+  // mean that the socket is empty.
   GSTACK_RT virtual size_t receive(std::span<GtpRxItem> out) noexcept = 0;
   GSTACK_RT virtual void send(std::span<const GtpTxItem>) noexcept = 0;
   GSTACK_RT virtual void tick(uint64_t now_us) noexcept = 0;  // supervision of the paths (7.3)
-  // The socket, for the epoll of ran-up (11).
+  // The socket, for the epoll of ran-up (11), level-triggered because of receive().
   GSTACK_RT virtual int fd() const noexcept = 0;
 };
 
