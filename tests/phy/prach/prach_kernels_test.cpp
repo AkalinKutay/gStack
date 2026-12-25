@@ -88,7 +88,7 @@ TEST_P(PrachKernelPath, AddSamplesIsExact) {
         }
         const AlignedVector<cs16> input = shifted(in, 7 - offset);
         const rt::RtScope scope;
-        GetParam()->add_samples(input.data() + 7 - offset, sum.data() + offset, n);
+        GetParam()->add_samples(input.data() + (7 - offset), sum.data() + offset, n);
       }
       for (size_t i = 0; i < n; ++i) {
         ASSERT_EQ(sum[offset + i],
@@ -112,8 +112,8 @@ TEST_P(PrachKernelPath, MultiplyIsTheComplexProduct) {
       std::vector<cf32> out(offset + n + kMargin, kUntouched);
       {
         const rt::RtScope scope;
-        GetParam()->multiply(first.data() + offset, second.data() + 3 - offset, out.data() + offset,
-                             n);
+        GetParam()->multiply(first.data() + offset, second.data() + (3 - offset),
+                             out.data() + offset, n);
       }
       for (size_t i = 0; i < n; ++i) {
         const cf64 expected = cf64(a[i]) * cf64(b[i]);
