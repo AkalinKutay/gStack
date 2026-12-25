@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "common/sctp/transport.h"
+#include "tests/common/memory_search.h"
 
 namespace gstack {
 namespace {
@@ -820,9 +821,9 @@ struct HalfMessage {
     server = accept(*listener);
     server->set_handler(&at_server);
   }
-  void send_and_give_up() {
+  void send_and_give_up(const Octets& message = pattern(100'000)) {
     constexpr uint32_t kLifetimeMs = 50;
-    EXPECT_TRUE(peer.send(1, htonl(60), pattern(100'000), kLifetimeMs));
+    EXPECT_TRUE(peer.send(1, htonl(60), message, kLifetimeMs));
     server->on_readable();  // the first pieces
     EXPECT_EQ(at_server.streams.size(), 1U);
     usleep(4 * kLifetimeMs * 1000);
@@ -886,6 +887,88 @@ TEST_F(Sctp, FullSendBufferRefusesAndLosesNothing) {
     ASSERT_EQ(pair.at_server.received[i].data, pattern(1000 + i % 100));
   }
   EXPECT_TRUE(pair.run([&] { return pair.client->send(1, kNgapPpid, text("again")); }));
+}
+
+// --- Keys in messages
+
+// The handler reads the message and keeps nothing of it.
+class Reader : public Recorder {
+ public:
+  explicit Reader(const test::HiddenSecret& secret) : secret_(secret) {}
+  void on_message(uint16_t, uint32_t, std::span<const uint8_t>) override {
+    ++messages;
+    EXPECT_GE(secret_.traces(), 1U) << "the search does not find what must be there";
+  }
+  int messages = 0;
+
+ private:
+  const test::HiddenSecret& secret_;
+};
+
+// Calls f with a message that is full of the secret and exists only for that time.
+template <class F>
+void with_message(const test::HiddenSecret& secret, size_t size, F f) {
+  constexpr size_t kSize = test::HiddenSecret::kSize;
+  Octets message(size);
+  for (size_t at = 0; at + kSize <= size; at += kSize) secret.reveal({&message[at], kSize});
+  f(message);
+  test::HiddenSecret::wipe(message);
+}
+
+TEST_F(Sctp, MessageIsGoneAfterTheHandler) {
+  Pair pair;
+  uint8_t seed = 0;
+  for (const size_t size :
+       {size_t{200}, size_t{100'000}}) {  // the longer one makes the buffer grow
+    SCOPED_TRACE(size);
+    const test::HiddenSecret secret(++seed);
+    Reader reader(secret);
+    pair.server->set_handler(&reader);
+    with_message(secret, size, [&](const Octets& message) {
+      ASSERT_TRUE(pair.client->send(1, kNgapPpid, message));
+    });
+    ASSERT_TRUE(pair.run([&] { return reader.messages == 1; }));
+    EXPECT_EQ(secret.traces(), 0U);
+  }
+}
+
+TEST_F(Sctp, HalfAMessageIsGoneWithTheRest) {
+  const test::HiddenSecret secret(3);
+  HalfMessage half(0);
+  with_message(secret, 100'000, [&](const Octets& message) { half.send_and_give_up(message); });
+  EXPECT_GE(secret.traces(), 1U);
+  ASSERT_TRUE(half.peer.send(1, htonl(60), text("next")));
+  ASSERT_TRUE(run_until({half.server.get()}, [&] { return !half.at_server.received.empty(); }));
+  EXPECT_EQ(secret.traces(), 0U);
+}
+
+TEST_F(Sctp, CloseLeavesNothingOfAMessage) {
+  const test::HiddenSecret unread(4), half_read(5);
+  {
+    Pair pair;
+    with_message(unread, 10'000, [&](const Octets& message) {
+      ASSERT_TRUE(pair.client->send(1, kNgapPpid, message));
+    });
+    pollfd polled{pair.server->fd(), POLLIN, 0};
+    ASSERT_EQ(poll(&polled, 1, 5000), 1);
+    pair.server->close();
+    EXPECT_EQ(unread.traces(), 0U);
+  }
+  HalfMessage half(0);
+  with_message(half_read, 100'000, [&](const Octets& message) { half.send_and_give_up(message); });
+  EXPECT_GE(half_read.traces(), 1U);
+  half.server->close();
+  EXPECT_EQ(half_read.traces(), 0U);
+}
+
+TEST_F(Sctp, TooLongAMessageIsGoneWithTheAssociation) {
+  const test::HiddenSecret secret(6);
+  Pair pair;
+  with_message(secret, kSctpMaxMessageBytes + 1, [&](const Octets& message) {
+    ASSERT_TRUE(pair.client->send(1, kNgapPpid, message));
+  });
+  ASSERT_TRUE(pair.run([&] { return pair.at_server.closed != 0; }));
+  EXPECT_EQ(secret.traces(), 0U);
 }
 
 // --- Errors at the start

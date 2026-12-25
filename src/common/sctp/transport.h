@@ -20,7 +20,8 @@ class ISctpHandler {
   // restarted the association (RFC 9260 5.2). It has lost its state, and messages sent before may
   // not have arrived.
   virtual void on_connected(uint16_t streams) = 0;
-  // ppid in host byte order. The octets are valid until the call returns, also after close().
+  // ppid in host byte order. The octets are valid until the call returns, also after close(); then
+  // the transport wipes them.
   virtual void on_message(uint16_t stream, uint32_t ppid, std::span<const uint8_t>) = 0;
   // The association is gone or could not be set up. Last call; not made after close().
   virtual void on_closed() = 0;

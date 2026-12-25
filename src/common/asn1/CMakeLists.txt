@@ -95,6 +95,7 @@ target_include_directories(gstack_asn1_generated SYSTEM PUBLIC ${out_dir}/code/i
 # older users of asn1c need. The path map keeps build paths out of constraint messages.
 target_compile_options(gstack_asn1_generated PRIVATE
   -w -ffile-prefix-map=${out_dir}/code/include/=)
-target_compile_definitions(gstack_asn1_generated PRIVATE ASN1C_NO_UNSUFFIXED_PDU_ALIAS)
+target_compile_definitions(gstack_asn1_generated PRIVATE
+  ASN1C_NO_UNSUFFIXED_PDU_ALIAS ASN_CLEAR_FREED_MEMORY)
 
 gstack_add_module(gstack_asn1 DEPS gstack_asn1_generated)

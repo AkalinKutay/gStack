@@ -49,6 +49,7 @@
 #include <type_traits>
 
 #include "tests/common/asn1/vectors.h"
+#include "tests/common/memory_search.h"
 
 namespace gstack::asn1 {
 namespace {
@@ -552,6 +553,55 @@ TEST(Asn1, PartlyBuiltMessageIsReleased) {
   EXPECT_EQ(request.protocolIEs.list.count, 20);
   EXPECT_EQ(request.protocolIEs.list.array[0]->value.present,
             ngap_NGSetupRequestIEs__value_PR_RANNodeName);
+}
+
+// X.691 11.9: the length in front of an open type or an OCTET STRING, in fragments from 16K on
+Octets with_length(std::span<const uint8_t> contents) {
+  constexpr size_t kFragment = 16384;
+  Octets out;
+  while (contents.size() >= kFragment) {
+    const size_t count = std::min<size_t>(contents.size() / kFragment, 4);
+    out.push_back(static_cast<uint8_t>(0xC0 | count));
+    const auto fragments = contents.first(count * kFragment);
+    out.insert(out.end(), fragments.begin(), fragments.end());
+    contents = contents.subspan(count * kFragment);
+  }
+  if (contents.size() >= 128) out.push_back(static_cast<uint8_t>(0x80 | contents.size() >> 8));
+  out.push_back(static_cast<uint8_t>(contents.size()));
+  out.insert(out.end(), contents.begin(), contents.end());
+  return out;
+}
+
+// K_gNB is in the BIT STRING of the message, in the open type of its IE and in the one of the whole
+// message. With a UE radio capability behind it the latter grows while it is read.
+TEST(Asn1, FreedMemoryHoldsNoKey) {
+  constexpr size_t kHeader = 3, kLength = 2, kKey = gstack::test::HiddenSecret::kSize;
+  const Octets request = vector_octets("initial_context_setup_request");  // ends with the key
+  Octets message(request.begin() + kHeader + kLength, request.end());
+  ++message.at(2);                                // the number of IEs
+  message.insert(message.end(), {0, 117, 0x40});  // UERadioCapability, ignore
+  const Octets capability = with_length(with_length(Octets(40'000)));
+  message.insert(message.end(), capability.begin(), capability.end());
+  Octets longer(request.begin(), request.begin() + kHeader);
+  const Octets contents = with_length(message);
+  longer.insert(longer.end(), contents.begin(), contents.end());
+
+  uint8_t seed = 0;
+  for (Octets octets : {request, longer}) {
+    SCOPED_TRACE(octets.size());
+    const gstack::test::HiddenSecret key(++seed);
+    const auto place =
+        std::search(octets.begin(), octets.end(), request.end() - kKey, request.end());
+    ASSERT_NE(place, octets.end());
+    key.reveal({&*place, kKey});
+    {
+      const auto pdu = decode_aper<ngap_NGAP_PDU_t>(octets, kRejectUnknown);
+      gstack::test::HiddenSecret::wipe(octets);
+      ASSERT_TRUE(pdu) << pdu.error().message;
+      EXPECT_GE(key.traces(), 1U) << "the search does not find what must be there";
+    }
+    EXPECT_EQ(key.traces(), 0U);
+  }
 }
 
 TEST(Asn1, RandomInputNeverSucceedsWithoutMessage) {

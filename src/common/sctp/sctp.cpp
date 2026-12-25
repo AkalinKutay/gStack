@@ -85,6 +85,10 @@ class Transport final : public ISctpTransport {
           unread{};  // not buffer_: the handler may be reading a message in it
       while (::recv(fd_.get(), unread.data(), unread.size(), 0) > 0) {
       }
+      ::explicit_bzero(unread.data(), unread.size());
+    }
+    if (!in_callback_) {
+      forget_message();
     }
     release();
   }
@@ -104,7 +108,7 @@ class Transport final : public ISctpTransport {
   // false: nothing left to read, or on_closed() was called.
   bool read() {
     if (buffer_.size() - used_ < kNotificationBytes) {
-      buffer_.resize(2 * buffer_.size());
+      grow();
     }
     sctp_sndrcvinfo info{};
     int flags = 0;
@@ -127,12 +131,23 @@ class Transport final : public ISctpTransport {
       return lose();
     }
     if ((flags & MSG_EOR) != 0) {
-      const std::span<const uint8_t> message(buffer_.data(), std::exchange(used_, 0));
       in_callback_ = true;
-      handler_->on_message(info.sinfo_stream, ntohl(info.sinfo_ppid), message);
+      handler_->on_message(info.sinfo_stream, ntohl(info.sinfo_ppid), {buffer_.data(), used_});
       in_callback_ = false;
+      forget_message();
     }
     return true;
+  }
+
+  // Messages carry keys (K_gNB in NGAP). The buffer lives as long as the association, so what is in
+  // it must not stay there.
+  void forget_message() noexcept { ::explicit_bzero(buffer_.data(), std::exchange(used_, 0)); }
+
+  void grow() {
+    std::vector<uint8_t> larger(2 * buffer_.size());
+    std::copy_n(buffer_.begin(), used_, larger.begin());
+    ::explicit_bzero(buffer_.data(), used_);
+    buffer_.swap(larger);
   }
 
   bool on_notification(std::span<const uint8_t> notification) {
@@ -149,7 +164,7 @@ class Transport final : public ISctpTransport {
         if (change.sac_state != SCTP_COMM_UP && change.sac_state != SCTP_RESTART) {
           return lose();
         }
-        used_ = 0;  // a restart ends the message that was being received
+        forget_message();  // a restart ends the one that was being received
         streams_ = std::min(change.sac_inbound_streams, change.sac_outbound_streams);
         in_callback_ = true;
         handler_->on_connected(streams_);
@@ -157,7 +172,7 @@ class Transport final : public ISctpTransport {
         return true;
       }
       case SCTP_PARTIAL_DELIVERY_EVENT:  // the rest of the current message will not come
-        used_ = 0;
+        forget_message();
         return true;
       default:
         return true;
@@ -179,6 +194,7 @@ class Transport final : public ISctpTransport {
   }
 
   bool lose() {
+    forget_message();
     release();
     handler_->on_closed();
     return false;

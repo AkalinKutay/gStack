@@ -47,6 +47,10 @@ Decoder errors: UPER SEQUENCE OF with more than 200 elements that are structures
 C++ (asn_system.h): __STDC_VERSION__ is not defined there, and SIZE_MAX was redefined to half its
 value.
 
+Keys (asn_internal.h): INITIAL CONTEXT SETUP REQUEST carries K_gNB. The buffers of the open types
+around it and its BIT STRING went back to the heap with their contents. Only the generated code is
+built with ASN_CLEAR_FREED_MEMORY, the tools of asn1c are not.
+
 --- a/libasn1compiler/asn1c_constraint.c
 +++ b/libasn1compiler/asn1c_constraint.c
 @@ -236,6 +236,10 @@
@@ -106,6 +110,44 @@ value.
          } else if(padding > 7
                    || (padding && (st->buf[st->size - 1] & ((1u << padding) - 1)))) {
              goto done;
+--- a/skeletons/asn_internal.h
++++ b/skeletons/asn_internal.h
+@@ -45,8 +45,35 @@
+ 
+ #define	CALLOC(nmemb, size)	calloc(nmemb, size)
+ #define	MALLOC(size)		malloc(size)
++#ifndef	ASN_CLEAR_FREED_MEMORY
+ #define	REALLOC(oldptr, size)	realloc(oldptr, size)
+ #define	FREEMEM(ptr)		free(ptr)
++#else	/* Messages may hold keys: nothing goes back to the heap uncleared. */
++#include <malloc.h>	/* for malloc_usable_size() */
++#define	REALLOC(oldptr, size)	asn_clear_and_realloc(oldptr, size)
++#define	FREEMEM(ptr)		asn_clear_and_free(ptr)
++
++/* Not inline: next to the malloc() the compiler would take the requested size
++ * for all that may be written. */
++static __attribute__((noinline, unused)) void
++asn_clear_and_free(void *ptr) {
++    if(!ptr) return;
++    explicit_bzero(ptr, malloc_usable_size(ptr));
++    free(ptr);
++}
++
++static __attribute__((noinline, unused)) void *
++asn_clear_and_realloc(void *ptr, size_t size) {
++    size_t old_size = malloc_usable_size(ptr);
++    void *larger = malloc(size);
++
++    if(larger && ptr) {
++        memcpy(larger, ptr, old_size < size ? old_size : size);
++        asn_clear_and_free(ptr);
++    }
++    return larger;
++}
++#endif	/* ASN_CLEAR_FREED_MEMORY */
+ 
+ #define	asn_debug_indent	0
+ #define ASN_DEBUG_INDENT_ADD(i) do{}while(0)
 --- a/skeletons/asn_system.h
 +++ b/skeletons/asn_system.h
 @@ -141,7 +141,7 @@
