@@ -42,7 +42,8 @@ INCLUDES = [
     ("rrc/ue/machine.cpp", "ran/pdcp/srb.h", False),
     ("rrc/ue/machine.cpp", "ran/ngap/codec/codec.h", False),
     ("ngap/proc/setup.cpp", "common/sctp/transport.h", True),
-    ("ngap/proc/setup.cpp", "common/crypto/cipher.h", False),
+    ("ngap/proc/setup.cpp", "common/crypto/cipher.h", True),
+    ("ngap/proc/setup.cpp", "common/gtpu/gtpu.h", False),
     ("ngap/proc/setup.cpp", "ran/rrc/ue/machine.h", False),
 ]
 
