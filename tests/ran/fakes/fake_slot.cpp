@@ -245,6 +245,7 @@ void FakeSlot::prepare(const L2Command& command) {
   check_config_count(ue);
   const UeL2Config& config = take_config(command.ue_config.config);
   return_config(ue.key, std::exchange(ue.prepared, command.ue_config.config));
+  ue.told = false;
   const uint16_t last_epoch = ue.last_epoch;
   std::set<Lcid> kept;
   for (const LogicalChannelConfig& channel : config.channels) {
@@ -278,6 +279,9 @@ void FakeSlot::prepare(const L2Command& command) {
 
 void FakeSlot::activate(Ue& ue) {
   GSTACK_ASSERT(ue.prepared != kNoUeConfig && "ActivateConfig without a prepared configuration");
+  GSTACK_ASSERT((!ue.bare || ue.told) &&
+                "ActivateConfig for a re-established UE that has not got a configuration (6.5)");
+  ue.bare = false;
   return_config(ue.key, std::exchange(ue.active, std::exchange(ue.prepared, kNoUeConfig)));
 }
 
@@ -320,6 +324,7 @@ void FakeSlot::quiesce(Ue& ue, const L2Command& command) {
   }
   GSTACK_ASSERT((tc_rntis_.erase(bearers.rnti) == 1 || expired_.contains(bearers.rnti)) &&
                 "re-establishment for an unknown TC-RNTI");
+  ue.bare = true;
   change_over(ue, bearers);
 }
 
@@ -421,6 +426,7 @@ void FakeSlot::take(const RlcSdu& sdu, std::vector<DlMessage>& to) {
     ++dropped;
     return;
   }
+  ue.told = ue.told || sdu.bearer.lcid == 1;
   if (it->second.dl_open && !ue.failed) {
     reach_ue(it->second, sdu, to);
   } else {

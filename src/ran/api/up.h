@@ -83,15 +83,19 @@ struct UpEvent {
     GtpErrorIndication,
     N3PathFailure
   } type;
+  struct Activity {
+    uint32_t idle_ms;      // since the last data of the UE (6.4)
+    uint32_t active_drbs;  // with data since the report before; bit = DrbId (2.11)
+  };
   uint32_t seq;
   UeKey ue;  // N3PathFailure: kNoUe
   PduSessionId session;
   DrbId drb;
   union {
-    uint16_t epoch;    // Applied: the largest that both directions have reached
-    uint32_t count;    // IntegrityFailure, CountThreshold: COUNT of PDCP
-    uint32_t idle_ms;  // Activity: since the last data; once a second (6.4)
-    IpAddress peer;    // N3PathFailure
+    uint16_t epoch;     // Applied: the largest that both directions have reached
+    uint32_t count;     // IntegrityFailure, CountThreshold: COUNT of PDCP
+    Activity activity;  // once a second
+    IpAddress peer;     // N3PathFailure
   };
 };
 

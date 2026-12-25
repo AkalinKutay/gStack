@@ -38,6 +38,9 @@ class FakeSlot {
     uint16_t last_epoch = 0;
     std::optional<L2Command::Bearers> refresh;  // waits for its Msg3
     bool arriving = false;  // that Msg3 came, but nothing after it yet: the DL is closed
+    // Re-established: the UE has released its configuration, and gets the next one in a message,
+    // which has come since the ReconfigureUe (6.5).
+    bool bare = false, told = false;
     std::optional<L2Event::RlfCause> failed;  // l2.h, RadioLinkFailure; RlcMaxRetx after StopCell
   };
   struct Ccch {

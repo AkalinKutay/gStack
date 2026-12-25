@@ -127,14 +127,21 @@ void FakeSrbPdcp::Entity::deliver() {
     ToySrbPdu pdu = decode_srb_pdu(next->second);
     waiting_.erase(next);
     // Checked now and not on arrival: the sink may have changed the configuration meanwhile.
+    const BufferPtr message = owner_.ran_.buffer(pdu.message);
+    const auto size = static_cast<uint32_t>(pdu.message.size());
     if (pdu.integrity != applied(rx_.integrity, rx_.k_int) ||
         pdu.cipher != applied(rx_.cipher, rx_.k_enc)) {
+      if (unprotected_left_ > 0 && !pdu.integrity && !pdu.cipher &&
+          sink_.on_srb_unprotected(bearer_.ue, bearer_.lcid, BufferView(message, 0, size))) {
+        unprotected_left_ = std::max(unprotected_left_ - 1, 0);
+        ++rx_next_;
+        continue;
+      }
       sink_.on_srb_integrity_failure(bearer_.ue, bearer_.lcid);
       break;
     }
+    unprotected_left_ = 0;
     ++rx_next_;
-    const BufferPtr message = owner_.ran_.buffer(pdu.message);
-    const auto size = static_cast<uint32_t>(pdu.message.size());
     sink_.on_srb_sdu(bearer_.ue, bearer_.lcid, BufferView(message, 0, size));
   }
   delivering_ = false;
@@ -151,6 +158,9 @@ void FakeSrbPdcp::Entity::set_rx_security(const SecurityConfig& config) {
   enter("set_rx_security");
   GSTACK_ASSERT((config.integrity || !config.cipher) && "an SRB is never ciphered alone");
   GSTACK_ASSERT(!refresh_ && "the key changes at the barrier");
+  // From the SecurityModeCommand on (interfaces.h, on_srb_unprotected())
+  const bool is_smc = bearer_.lcid == 1 && !rx_.integrity && config.integrity && !config.cipher;
+  unprotected_left_ = is_smc ? 4 : 0;
   rx_ = config;
 }
 
@@ -172,6 +182,7 @@ void FakeSrbPdcp::Entity::start_epoch(uint16_t epoch, const SecurityConfig& conf
   bearer_.epoch = epoch;
   tx_ = rx_ = config;
   tx_next_ = rx_next_ = 0;
+  unprotected_left_ = 0;
   waiting_.clear();
   refresh_.reset();
 }

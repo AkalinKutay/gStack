@@ -112,6 +112,30 @@ TEST_F(FakeSrbPdcpTest, DropsRepeatedAndForgedMessages) {
   EXPECT_EQ(rrc_.srb_integrity_failures.size(), 2U);
 }
 
+// ISrbSink::on_srb_unprotected(); FakeRrc wants none of them.
+TEST_F(FakeSrbPdcpTest, AsksForUnprotectedMessagesAfterTheSmc) {
+  struct Sink final : ISrbSink {
+    void on_srb_sdu(UeKey, Lcid, const BufferView&) override { ++messages; }
+    void on_srb_integrity_failure(UeKey, Lcid) override { ++failures; }
+    void on_srb_stuck(UeKey, Lcid) override {}
+    bool on_srb_unprotected(UeKey, Lcid, const BufferView&) override {
+      ++unprotected;
+      return true;
+    }
+    int messages = 0, failures = 0, unprotected = 0;
+  } sink;
+  srb_ = nullptr;
+  srb_ = pdcp_.create({.ue = kUe, .lcid = 1, .epoch = 1}, sink);
+  srb_->set_rx_security(security(false, 0xA));
+  receive(ul(0, std::nullopt, std::nullopt));
+  receive(ul(1, std::nullopt, 0xA));
+  EXPECT_EQ(sink.unprotected, 1);
+  EXPECT_EQ(sink.messages, 1);
+  receive(ul(2, std::nullopt, std::nullopt));
+  EXPECT_EQ(sink.unprotected, 1);
+  EXPECT_EQ(sink.failures, 1);
+}
+
 TEST_F(FakeSrbPdcpTest, CountGoesOnWhereTheSnWraps) {
   for (uint32_t i = 0; i < 5000; ++i) {
     EXPECT_EQ(send({1}), i % 4096);

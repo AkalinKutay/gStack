@@ -142,6 +142,9 @@ class IPdcpTx {  // of a DRB
   GSTACK_RT virtual void on_sdu(BufferPtr, uint32_t arrival_us) noexcept = 0;
   // Returns the bytes written to dl_sdu.
   GSTACK_RT virtual size_t pump(uint32_t budget_bytes) noexcept = 0;
+  // The last pump() has ended because a call may only do so much: the next one goes on at once,
+  // whatever this one has returned. false: it takes a status, an SDU or a tick() to get further.
+  GSTACK_RT virtual bool work_left() const noexcept = 0;
   GSTACK_RT virtual void on_status(const RlcStatus&) noexcept = 0;  // Delivered, TxFill, Barrier
   // sn_bits, rlc_am, ROHC and the SDAP headers stay as they are.
   GSTACK_RT virtual void reconfigure(const PdcpConfig&) noexcept = 0;
@@ -250,8 +253,12 @@ class ISrbSink {
  public:
   virtual ~ISrbSink() = default;
   virtual void on_srb_sdu(UeKey, Lcid, const BufferView&) = 0;  // verified RRC message, in order
-  // Also for a SecurityModeFailure: the UE sends it unprotected (TS 38.331 V17.18.0 5.3.4.3).
   virtual void on_srb_integrity_failure(UeKey, Lcid) = 0;
+  // SRB1 only, between the SecurityModeCommand and the first message that is protected: one without
+  // protection, from before the UE had the keys. Its MAC-I is zero (TS 38.323 V17.5.0 6.3.4). true:
+  // a UE may send this one so (TS 38.331 V17.18.0 B.1), and it counts as received. false: an
+  // integrity failure, which is reported next. Must not re-establish the SRB.
+  virtual bool on_srb_unprotected(UeKey, Lcid, const BufferView&) { return false; }
   // The SRB waits for a message that cannot arrive any more: too many wait behind it. Once per
   // epoch.
   virtual void on_srb_stuck(UeKey ue, Lcid lcid) = 0;

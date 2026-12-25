@@ -73,6 +73,7 @@ class FakeSrbPdcp::Entity final : public ISrbPdcp {
   bool delivering_ = false;
   SecurityConfig tx_{}, rx_{};
   uint32_t tx_next_ = 0, rx_next_ = 0;                // COUNT
+  int unprotected_left_ = 0;                          // ISrbSink::on_srb_unprotected()
   std::map<uint32_t, std::vector<uint8_t>> waiting_;  // by COUNT
   std::optional<Refresh> refresh_;
   bool sent_in_refresh_ = false;
