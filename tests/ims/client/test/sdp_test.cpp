@@ -75,6 +75,25 @@ TEST(Sdp, MediaLevelOverridesTheSession) {
   EXPECT_EQ(sdp.value().after_audio[0].port, 6000);
 }
 
+// Found by ims_client_parser_fuzz: the second 105 was written with an empty a=rtpmap line, which
+// took the name from the first one when the text was read again.
+TEST(Sdp, ARepeatedPayloadTypeCountsOnce) {
+  const auto sdp = parse_sdp(
+      "v=0\r\nc=IN IP4 10.46.0.11\r\nm=audio 50000 RTP/AVP 105 0 105\r\n"
+      "a=rtpmap:105 telephone-event/16000\r\na=fmtp:105 0-15\r\n");
+  ASSERT_TRUE(sdp) << sdp.error().message;
+  const std::vector<PayloadType>& types = sdp.value().audio.payload_types;
+  ASSERT_EQ(types.size(), 2U);
+  EXPECT_EQ(types[0].number, 105);
+  EXPECT_EQ(types[0].encoding, "telephone-event/16000");
+  EXPECT_EQ(types[0].fmtp, "0-15");
+  EXPECT_EQ(types[1].number, 0);
+  const std::string written = to_string(sdp.value());
+  const auto again = parse_sdp(written);
+  ASSERT_TRUE(again) << again.error().message;
+  EXPECT_EQ(to_string(again.value()), written);
+}
+
 TEST(Sdp, WritesAnOfferWithPreconditions) {
   SessionDescription sdp;
   sdp.session_id = 7;

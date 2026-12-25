@@ -184,7 +184,11 @@ Result<SessionDescription> parse_sdp(std::string_view text) {
         for (const std::string_view word : std::span(words).subspan(3)) {
           const std::optional<uint8_t> number = parse_number<uint8_t>(word);
           if (!number || *number > 127) return Error{Errc::parse_error, "bad payload type"};
-          sdp.audio.payload_types.push_back({.number = *number});
+          // A repeated number says nothing new, and its attributes could belong to only one entry.
+          std::vector<PayloadType>& types = sdp.audio.payload_types;
+          if (std::ranges::find(types, *number, &PayloadType::number) == types.end()) {
+            types.push_back({.number = *number});
+          }
         }
       } else {
         section = Section::other;
