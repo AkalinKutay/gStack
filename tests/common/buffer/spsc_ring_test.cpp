@@ -13,6 +13,7 @@
 #include <new>
 #include <optional>
 #include <random>
+#include <span>
 #include <thread>
 
 #include "common/rt/guard.h"
@@ -112,6 +113,25 @@ TEST(SpscRing, AllSlotsAreUsable) {
 }
 
 // Messages are StaticVectors with unused elements; types without default constructor are allowed.
+TEST(SpscRing, APeekLeavesTheItem) {
+  SpscRing<uint64_t, 2> ring;
+  uint64_t value = 7;
+  EXPECT_FALSE(ring.try_peek(value));
+  EXPECT_EQ(value, 7U);
+  ASSERT_TRUE(ring.try_push(1));
+  ASSERT_TRUE(ring.try_push(2));
+  for (int i = 0; i < 2; ++i) {
+    ASSERT_TRUE(ring.try_peek(value));
+    EXPECT_EQ(value, 1U);
+  }
+  EXPECT_EQ(ring.free_slots(), 0U);
+  ASSERT_TRUE(ring.try_pop(value));
+  EXPECT_EQ(value, 1U);
+  EXPECT_EQ(ring.free_slots(), 1U);
+  ASSERT_TRUE(ring.try_peek(value));
+  EXPECT_EQ(value, 2U);
+}
+
 TEST(SpscRing, CarriesMessages) {
   struct Message {
     explicit Message(uint32_t id) noexcept : slot(id) {}
@@ -130,6 +150,37 @@ TEST(SpscRing, CarriesMessages) {
   ASSERT_EQ(received.pdus.size(), 2U);
   EXPECT_EQ(received.pdus[0], 11);
   EXPECT_EQ(received.pdus[1], 12);
+}
+
+// The bytes of the ring that hold this octet.
+template <class Ring>
+size_t count_octets(const Ring& ring, std::byte octet) {
+  const std::span<const std::byte> memory = std::as_bytes(std::span(&ring, 1));
+  return static_cast<size_t>(std::count(memory.begin(), memory.end(), octet));
+}
+
+// Keys go through rings; they must not stay there until the slot is used again.
+TEST(SpscRing, AWipedPopLeavesNothingInTheSlot) {
+  using Message = std::array<uint8_t, 150>;
+  constexpr uint8_t kSecret = 0xA5;
+  const auto owned = std::make_unique<SpscRing<Message, 4>>();
+  auto& ring = *owned;
+  Message secret;
+  secret.fill(kSecret);
+  Message received{};
+  EXPECT_FALSE(ring.try_pop_wiped(received));
+  for (int round = 0; round < 10; ++round) {
+    ASSERT_TRUE(ring.try_push(secret));
+    ASSERT_TRUE(ring.try_push(secret));
+    ASSERT_EQ(count_octets(ring, std::byte{kSecret}), 300U);
+    ASSERT_TRUE(ring.try_pop_wiped(received));
+    EXPECT_EQ(received, secret);
+    EXPECT_EQ(count_octets(ring, std::byte{kSecret}), 150U) << "of the message that is still there";
+    ASSERT_TRUE(ring.try_pop_wiped(received));
+    EXPECT_EQ(count_octets(ring, std::byte{kSecret}), 0U);
+    EXPECT_EQ(ring.size(), 0U);
+    EXPECT_EQ(ring.free_slots(), 4U);
+  }
 }
 
 // The producer's index, the consumer's index and the slots start on lines of their own.

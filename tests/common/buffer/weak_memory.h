@@ -150,6 +150,7 @@ class Plain {
   // Interface of a ring slot.
   void write(const T& value) { *this = value; }
   void read(T& value) const { value = *this; }
+  void wipe() { *this = T{}; }
 
  private:
   uint64_t access(detail::Kind kind, uint64_t operand) const {

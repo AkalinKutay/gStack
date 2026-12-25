@@ -42,7 +42,7 @@ struct RingWorld {
 };
 
 // Values arrive complete, in order, once; a full or empty ring never corrupts anything.
-template <size_t N>
+template <size_t N, bool kWiped = false>
 Result ring_is_fifo(const Options& options) {
   constexpr int kAttempts = 5;
   const Program<RingWorld<N>> program{
@@ -58,7 +58,7 @@ Result ring_is_fifo(const Options& options) {
          uint32_t last = 0;
          for (int i = 0; i < kAttempts; ++i) {
            uint32_t value = 0;
-           if (w.ring.try_pop(value)) {
+           if (kWiped ? w.ring.try_pop_wiped(value) : w.ring.try_pop(value)) {
              require(value == last + 1, "value lost, repeated or out of order");
              last = value;
            }
@@ -104,6 +104,40 @@ Result ring_counts_are_promises(const Options& options) {
                                  require(used + w.ring.free_slots() == 2, "counts disagree");
                                  return used;
                                }};
+  return explore(program, options);
+}
+
+struct BufferWorld {
+  Ring<uint32_t, 2> ring;
+  Plain<uint32_t> buffer{0};
+};
+
+// Memory beside the ring that every item stands for (tx_samples, phy.md 6.5): the consumer pops the
+// item after its last look at it, the producer writes to it when that item is gone. With kPopFirst
+// the consumer does it the wrong way round.
+template <bool kPopFirst>
+Result buffer_beside_the_ring(const Options& options) {
+  const Program<BufferWorld> program{
+      {[](BufferWorld& w) {
+         uint32_t next = 1;
+         for (int i = 0; i < 4; ++i) {
+           if (w.ring.free_slots() == 2) {
+             w.buffer = next;
+             require(w.ring.try_push(next++), "ring full");
+           }
+         }
+       },
+       [](BufferWorld& w) {
+         for (int i = 0; i < 3; ++i) {
+           uint32_t value = 0;
+           if (kPopFirst ? w.ring.try_pop(value) : w.ring.try_peek(value)) {
+             require(w.buffer == value, "buffer used again");
+             uint32_t same = 0;
+             require(kPopFirst || (w.ring.try_pop(same) && same == value),
+                     "another item than before");
+           }
+         }
+       }}};
   return explore(program, options);
 }
 
@@ -411,7 +445,9 @@ const std::vector<Scenario>& scenarios() {
   static const std::vector<Scenario> all = {
       {"ring_is_fifo<1>", ring_is_fifo<1>},
       {"ring_is_fifo<2>", ring_is_fifo<2>},
+      {"ring_is_fifo<1>, wiped", ring_is_fifo<1, true>},
       {"ring_counts_are_promises", ring_counts_are_promises},
+      {"buffer_beside_the_ring", buffer_beside_the_ring<false>},
       {"one_producer_wakes", one_producer_wakes},
       {"two_producers_wake", two_producers_wake},
       {"interrupted_waits", interrupted_waits},
@@ -451,6 +487,11 @@ const std::vector<Explored>& baseline() {
 std::string describe(const weak::Site& site) {
   return site.file.substr(site.file.find_last_of('/') + 1) + ":" + std::to_string(site.line) +
          (site.failure_order ? " (failure)" : "");
+}
+
+// Why radio-tx keeps a slot in tx_slot until it is sent.
+TEST(Protocol, ABufferIsReadBeforeItsItemIsPopped) {
+  EXPECT_NE(buffer_beside_the_ring<true>({}).failure, "");
 }
 
 TEST(Protocol, NoExecutionViolatesTheContract) {
