@@ -57,7 +57,8 @@ class IRlcEntity {  // UM or AM
   GSTACK_RT virtual uint32_t discard_expired(uint32_t now_us) noexcept = 0;
   // mode and sn_bits stay as they are.
   GSTACK_RT virtual void reconfigure(const RlcConfig&) noexcept = 0;
-  // Drops every buffer right and starts anew in the epoch (9.5).
+  // Lets go of every SDU and starts anew in the epoch; the buffer rights follow in the next slots
+  // (9.5).
   GSTACK_RT virtual void reestablish(uint16_t epoch) noexcept = 0;
 };
 
@@ -251,6 +252,9 @@ class ISrbSink {
   virtual void on_srb_sdu(UeKey, Lcid, const BufferView&) = 0;  // verified RRC message, in order
   // Also for a SecurityModeFailure: the UE sends it unprotected (TS 38.331 V17.18.0 5.3.4.3).
   virtual void on_srb_integrity_failure(UeKey, Lcid) = 0;
+  // The SRB waits for a message that cannot arrive any more: too many wait behind it. Once per
+  // epoch.
+  virtual void on_srb_stuck(UeKey ue, Lcid lcid) = 0;
 };
 // One for each SRB. The sink may call it back from on_srb_sdu(), but must not destroy it there:
 // more SDUs can follow.

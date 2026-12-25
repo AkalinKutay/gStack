@@ -63,6 +63,7 @@ class FakeRrc final : public IRrc {
   std::vector<UpEvent> up_events;
   std::vector<SrbMessage> srb_sdus;
   std::vector<std::pair<UeKey, Lcid>> srb_integrity_failures;
+  std::vector<std::pair<UeKey, Lcid>> srbs_stuck;
   std::vector<bool> radio, admission;
   // Inside on_srb_sdu(), where RRC changes the security of the bearer.
   std::function<void(UeKey, Lcid, std::span<const uint8_t>)> on_srb;
@@ -76,6 +77,7 @@ class FakeRrc final : public IRrc {
   void set_admission(bool allowed) override;
   void on_srb_sdu(UeKey ue, Lcid lcid, const BufferView& message) override;
   void on_srb_integrity_failure(UeKey ue, Lcid lcid) override;
+  void on_srb_stuck(UeKey ue, Lcid lcid) override;
 
  private:
   std::vector<SessionResult> set_up(Ue& ue, const std::vector<SessionSetup>& sessions);

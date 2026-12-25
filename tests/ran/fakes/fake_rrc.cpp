@@ -284,4 +284,9 @@ void FakeRrc::on_srb_integrity_failure(UeKey ue, Lcid lcid) {
   srb_integrity_failures.emplace_back(ue, lcid);
 }
 
+void FakeRrc::on_srb_stuck(UeKey ue, Lcid lcid) {
+  ran_.record("Rrc.on_srb_stuck");
+  srbs_stuck.emplace_back(ue, lcid);
+}
+
 }  // namespace gstack::ran::fakes

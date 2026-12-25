@@ -182,6 +182,7 @@ class Cp final : public IRrc {
     }
   }
   void on_srb_integrity_failure(UeKey, Lcid) override { ++integrity_failures; }
+  void on_srb_stuck(UeKey, Lcid) override { ADD_FAILURE(); }
 
   std::unique_ptr<ISrbPdcp> make_srb(Lcid lcid, uint16_t epoch) {
     return pdcp_.create({.ue = kUe, .lcid = lcid, .epoch = epoch}, *this);
