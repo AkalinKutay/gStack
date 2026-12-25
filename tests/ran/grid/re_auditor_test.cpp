@@ -35,6 +35,13 @@ phy::PdschPdu pdsch(uint16_t start, uint16_t n_rb) {
   return pdu;
 }
 
+// All REs with CSI-RS in kTrsSlot: TRS in symbols 4 and 8, CQI and CSI-IM in symbol 12
+void reserve_csi_rs(phy::PdschPdu& pdu) {
+  pdu.reserved.push_back(
+      {.start_crb = 0, .n_rb = 106, .symbol_mask = 1U << 4 | 1U << 8, .re_mask = 0x111});
+  pdu.reserved.push_back({.start_crb = 0, .n_rb = 106, .symbol_mask = 1U << 12, .re_mask = 0xF1});
+}
+
 phy::PucchPdu pucch(uint16_t rnti, uint8_t format, uint16_t first, uint16_t second, uint8_t symbol,
                     uint8_t shift, uint16_t harq_bits) {
   phy::PucchPdu pdu{};
@@ -125,10 +132,54 @@ TEST_F(ReAuditorTest, DmrsOnCsiRs) {
   phy::DlSlotRequest request = dl_request(kTrsSlot);
   phy::PdschPdu pdu = pdsch(0, 1);
   pdu.dmrs_symbol_mask = 1U << 4;
-  pdu.reserved.push_back({.start_crb = 0, .n_rb = 106, .symbol_mask = 0xFFFF, .re_mask = 0xFFF});
+  reserve_csi_rs(pdu);
   request.dl_tti.pdsch.push_back(pdu);
   auditor.check(request);
   EXPECT_EQ(auditor.count(), 3U);
+}
+
+TEST_F(ReAuditorTest, ReservedResWithoutCsiRs) {
+  phy::DlSlotRequest request = dl_request(kTrsSlot);
+  request.dl_tti.pdsch.push_back(pdsch(0, 2));
+  phy::PdschPdu& pdu = request.dl_tti.pdsch[0];
+  reserve_csi_rs(pdu);
+  auditor.check(request);
+  EXPECT_EQ(auditor.count(), 0U);
+  // Beside the CSI-RS and in a symbol without them, which here has DMRS; RB 2 is not in the PDSCH.
+  pdu.reserved.push_back({.start_crb = 1, .n_rb = 2, .symbol_mask = 1U << 4, .re_mask = 0x003});
+  auditor.check(request);
+  EXPECT_EQ(auditor.count(), 1U);
+  EXPECT_TRUE(finds("PDSCH 0 reserves an RE without CSI-RS, symbol 4, subcarrier 13"));
+  pdu.reserved[2].symbol_mask = 1U << 11;
+  auditor.check(request);
+  EXPECT_EQ(auditor.count(), 1U + 2);
+  // The same REs in a slot that has no CSI-RS: 3 in each of two symbols, 5 in one, and those two
+  ReAuditor other(cell);
+  request.dl_tti.slot = kPlain;
+  other.check(request);
+  EXPECT_EQ(other.count(), 2U * (3 + 3 + 5) + 2);
+}
+
+// The UE does not leave out the CSI-RS there, so that reserving them does not help.
+TEST_F(ReAuditorTest, CommonRntisAndCsiRs) {
+  const auto count_for = [&](uint16_t rnti, SlotPoint slot) {
+    ReAuditor fresh(cell);
+    phy::DlSlotRequest request = dl_request(slot);
+    phy::PdschPdu pdu = pdsch(0, 10);
+    pdu.rnti = rnti;
+    if (slot == kTrsSlot) reserve_csi_rs(pdu);
+    request.dl_tti.pdsch.push_back(pdu);
+    fresh.check(request);
+    return fresh.count();
+  };
+  // SI, P, and the RA-RNTI of the PRACH in slot 19, symbol 9; the lowest and the highest RA-RNTI
+  for (const int rnti : {0xFFFF, 0xFFFE, 1 + 9 + 14 * 19, 1, 17920}) {
+    EXPECT_EQ(count_for(static_cast<uint16_t>(rnti), kTrsSlot), 1U) << rnti;
+    EXPECT_EQ(count_for(static_cast<uint16_t>(rnti), kPlain), 0U) << rnti;
+  }
+  for (const int rnti : {17921, 0xFFEF}) {  // C-RNTI and TC-RNTI (2.6)
+    EXPECT_EQ(count_for(static_cast<uint16_t>(rnti), kTrsSlot), 0U) << rnti;
+  }
 }
 
 TEST_F(ReAuditorTest, PdschInUlSymbols) {

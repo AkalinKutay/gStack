@@ -118,6 +118,8 @@ class RandomMac {
   void take_uci(const phy::UciEntry& uci, SlotPoint slot);
   void take_data(const phy::RxDataEntry& data);
   void draw_events();
+  // Then no PDSCH for SI-, RA- or P-RNTI: the UE expects data on the REs of the CSI-RS (2.4).
+  bool has_csi_rs() const { return !layout_->csi_rs_in(target_).empty(); }
   void schedule_dl(phy::DlSlotRequest& request);
   void schedule_broadcast(phy::DlSlotRequest& request);
   void schedule_access(phy::DlSlotRequest& request);

@@ -200,6 +200,18 @@ TEST_F(HarqTest, TbOfARemovedUe) {
   EXPECT_EQ(harq->open_records(), 0U);
 }
 
+// The UE lives on, but the process was released before its CRC: nobody may see the TB.
+TEST_F(HarqTest, TbOfAReleasedProcess) {
+  entity().start_ul(2, kDlSlot, kUlSlot, tb_of(50));
+  const uint32_t handle = expect_pusch(2);
+  entity().release_ul(2);
+  EXPECT_EQ(crc(handle, DetState::Present, true).entity, nullptr);
+  phy::RxDataEntry data{};
+  data.handle = handle;
+  EXPECT_EQ(harq->on_rx_data(data).entity, nullptr);
+  EXPECT_EQ(harq->open_records(), 0U);
+}
+
 TEST_F(HarqTest, UciOfARemovedUe) {
   const uint32_t handle = expect_pucch(0, true, true);
   entity().close();
@@ -320,6 +332,22 @@ TEST_F(HarqTest, CsiAloneIsAnEvent) {
   result = uci(expect_pucch(0, false, true), DetState::Present, 0, 0, 4, 0xF000);
   EXPECT_EQ(result.effect.contact, Contact::Heard);
   EXPECT_EQ(result.cqi, 15);
+}
+
+// Whatever the bits are: a UE without the SR sends the CSI one bit earlier.
+TEST_F(HarqTest, CqiBehindAnSrInDoubt) {
+  for (const bool in_doubt : {false, true}) {
+    UlExpectation expectation{};
+    expectation.entity = &entity();
+    expectation.slot = kUlSlot;
+    expectation.sr = expectation.csi = true;
+    expectation.sr_in_doubt = in_doubt;
+    const auto handle = harq->expect(expectation);
+    ASSERT_TRUE(handle.has_value());
+    const UciResult result = uci(*handle, DetState::Present, 0, 1, 4, 0b0111'1000'0000'0000);
+    EXPECT_EQ(result.cqi, 15);
+    EXPECT_EQ(result.cqi_in_doubt, in_doubt);
+  }
 }
 
 // --- Slots that were not on the air ------------------------------------------------------------

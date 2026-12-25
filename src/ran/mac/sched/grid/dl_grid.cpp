@@ -72,9 +72,6 @@ void DlGrid::add_pdsch(SlotPoint slot, const PdschRbs& rbs, const TimeAlloc& tim
 RbMask DlGrid::pdcch_busy(SlotPoint slot, uint8_t n_symbols) const noexcept {
   return busy_in(at(slot), 0, n_symbols);
 }
-bool DlGrid::is_pdcch_free(SlotPoint slot, const RbMask& prbs, uint8_t n_symbols) const noexcept {
-  return !pdcch_busy(slot, n_symbols).intersects(prbs);
-}
 
 void DlGrid::add_pdcch(SlotPoint slot, const RbMask& prbs, uint8_t n_symbols) noexcept {
   take(at(slot), prbs, 0, n_symbols);

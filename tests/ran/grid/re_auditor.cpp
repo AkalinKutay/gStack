@@ -8,6 +8,12 @@ namespace {
 
 constexpr uint32_t kBandRbs = 4;  // ran-protocols.md 2.13: PRB 0-3 and the last four
 
+// SI-RNTI, P-RNTI (TS 38.321 V17.15.0 Table 7.1-1) and the RA-RNTIs of 5.1.3, of which the last one
+// is 1 + 13 + 14 * 79 + 14 * 80 * 7 + 14 * 80 * 8. A C-RNTI is higher (ran-protocols.md 2.6).
+constexpr bool is_common_rnti(uint16_t rnti) {
+  return rnti >= 0xFFFE || (rnti >= 1 && rnti <= 17920);
+}
+
 }  // namespace
 
 ReAuditor::ReAuditor(const CellConfig& cell)
@@ -59,6 +65,12 @@ void ReAuditor::put(Signal signal, uint32_t index, uint32_t symbol, uint32_t sub
            ", subcarrier " + std::to_string(subcarrier));
   }
   present = static_cast<uint16_t>(use);
+}
+
+bool ReAuditor::is_used_by(Signal signal, uint32_t symbol, uint32_t subcarrier) const {
+  return symbol < kSymbols && subcarrier < n_rb_ * kSubcarriers &&
+         res_[size_t{symbol} * n_rb_ * kSubcarriers + subcarrier] / 256U ==
+             static_cast<uint32_t>(signal);
 }
 
 void ReAuditor::put_rb(Signal signal, uint32_t index, uint32_t symbol, uint32_t prb) {
@@ -200,6 +212,7 @@ void ReAuditor::put_csi_rs() {
     }
     ++index;
   }
+  has_csi_rs_ = index != 0;
 }
 
 // TS 38.211 V17.11.0 7.3.2.2
@@ -330,6 +343,11 @@ void ReAuditor::put_pdsch(const phy::PdschPdu& pdu, uint32_t index) {
       report(name + " on an RB that the SSB touches");
     }
   }
+  // Only a PDSCH for a C-RNTI leaves out the CSI-RS (TS 38.211 V17.11.0 7.3.1.5). With the others
+  // the UE expects data there, so reserving the REs does not help.
+  if (has_csi_rs_ && is_common_rnti(pdu.rnti)) {
+    report(name + " for SI-, RA- or P-RNTI in a slot with CSI-RS");
+  }
   for (uint32_t symbol = pdu.start_symbol; symbol < uint32_t{pdu.start_symbol} + pdu.n_symbols;
        ++symbol) {
     const bool is_dmrs = (uint32_t{pdu.dmrs_symbol_mask} >> symbol & 1U) != 0;
@@ -346,6 +364,10 @@ void ReAuditor::put_pdsch(const phy::PdschPdu& pdu, uint32_t index) {
                      (uint32_t{reserved.symbol_mask} >> symbol & 1U) != 0 &&
                      (uint32_t{reserved.re_mask} >> k & 1U) != 0;
             });
+        if (is_reserved && !is_used_by(Signal::CsiRs, symbol, prb * kSubcarriers + k)) {
+          report(name + " reserves an RE without CSI-RS, symbol " + std::to_string(symbol) +
+                 ", subcarrier " + std::to_string(prb * kSubcarriers + k));
+        }
         // Reserved REs take no data, but DMRS cannot move (TS 38.214 V17.16.0 5.1.4).
         if (!is_reserved || is_dmrs) {
           put(Signal::Pdsch, index, symbol, prb * kSubcarriers + k);

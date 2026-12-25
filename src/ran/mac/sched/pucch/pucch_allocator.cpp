@@ -191,6 +191,7 @@ void PucchAllocator::set_ue(UeIndex ue, const UeL2Config& active,
   }
   ues_[index].config = &active;
   ues_[index].has_periodic = true;
+  ues_[index].doubtful_sr = prepared != nullptr ? sr : OccasionPair{};
   ues_[index].doubtful_csi = prepared != nullptr ? csi : OccasionPair{};
   update(index, &Ue::sr, &Slot::sr, sr);
   update(index, &Ue::csi, &Slot::csi, csi);
@@ -210,7 +211,7 @@ void PucchAllocator::remove_ue(UeIndex ue) noexcept {
   release_periodic(ue);
   const auto index = static_cast<size_t>(ue);
   ues_[index].config = nullptr;
-  ues_[index].doubtful_csi = {};
+  ues_[index].doubtful_sr = ues_[index].doubtful_csi = {};
   // The UE will still answer to what it has received, so its places stay taken without a name.
   for_each_slot([&](SlotPoint slot) {
     mark_doubt(slot, index);
@@ -275,6 +276,15 @@ bool PucchAllocator::is_csi_place(SlotPoint slot, size_t ue,
   const UeMasks& masks = at(slot).csi;
   return ((masks[0] & bit_of(ue)) != 0 && ues_[ue].csi[0].shape == shape) ||
          ((masks[1] & bit_of(ue)) != 0 && ues_[ue].csi[1].shape == shape);
+}
+
+// Whether only one of the two configurations has an SR in the slot
+bool PucchAllocator::is_sr_in_doubt(SlotPoint slot, size_t ue) const noexcept {
+  const auto has_sr = [&](const Occasions& sr) {
+    return sr.enabled && is_due(slot, sr.period_slots, sr.offset_slots);
+  };
+  const OccasionPair& pair = ues_[ue].doubtful_sr;
+  return has_sr(pair[0]) != has_sr(pair[1]);
 }
 
 bool PucchAllocator::is_csi_in_doubt(SlotPoint slot, size_t ue) const noexcept {
@@ -515,6 +525,7 @@ PucchAllocator::Uci PucchAllocator::uci_of(SlotPoint slot, size_t ue,
   const Slot& at_slot = at(slot);
   const uint32_t bit = bit_of(ue);
   uci.sr = ((at_slot.sr[0] | at_slot.sr[1]) & bit) != 0;
+  uci.sr_in_doubt = is_sr_in_doubt(slot, ue);
   uci.csi = ((at_slot.csi[0] | at_slot.csi[1]) & bit) != 0;
   const AckPlan* plan = plan_of(slot, ue);
   if (plan == nullptr) {
@@ -594,7 +605,6 @@ void PucchAllocator::build_pusch(SlotPoint ul_slot, phy::UlTtiRequest& request,
       served |= bit_of(owner.index);
       entry.uci = uci_of(ul_slot, owner.index, Channel::Pusch);
       GSTACK_ASSERT((grant.has_dai || entry.uci.harq_bits == 0) && "see UlGrid::pusch_free()");
-      entry.uci.sr = false;  // TS 38.213 V17.14.0 9: not on a PUSCH; the BSR in it says more
       if ((entry.uci.harq_bits != 0 || entry.uci.csi) && grant.rank != PuschGrant::Rank::Msg3) {
         entry.rank = 1;
       }
@@ -609,6 +619,7 @@ void PucchAllocator::build_pusch(SlotPoint ul_slot, phy::UlTtiRequest& request,
 
   for (const Entry& entry : entries) {
     const Uci& uci = entry.uci;
+    // No SR on a PUSCH (TS 38.213 V17.14.0 9): the BSR in it says more.
     const std::optional<uint32_t> handle = harq_.expect({.entity = entry.grant->entity,
                                                          .slot = ul_slot,
                                                          .pusch = true,
@@ -645,6 +656,7 @@ void PucchAllocator::send(SlotPoint ul_slot, HarqEntity& entity, const Uci& uci,
                                                        .harq_id = 0,
                                                        .sr = uci.sr,
                                                        .csi = uci.csi,
+                                                       .sr_in_doubt = uci.sr_in_doubt,
                                                        .harq_bits = uci.harq_bits,
                                                        .acks = uci.acks});
   if (!handle) {

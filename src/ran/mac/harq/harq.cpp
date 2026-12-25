@@ -215,7 +215,8 @@ UciResult Harq::on_uci(const phy::UciEntry& uci) noexcept {
       cqi = cqi << 1 | uint32_t{bit_of(uci, uci.csi1, bit)};
     }
     result.cqi = static_cast<uint8_t>(cqi);
-    result.cqi_in_doubt = std::any_of(expected.acks.begin(), expected.acks.end(), may_be_short);
+    result.cqi_in_doubt = expected.sr_in_doubt ||
+                          std::any_of(expected.acks.begin(), expected.acks.end(), may_be_short);
   }
 
   if (expected.sr) {

@@ -66,7 +66,7 @@ std::optional<CommonPdsch::Plan> CommonPdsch::plan(SlotPoint slot, size_t bytes,
   if (!is_open(slot)) {
     return std::nullopt;
   }
-  const PdschTime time = pdsch_time(layout_, slot, nullptr);
+  const PdschTime time = pdsch_time(layout_, slot);
   return fit(slot, time.alloc, time.field_1_0, bytes, max_tb_bytes);
 }
 
@@ -80,7 +80,7 @@ std::optional<CommonPdsch::Plan> CommonPdsch::plan_repetition(SlotPoint slot,
   if (!is_open(slot)) {
     return std::nullopt;
   }
-  const PdschTime time = pdsch_time(layout_, slot, nullptr);
+  const PdschTime time = pdsch_time(layout_, slot);
   if (data_symbols(time.alloc) != tb.n_data_symbols) {
     return std::nullopt;
   }

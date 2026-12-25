@@ -536,6 +536,44 @@ TEST_P(PucchTest, WhichNackProvesTheDci) {
   EXPECT_TRUE(answer(build(118)).acks[0].given_up);
 }
 
+// The fourth DCI leads to the place of the CSI, where the UE sends without it, too. A NACK there
+// proves nothing: the TB is given up after 8 of them and not after 4.
+TEST_P(PucchTest, NackOnTheCsiPlaceProvesNoDci) {
+  add_ue(0, true);
+  for (int round = 0; round < 8; ++round) {
+    const int start = 40 * round;
+    for (int i = 1; round != 0 && i <= 40; ++i) pucch.advance(slot(start - 40 + i));
+    for (int dl = 0; dl < 3; ++dl) ASSERT_TRUE(send(0, start + dl));  // processes 0, 1, 2
+    if (round == 0) {
+      ASSERT_TRUE(send(0, 3));
+    } else {
+      const auto place = pucch.find_ack(UeIndex{0}, slot(start + 3));
+      ASSERT_TRUE(place.has_value());
+      ASSERT_EQ(place->shape.first_hop_rb, 2);  // E
+      entity(0).repeat_dl(3, slot(start + 3));
+      pucch.add_ack(UeIndex{0}, *place, 3);
+    }
+    const phy::UlTtiRequest request = build(start + 8);
+    ASSERT_EQ(request.pucch.size(), 1U);
+    ASSERT_EQ(request.pucch[0].harq_bits, 4);
+    // Three ACKs, a NACK, a negative SR and CQI 15, which leaves no doubt about the ACKs
+    const phy::Detection present{phy::DetState::Present, 0};
+    phy::UciEntry uci{};
+    uci.handle = request.pucch[0].handle;
+    uci.harq = {0, 4, phy::CrcStatus::NotPresent, present};
+    uci.sr = {4, 1, phy::CrcStatus::NotPresent, present};
+    uci.csi1 = {5, 4, phy::CrcStatus::NotPresent, present};
+    uci.payload[0] = 0b1110'0111;
+    uci.payload[1] = 0b1000'0000;
+    const UciResult result = harq->on_uci(uci);
+    ASSERT_EQ(result.acks.size(), 4U);
+    for (size_t i = 0; i < 3; ++i) EXPECT_TRUE(result.acks[i].ok) << i;
+    EXPECT_EQ(result.acks[3].harq_id, 3);
+    EXPECT_FALSE(result.acks[3].ok);
+    ASSERT_EQ(result.acks[3].given_up, round == 7) << round;
+  }
+}
+
 // --- PUSCH in the slot -------------------------------------------------------------------------
 
 TEST_P(PucchTest, UciGoesOnThePusch) {
@@ -703,6 +741,20 @@ TEST_P(PucchTest, ReleaseAfterTheDciChangesNothing) {
   EXPECT_EQ(pdu.csi1_bits, 4);
 }
 
+// The fourth DCI has given the UE the place of its CSI for the HARQ-ACK. Without the CSI the place
+// stays taken: the UE sends there.
+TEST_P(PucchTest, ReleaseKeepsThePlaceThatADciHasGiven) {
+  add_ue(0, true);
+  for (int dl = 0; dl < 4; ++dl) ASSERT_TRUE(send(0, dl));
+  ASSERT_EQ(last.shape.first_hop_rb, 2);  // E
+  pucch.release_periodic(UeIndex{0});
+  EXPECT_FALSE(grid.is_pucch_free(slot(8), last.shape));
+  const phy::UlTtiRequest request = build(8);
+  ASSERT_EQ(request.pucch.size(), 1U);
+  EXPECT_EQ(request.pucch[0].start_prb, last.shape.first_hop_rb);
+  EXPECT_EQ(request.pucch[0].harq_bits, 4);
+}
+
 // ReconfigureUe and ActivateConfig with the same resources must not touch what goes on.
 TEST_P(PucchTest, SameConfigurationKeepsOccasions) {
   add_ue(0, true);
@@ -729,6 +781,45 @@ TEST_P(PucchTest, PreparedConfigurationIsServed) {
   EXPECT_EQ(build(48 - 40).pucch[0].csi1_bits, 4);
   pucch.set_ue(UeIndex{0}, configs[0], nullptr);
   EXPECT_EQ(build(8).pucch[0].csi1_bits, 0);
+}
+
+// In between the UE has the SR of either one. If only one of them is in the slot, the gNB asks for
+// its bit, and a UE without it sends the CSI one bit earlier: CQI 7 reads as 14.
+TEST_P(PucchTest, CqiWhileTheSrIsInDoubt) {
+  const UeL2Config every_10 = configs[0];
+  UeL2Config every_40 = every_10;
+  every_40.sr.period_slots = 40;
+  UeL2Config in_slot_9 = every_10;
+  in_slot_9.sr.offset_slots = 9;
+  UeL2Config without = every_10;
+  without.sr.enabled = false;
+  entity(0).open(1000, 16, 16, 4);
+  const auto expect = [&](const UeL2Config& active, const UeL2Config* prepared, bool ue_has_sr,
+                          uint8_t cqi, bool in_doubt) {
+    pucch.set_ue(UeIndex{0}, active, prepared);
+    const phy::UlTtiRequest request = build(8);
+    ASSERT_EQ(request.pucch.size(), 1U);
+    const phy::PucchPdu& pdu = request.pucch[0];
+    ASSERT_EQ(pdu.csi1_bits, 4);
+    const phy::Detection present{phy::DetState::Present, 0};
+    phy::UciEntry uci{};
+    uci.handle = pdu.handle;
+    uci.sr = {0, pdu.sr_bits, phy::CrcStatus::NotPresent, present};
+    uci.csi1 = {pdu.sr_bits, pdu.csi1_bits, phy::CrcStatus::NotPresent, present};
+    uci.payload[0] = ue_has_sr ? 0b0011'1000 : 0b0111'0000;  // a negative SR; CQI 7
+    const UciResult result = harq->on_uci(uci);
+    EXPECT_EQ(result.cqi, cqi);
+    EXPECT_EQ(result.cqi_in_doubt, in_doubt);
+  };
+  const UeL2Config copy = every_10;
+  expect(every_10, &copy, true, 7, false);
+  expect(every_10, &every_40, true, 7, false);  // slot 8 has both
+  expect(every_10, &in_slot_9, true, 7, true);
+  expect(every_10, &in_slot_9, false, 14, true);
+  expect(in_slot_9, nullptr, false, 7, false);  // ActivateConfig
+  expect(without, &every_10, false, 14, true);
+  expect(every_10, nullptr, true, 7, false);
+  expect(every_10, &without, false, 14, true);
 }
 
 // Between ReconfigureUe and ActivateConfig nobody knows whether the UE has CSI reports. They decide
@@ -1049,6 +1140,26 @@ TEST_P(PucchTest, Msg4OfAUeThatMayBeConfigured) {
   ASSERT_EQ(with_sr.pucch.size(), 1U);
   EXPECT_EQ(with_sr.pucch[0].rnti, 1000);
   EXPECT_EQ(with_sr.pucch[0].sr_bits, 1);
+}
+
+// Either one of SR and CSI keeps the HARQ-ACK of a repeated Msg4 out of its slot.
+TEST_P(PucchTest, RepeatedMsg4AndASingleOccasion) {
+  const auto finds = [&](int dl_slot) {
+    const rt::RtScope scope;
+    return pucch.find_common_ack(slot(dl_slot), 0, UeIndex{0}).has_value();
+  };
+  configs[0].csi.enabled = false;
+  add_ue(0, true);
+  EXPECT_FALSE(finds(0));   // SR in slot 8
+  EXPECT_TRUE(finds(4));    // slot 9
+  EXPECT_FALSE(finds(10));  // SR in slot 18
+  pucch.remove_ue(UeIndex{0});
+  entity(0).close();
+  configs[0] = make_test_ue(cell, 0);
+  configs[0].sr.enabled = false;
+  add_ue(0, true);
+  EXPECT_FALSE(finds(0));  // CSI in slot 8 of 40
+  EXPECT_TRUE(finds(10));
 }
 
 // --- The request -------------------------------------------------------------------------------

@@ -93,16 +93,13 @@ GSTACK_RT uint8_t find_time_alloc(const StaticVector<TimeAlloc, N>& list,
   return kNoRow;
 }
 
-// The longest PDSCH that a DL slot has room for, and its place in the lists of the DCI formats:
-// CellConfig.pdsch_alloc for 1_0 in the common search space, UeL2Config.pdsch.alloc for 1_1
-// (TS 38.214 V17.16.0 Table 5.1.2.1.1-1). kNoRow: not in the list; no PDSCH if not even in the
-// first one.
+// The longest PDSCH that a DL slot has room for, and its place in CellConfig.pdsch_alloc, the list
+// of DCI 1_0 in the common search space (TS 38.214 V17.16.0 Table 5.1.2.1.1-1). kNoRow: no PDSCH.
+// For DCI 1_1 see find_time_alloc().
 struct PdschTime {
   TimeAlloc alloc;
-  uint8_t field_1_0, field_1_1;
+  uint8_t field_1_0;
 };
-// ue: nullptr if it has no configuration yet
-GSTACK_RT PdschTime pdsch_time(const CellLayout& layout, SlotPoint slot,
-                               const UeL2Config* ue) noexcept;
+GSTACK_RT PdschTime pdsch_time(const CellLayout& layout, SlotPoint slot) noexcept;
 
 }  // namespace gstack::ran

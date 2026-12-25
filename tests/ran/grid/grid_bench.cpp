@@ -99,7 +99,7 @@ class FullLoad {
     if (!repeat && entity.dl_free() != 0) {
       harq_id = static_cast<uint8_t>(std::countr_zero(entity.dl_free()));
     }
-    const PdschTime time = pdsch_time(layout_, target_, &configs_[ue]);
+    const PdschTime time = pdsch_time(layout_, target_);
     const RbRange run = longest_run(dl_.pdsch_free(target_, time.alloc));
     std::optional<PdcchPlace> place;
     for (const uint8_t level : {uint8_t{8}, uint8_t{4}, uint8_t{2}}) {
@@ -110,18 +110,19 @@ class FullLoad {
     const RbRange rb{run.start, std::min<uint16_t>(run.n_rb, 13)};
     const HarqTx tx =
         repeat ? entity.repeat_dl(*harq_id, target_) : entity.start_dl(*harq_id, target_, kTb);
-    const MaybeDci dci = pack_1_1(sizes_[ue].dci_1_1, {.rb = rb,
-                                                       .time_alloc = time.field_1_1,
-                                                       .mcs = 10,
-                                                       .ndi = tx.ndi,
-                                                       .rv = tx.rv,
-                                                       .harq_id = tx.harq_id,
-                                                       .dai = ack->dai,
-                                                       .tpc = 1,
-                                                       .pucch_resource = ack->pucch_resource,
-                                                       .harq_timing = ack->harq_timing,
-                                                       .antenna_ports = 0,
-                                                       .n_scid = 0});
+    const MaybeDci dci = pack_1_1(
+        sizes_[ue].dci_1_1, {.rb = rb,
+                             .time_alloc = find_time_alloc(configs_[ue].pdsch.alloc, time.alloc),
+                             .mcs = 10,
+                             .ndi = tx.ndi,
+                             .rv = tx.rv,
+                             .harq_id = tx.harq_id,
+                             .dai = ack->dai,
+                             .tpc = 1,
+                             .pucch_resource = ack->pucch_resource,
+                             .harq_timing = ack->harq_timing,
+                             .antenna_ports = 0,
+                             .n_scid = 0});
     pucch_.add_ack(index, *ack, tx.harq_id);
     dl_.add_pdsch(target_, {rb, phy::kVrbDedicated, false}, time.alloc);
     pdcch_.add(target_, *place, entity.rnti(), *dci, dl_request_.dl_tti.pdcch);

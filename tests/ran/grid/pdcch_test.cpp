@@ -134,7 +134,7 @@ TEST_P(PdcchTest, KeepFree) {
       allocator.find_common(kSlot, SearchSpace::Common, 4, layout.carrier.without(common->prbs))
           .has_value());
   // Holding back takes nothing.
-  EXPECT_TRUE(grid.is_pdcch_free(kSlot, layout.carrier, 1));
+  EXPECT_FALSE(grid.pdcch_busy(kSlot, 1).intersects(layout.carrier));
 }
 
 TEST_P(PdcchTest, PdusForL1) {
@@ -193,7 +193,8 @@ TEST(Pdcch, CommonDciAndParityOfThePci) {
                   pdcchs);
     int n_places = 0;
     for (uint32_t first = 0; first < 8; first += 2) {
-      n_places += grid.is_pdcch_free(kSlot, RbMask::range(size_t{6} * first, 12), 1) ? 1 : 0;
+      n_places +=
+          grid.pdcch_busy(kSlot, 1).intersects(RbMask::range(size_t{6} * first, 12)) ? 0 : 1;
     }
     EXPECT_EQ(n_places, pci % 2 == 0 ? 2 : 0) << pci;
   }

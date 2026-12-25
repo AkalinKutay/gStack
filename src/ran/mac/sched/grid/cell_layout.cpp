@@ -267,15 +267,12 @@ RbMask pdsch_prbs(const CellLayout& layout, const PdschRbs& rbs) noexcept {
   return prbs;
 }
 
-PdschTime pdsch_time(const CellLayout& layout, SlotPoint slot, const UeL2Config* ue) noexcept {
+PdschTime pdsch_time(const CellLayout& layout, SlotPoint slot) noexcept {
   const uint8_t row = layout.timing.dl_at(slot).pdsch_row;
   if (row == kNoRow) {
-    return {.alloc = {}, .field_1_0 = kNoRow, .field_1_1 = kNoRow};
+    return {.alloc = {}, .field_1_0 = kNoRow};
   }
-  const TimeAlloc& alloc = layout.cell.pdsch_alloc[row];
-  return {.alloc = alloc,
-          .field_1_0 = row,
-          .field_1_1 = ue == nullptr ? kNoRow : find_time_alloc(ue->pdsch.alloc, alloc)};
+  return {.alloc = layout.cell.pdsch_alloc[row], .field_1_0 = row};
 }
 
 }  // namespace gstack::ran

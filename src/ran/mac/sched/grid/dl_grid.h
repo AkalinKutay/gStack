@@ -38,8 +38,6 @@ class DlGrid {
 
   // The first n_symbols symbols of the slot; for PdcchAllocator
   GSTACK_RT RbMask pdcch_busy(SlotPoint slot, uint8_t n_symbols) const noexcept;
-  GSTACK_RT bool is_pdcch_free(SlotPoint slot, const RbMask& prbs,
-                               uint8_t n_symbols) const noexcept;
   GSTACK_RT void add_pdcch(SlotPoint slot, const RbMask& prbs, uint8_t n_symbols) noexcept;
 
  private:

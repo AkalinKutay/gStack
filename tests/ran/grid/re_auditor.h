@@ -18,9 +18,10 @@ namespace gstack::ran::test {
 // code with src/ran/mac and knows nothing of the grid there.
 //
 // Beyond collisions it reports what is wrong with a request as a whole: more PDUs than phy.md 6.3
-// allows, two transmissions of a UE in a UL slot, a PDSCH on an RB that the SSB touches, signals in
-// symbols of the other direction, and PUSCH in the PUCCH band or in the RBs of the PRACH against
-// the tables of ran-protocols.md 2.13.
+// allows, two transmissions of a UE in a UL slot, a PDSCH on an RB that the SSB touches, a PDSCH
+// for SI-, RA- or P-RNTI in a slot with CSI-RS, REs that a PDSCH reserves although no CSI-RS is
+// there, signals in symbols of the other direction, and PUSCH in the PUCCH band or in the RBs of
+// the PRACH against the tables of ran-protocols.md 2.13.
 class ReAuditor {
  public:
   explicit ReAuditor(const CellConfig& cell);
@@ -61,6 +62,7 @@ class ReAuditor {
   void put(Signal signal, uint32_t index, uint32_t symbol, uint32_t subcarrier);
   void put_rb(Signal signal, uint32_t index, uint32_t symbol, uint32_t prb);
   void report(const std::string& text);
+  bool is_used_by(Signal signal, uint32_t symbol, uint32_t subcarrier) const;
   bool is_direction(uint32_t symbol, Direction direction) const;
 
   void put_ssb();
@@ -75,7 +77,7 @@ class ReAuditor {
   phy::ConfigRequest phy_;
   SlotPoint slot_{};
   Direction direction_ = Direction::Dl;
-  bool has_ssb_ = false;
+  bool has_ssb_ = false, has_csi_rs_ = false;
 
   // By symbol and subcarrier of the carrier: 256 * Signal + index; 0: free
   std::vector<uint16_t> res_;

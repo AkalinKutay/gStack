@@ -545,8 +545,8 @@ void RandomMac::schedule_broadcast(phy::DlSlotRequest& request) {
            return pack_1_0_si(css_, {.pdsch = alloc, .rv = 0, .other_si = false});
          });
   }
-  const PdschTime time = pdsch_time(*layout_, target_, nullptr);
-  if (time.field_1_0 != kNoRow && random_.chance(choice_.broadcast)) {
+  const PdschTime time = pdsch_time(*layout_, target_);
+  if (time.field_1_0 != kNoRow && !has_csi_rs() && random_.chance(choice_.broadcast)) {
     const bool type0 = target_.sfn % 2 == 0 && target_.slot < 2 && random_.chance(0.5);
     send(type0 ? SearchSpace::Type0 : SearchSpace::Common, kPRnti, phy::kVrbCss, time.alloc,
          [&](PdschAlloc alloc) {
@@ -571,9 +571,9 @@ bool RandomMac::schedule_pdsch(phy::DlSlotRequest& request, size_t ue) {
   seen_.no_ack_place += ack ? 0U : 1U;
   seen_.no_harq += !repeat && free == 0 ? 1U : 0U;
   if (!ack || (!repeat && free == 0)) return false;
-  const PdschTime time = pdsch_time(*layout_, target_, &config);
-  const bool fallback =
-      at_ue.fallback || time.field_1_1 == kNoRow || random_.chance(choice_.fallback);
+  const PdschTime time = pdsch_time(*layout_, target_);
+  const uint8_t row_1_1 = find_time_alloc(config.pdsch.alloc, time.alloc);
+  const bool fallback = at_ue.fallback || row_1_1 == kNoRow || random_.chance(choice_.fallback);
   const auto level =
       static_cast<uint8_t>(fallback ? 4U << random_.below(2) : 2U << random_.below(3));
   const auto place = rt_call([&] {
@@ -621,7 +621,7 @@ bool RandomMac::schedule_pdsch(phy::DlSlotRequest& request, size_t ue) {
     ++seen_.dci_1_0;
   } else {
     dci = pack_1_1(at_ue.sizes.dci_1_1, {.rb = rbs->vrb,
-                                         .time_alloc = time.field_1_1,
+                                         .time_alloc = row_1_1,
                                          .mcs = 5,
                                          .ndi = tx.ndi,
                                          .rv = tx.rv,
@@ -791,7 +791,7 @@ void RandomMac::end_access(size_t access) {
 
 void RandomMac::schedule_access(phy::DlSlotRequest& request) {
   constexpr int64_t kContentionResolutionSlots = 128;  // sf64 (2.6)
-  const PdschTime time = pdsch_time(*layout_, target_, nullptr);
+  const PdschTime time = pdsch_time(*layout_, target_);
   for (size_t i = 0; i < kMaxRaHarq; ++i) {
     Access& access = accesses_[i];
     HarqEntity& entity = harq_->ra(i);
@@ -838,7 +838,8 @@ void RandomMac::schedule_access(phy::DlSlotRequest& request) {
         ul_->add_pusch(chance->ul_slot, grant);
         pdcch_->add(target_, *place, entity.rnti(), *dci, request.ul_dci.pdcch);
       });
-    } else if (access.state == Access::State::Free && random_.chance(choice_.random_access / 4)) {
+    } else if (access.state == Access::State::Free && !has_csi_rs() &&
+               random_.chance(choice_.random_access / 4)) {
       // RAR
       const auto& rows = layout_->timing.dl_at(target_).msg3_rows;
       if (rows.empty()) continue;
@@ -924,7 +925,7 @@ void RandomMac::on_msg3(size_t access) {
 bool RandomMac::schedule_msg4(phy::DlSlotRequest& request, HarqEntity& entity) {
   if (entity.dl_free() == 0 && entity.dl_repeat() == 0) return false;
   if ((entity.dl_free() & 1U) == 0 && entity.dl_repeat() == 0) return false;  // on the way
-  const PdschTime time = pdsch_time(*layout_, target_, nullptr);
+  const PdschTime time = pdsch_time(*layout_, target_);
   const uint8_t level = random_.chance(0.5) ? 4 : 8;
   const auto place =
       rt_call([&] { return pdcch_->find_common(target_, SearchSpace::Common, level); });

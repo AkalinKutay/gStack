@@ -50,7 +50,8 @@ class PucchAllocator {
   // That only happens in the slots right after a change. Until ActivateConfig nobody knows whether
   // the UE has the CSI reports of either one, and they decide on the resource set of a HARQ-ACK
   // (TS 38.213 V17.14.0 9.2.5.2) and on the REs of a PUSCH. So the UE gets neither a HARQ-ACK nor a
-  // PUSCH in a slot with one of them.
+  // PUSCH in a slot with one of them. The SR bit comes before the CSI, so if only one of the
+  // configurations has an SR in the slot, the CQI is in doubt (UciResult::cqi_in_doubt).
   GSTACK_RT void set_ue(UeIndex ue, const UeL2Config& active, const UeL2Config* prepared) noexcept;
   // The UE has given up SR, CSI and SRS (2.6, 2.10); its resources for HARQ-ACK stay. set_ue() with
   // the next configuration brings them back.
@@ -135,7 +136,7 @@ class PucchAllocator {
     const UeL2Config* config;  // the active one; nullptr: there is no such UE
     bool has_periodic;
     OccasionPair sr, csi;
-    OccasionPair doubtful_csi;  // that the UE may have or not
+    OccasionPair doubtful_sr, doubtful_csi;  // that the UE may have or not
   };
   using UeMasks = std::array<uint32_t, 2>;  // by place in the OccasionPair
   // Default values and not slots_{}, which makes the compiler write down every plan.
@@ -147,6 +148,7 @@ class PucchAllocator {
   };
   struct Uci {
     bool sr = false, csi = false;
+    bool sr_in_doubt = false;  // see UlExpectation
     uint8_t harq_bits = 0;
     uint8_t pucch_resource = 0;  // of the last DCI that the UE has received
     StaticVector<AckBit, kMaxAcks> acks;
@@ -162,6 +164,7 @@ class PucchAllocator {
   // has missed DCIs from what it sends when it has not.
   bool is_apart(SlotPoint ul_slot, size_t ue, const PucchResource& resource, uint32_t n_bits,
                 bool sr, bool csi) const noexcept;
+  bool is_sr_in_doubt(SlotPoint slot, size_t ue) const noexcept;
   bool is_csi_in_doubt(SlotPoint slot, size_t ue) const noexcept;
   void mark_doubt(SlotPoint slot, size_t ue) noexcept;
 

@@ -303,23 +303,22 @@ TEST(PdschPrbs, OutsideOfTheRegion) {
 }
 
 // TS 38.214 V17.16.0 Table 5.1.2.1.1-1: 1_0 counts in the list of SIB1, 1_1 in that of the UE.
-TEST(PdschTime, FieldsOfBothFormats) {
+TEST(PdschTime, RowsOfBothLists) {
   const CellConfig cell = make_test_cell({});
   const auto layout = make_cell_layout(cell);
   ASSERT_TRUE(layout);
   UeL2Config odd = make_test_ue(cell, 1);  // {1, 5}, {1, 13}: the other way round
-  PdschTime time = pdsch_time(layout.value(), {0, 0, 3}, &odd);
-  EXPECT_EQ(time.alloc.n_symbols, 13);
-  EXPECT_EQ(time.field_1_0, 0);
-  EXPECT_EQ(time.field_1_1, 1);
-  time = pdsch_time(layout.value(), {0, 0, 7}, &odd);
-  EXPECT_EQ(time.alloc.n_symbols, 5);
-  EXPECT_EQ(time.field_1_0, 1);
-  EXPECT_EQ(time.field_1_1, 0);
+  const PdschTime whole = pdsch_time(layout.value(), {0, 0, 3});
+  EXPECT_EQ(whole.alloc.n_symbols, 13);
+  EXPECT_EQ(whole.field_1_0, 0);
+  EXPECT_EQ(find_time_alloc(odd.pdsch.alloc, whole.alloc), 1);
+  const PdschTime special = pdsch_time(layout.value(), {0, 0, 7});
+  EXPECT_EQ(special.alloc.n_symbols, 5);
+  EXPECT_EQ(special.field_1_0, 1);
+  EXPECT_EQ(find_time_alloc(odd.pdsch.alloc, special.alloc), 0);
   odd.pdsch.alloc.pop_back();  // only {1, 5}
-  EXPECT_EQ(pdsch_time(layout.value(), {0, 0, 3}, &odd).field_1_1, kNoRow);
-  EXPECT_EQ(pdsch_time(layout.value(), {0, 0, 3}, nullptr).field_1_1, kNoRow);
-  EXPECT_EQ(pdsch_time(layout.value(), {0, 0, 8}, &odd).field_1_0, kNoRow);
+  EXPECT_EQ(find_time_alloc(odd.pdsch.alloc, whole.alloc), kNoRow);
+  EXPECT_EQ(pdsch_time(layout.value(), {0, 0, 8}).field_1_0, kNoRow);
 }
 
 // --- DlGrid ------------------------------------------------------------------------------------
@@ -343,7 +342,7 @@ TEST_F(DlGridTest, SsbSlot) {
   EXPECT_TRUE(grid.is_pdsch_free({0, 6, 0}, {{0, 16}, phy::kVrbCss, false}, kWhole));
   EXPECT_FALSE(grid.is_pdsch_free({0, 6, 0}, {{0, 17}, phy::kVrbCss, false}, kWhole));
   // The first symbol is free for PDCCH.
-  EXPECT_TRUE(grid.is_pdcch_free({0, 6, 0}, RbMask::range(43, 20), 1));
+  EXPECT_FALSE(grid.pdcch_busy({0, 6, 0}, 1).intersects(RbMask::range(43, 20)));
 }
 
 TEST_F(DlGridTest, ReservationsLastUntilTheSlotIsOver) {

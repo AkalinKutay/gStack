@@ -42,7 +42,8 @@ struct UlExpectation {  // what is due for one PuschPdu or PucchPdu
   bool pusch = false;
   uint8_t harq_id = 0;  // PUSCH
   bool sr = false, csi = false;
-  uint16_t harq_bits = 0;  // more than acks if some of them have become void
+  bool sr_in_doubt = false;  // the UE may send without the bit of the SR, see UciResult
+  uint16_t harq_bits = 0;    // more than acks if some of them have become void
   StaticVector<AckBit, kMaxAcks> acks;
 };
 
@@ -69,7 +70,8 @@ struct UciResult {
   StaticVector<Ack, kMaxAcks> acks;
   Sr sr = Sr::NotExpected;
   std::optional<uint8_t> cqi;
-  // The UE may have missed a DCI; then the CSI bits have moved, and the CQI is another one.
+  // The UE may have missed a DCI, or have no SR in the slot; then the CSI bits have moved, and the
+  // CQI is another one.
   bool cqi_in_doubt = false;
   LinkEffect effect{};  // olla is None: every Ack has its own
 };
