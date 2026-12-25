@@ -24,23 +24,30 @@ bool is_aligned(const cf32* samples) noexcept {
 
 }  // namespace
 
-Fft::Fft(size_t size, FftDirection direction, FftPlanning planning) : size_(size) {
+Fft::Fft(size_t size, FftDirection direction, FftPlanning planning,
+         std::chrono::duration<double> measuring_limit)
+    : size_(size) {
   GSTACK_ASSERT(size > 0 && size <= size_t{std::numeric_limits<int>::max()});
+  GSTACK_ASSERT(measuring_limit.count() >= 0);  // FFTW takes a negative one for none
   AlignedVector<cf32> in(size);
   AlignedVector<cf32> out(size);
-  // Buffered plans call malloc() in every execution.
-  unsigned flags = FFTW_PRESERVE_INPUT | FFTW_NO_BUFFERING;
+  const auto make_plan = [&](unsigned effort) {
+    // Buffered plans call malloc() in every execution.
+    return fftwf_plan_dft_1d(static_cast<int>(size), fftw_cast(in.data()), fftw_cast(out.data()),
+                             direction == FftDirection::Forward ? FFTW_FORWARD : FFTW_BACKWARD,
+                             effort | FFTW_PRESERVE_INPUT | FFTW_NO_BUFFERING);
+  };
 
   const std::lock_guard lock(planner_mutex());
   if (planning == FftPlanning::Measured) {
-    flags |= FFTW_PATIENT;
-  } else {
-    flags |= FFTW_ESTIMATE;
-    fftwf_forget_wisdom();  // an earlier measurement would decide instead
+    fftwf_set_timelimit(measuring_limit.count());
+    plan_.reset(make_plan(FFTW_PATIENT));
+    fftwf_set_timelimit(FFTW_NO_TIMELIMIT);
   }
-  plan_.reset(fftwf_plan_dft_1d(static_cast<int>(size), fftw_cast(in.data()), fftw_cast(out.data()),
-                                direction == FftDirection::Forward ? FFTW_FORWARD : FFTW_BACKWARD,
-                                flags));
+  if (plan_ == nullptr) {
+    fftwf_forget_wisdom();  // an earlier measurement would decide instead
+    plan_.reset(make_plan(FFTW_ESTIMATE));
+  }
   GSTACK_ASSERT(plan_ != nullptr);
 }
 

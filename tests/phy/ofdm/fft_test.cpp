@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <span>
 #include <string>
@@ -49,43 +50,79 @@ double error_of(std::span<const cf32> out, std::span<const cf32> expected) {
   return error.value();
 }
 
-class FftPlan : public testing::TestWithParam<FftPlanning> {};
-constexpr const auto planning_name = [](const auto& info) {
-  return info.param == FftPlanning::Measured ? "measured" : "estimated";
-};
-INSTANTIATE_TEST_SUITE_P(Phy, FftPlan,
-                         testing::Values(FftPlanning::Estimated, FftPlanning::Measured),
-                         planning_name);
+// Relative rms error; one rounding to single precision alone makes 0x1p-25 or so.
+constexpr double kMaxError = 5e-7;
 
-// 512 points are those of the PRACH detector, the others kOfdmFftSizes.
-TEST_P(FftPlan, EqualsTheVectors) {
+// Calls test(x, direction, expected) for 512 points, those of the PRACH detector, and for
+// kOfdmFftSizes.
+template <class Test>
+void for_each_vector(const Test& test) {
   const VectorFile file = VectorFile::open("ofdm/dft.vec");
   ASSERT_EQ(file.cases().size(), 5U);
   for (const auto& c : file.cases()) {
-    const std::span<const cf32> x = c["x"].array<cf32>();
     for (const FftDirection direction : kDirections) {
-      const Fft fft(x.size(), direction, GetParam());
-      EXPECT_EQ(fft.size(), x.size());
-      // Relative rms error; one rounding to single precision alone makes 0x1p-25 or so.
-      EXPECT_LE(error_of(transform(fft, x), c[field_of(direction)].array<cf32>()), 5e-7)
-          << c.name() << ' ' << field_of(direction);
+      SCOPED_TRACE(testing::Message() << c.name() << ' ' << field_of(direction));
+      test(c["x"].template array<cf32>(), direction, c[field_of(direction)].template array<cf32>());
     }
   }
 }
 
-TEST(Fft, EstimatedPlansDoNotDependOnMeasurements) {
-  const VectorFile file = VectorFile::open("ofdm/dft.vec");
-  for (const char* name : {"n768", "n1536"}) {
-    const std::span<const cf32> x = file[name]["x"].array<cf32>();
-    for (const FftDirection direction : kDirections) {
-      const auto run = [&] {
-        return transform(Fft(x.size(), direction, FftPlanning::Estimated), x);
-      };
-      const Fft measured(x.size(), direction, FftPlanning::Measured);
-      const AlignedVector<cf32> after_measurement = run();
-      fftwf_forget_wisdom();  // the state in which a new process begins
-      EXPECT_EQ(run(), after_measurement) << name << ' ' << field_of(direction);
-    }
+TEST(Fft, EstimatedPlansEqualTheVectors) {
+  for_each_vector(
+      [](std::span<const cf32> x, FftDirection direction, std::span<const cf32> expected) {
+        const Fft fft(x.size(), direction, FftPlanning::Estimated);
+        EXPECT_EQ(fft.size(), x.size());
+        EXPECT_LE(error_of(transform(fft, x), expected), kMaxError);
+      });
+}
+
+// One test for both, because every measured plan may take kFftMeasuringLimit.
+TEST(Fft, MeasuredPlansEqualTheVectorsAndLeaveTheEstimatedOnesAlone) {
+  for_each_vector(
+      [](std::span<const cf32> x, FftDirection direction, std::span<const cf32> expected) {
+        fftwf_forget_wisdom();  // the state in which a new process begins
+        const Fft fft(x.size(), direction, FftPlanning::Measured);
+        EXPECT_EQ(fft.size(), x.size());
+        EXPECT_LE(error_of(transform(fft, x), expected), kMaxError);
+
+        const auto run_estimated = [&] {
+          return transform(Fft(x.size(), direction, FftPlanning::Estimated), x);
+        };
+        const AlignedVector<cf32> after_measurement = run_estimated();
+        fftwf_forget_wisdom();
+        EXPECT_EQ(run_estimated(), after_measurement);
+      });
+}
+
+// FFTW stops at its estimate if it has no time at all, and at the best plan so far if it has less
+// than it needs (FFTW manual, fftwf_set_timelimit()).
+TEST(Fft, MeasurementsStopAtTheLimit) {
+  using namespace std::chrono_literals;
+  for_each_vector(
+      [](std::span<const cf32> x, FftDirection direction, std::span<const cf32> expected) {
+        fftwf_forget_wisdom();
+        const Fft unmeasured(x.size(), direction, FftPlanning::Measured, 0ms);
+        const AlignedVector<cf32> out = transform(unmeasured, x);
+        EXPECT_LE(error_of(out, expected), kMaxError);
+        const Fft shortened(x.size(), direction, FftPlanning::Measured, 100ms);
+        EXPECT_LE(error_of(transform(shortened, x), expected), kMaxError);
+        EXPECT_EQ(transform(Fft(x.size(), direction, FftPlanning::Estimated), x), out);
+      });
+}
+
+// FFTW keeps a limit until it gets another one.
+TEST(Fft, LimitIsNotLeftToOthers) {
+  const Fft fft(768, FftDirection::Forward, FftPlanning::Measured, std::chrono::seconds(0));
+  fftwf_forget_wisdom();
+  AlignedVector<cf32> in(16);
+  AlignedVector<cf32> out(16);
+  // With FFTW_WISDOM_ONLY there is a plan only if the measurements before came to their end.
+  for (const unsigned flags : {FFTW_MEASURE, FFTW_MEASURE | FFTW_WISDOM_ONLY}) {
+    const fftwf_plan plan =
+        fftwf_plan_dft_1d(16, reinterpret_cast<fftwf_complex*>(in.data()),
+                          reinterpret_cast<fftwf_complex*>(out.data()), FFTW_FORWARD, flags);
+    EXPECT_NE(plan, nullptr);
+    fftwf_destroy_plan(plan);
   }
 }
 
@@ -116,7 +153,7 @@ TEST(Fft, ThreadsDoNotDisturbEachOther) {
     thread.join();
   }
   for (const double error : errors) {
-    EXPECT_LE(error, 5e-7);
+    EXPECT_LE(error, kMaxError);
   }
 }
 
