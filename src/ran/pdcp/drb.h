@@ -220,6 +220,7 @@ class DrbTx final : public IPdcpTx, public IFeedbackSink {
   // Stays within the budget: an SDU that is larger waits for the next call. Does not always use it
   // up (Work).
   GSTACK_RT size_t pump(uint32_t budget_bytes) noexcept override;
+  GSTACK_RT bool work_left() const noexcept override { return work_left_; }
   GSTACK_RT void on_status(const RlcStatus& status) noexcept override;
   GSTACK_RT void reconfigure(const PdcpConfig& config) noexcept override;
   GSTACK_RT void reestablish(uint16_t epoch, const SecurityConfig& security) noexcept override;
@@ -245,6 +246,7 @@ class DrbTx final : public IPdcpTx, public IFeedbackSink {
   void give(uint32_t node) noexcept;
   bool give_all(TxQueue& queue, Work& work, bool wait_for_rlc) noexcept;
   uint32_t rlc_fill() noexcept;
+  size_t send(uint32_t budget_bytes, Work& work) noexcept;
   void collect(Batch& batch, uint32_t budget_bytes, Work& work) noexcept;
   bool compress(uint32_t node) noexcept;
   void add_header(uint32_t node, uint32_t count) noexcept;
@@ -295,6 +297,7 @@ class DrbTx final : public IPdcpTx, public IFeedbackSink {
   std::optional<uint32_t> now_us_;  // of the last tick(), low 32 bits
   bool report_due_ = false;
   bool threshold_reported_ = false;
+  bool work_left_ = false;
 };
 
 class DrbRx final : public IPdcpRx {

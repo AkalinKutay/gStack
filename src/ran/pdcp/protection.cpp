@@ -1,7 +1,9 @@
 #include "ran/pdcp/protection.h"
 
+#include <array>
 #include <variant>
 
+#include "common/crypto/secret.h"
 #include "common/types.h"
 
 namespace gstack::ran::pdcp {
@@ -46,6 +48,18 @@ crypto::AnyIntegrity make_integrity(const SecurityConfig& config) noexcept {
   fatal(__FILE__, __LINE__, "there is no such integrity algorithm");
 }
 
+// Without optimization the compiler gives every value a place on the stack, also the round keys
+// that the kernels of common/crypto otherwise have in registers only. Nothing else clears them
+// there.
+#ifdef __OPTIMIZE__
+void clear_stack() noexcept {}
+#else
+[[gnu::noinline]] void clear_stack() noexcept {
+  std::array<uint8_t, 16'384> used_by_the_last_call{};
+  crypto::secure_zero(used_by_the_last_call.data(), used_by_the_last_call.size());
+}
+#endif
+
 // std::visit() for a function that must not throw: a variant always has a value here, because the
 // algorithms are copied without exceptions.
 template <size_t kIndex = 0, class... Types, class F>
@@ -85,6 +99,7 @@ Protection::Protection(const SecurityConfig& config, const Channel& channel) noe
   // integrity protection, too.
   GSTACK_ASSERT(channel.srb || !config.integrity || config.nia != NiaId::Nia0);
   GSTACK_ASSERT(!channel.srb || !config.cipher || config.integrity);
+  clear_stack();
 }
 
 void Protection::protect(std::span<const PduJob> jobs) const noexcept {
@@ -122,6 +137,7 @@ void Protection::crypt(std::span<const PduJob> jobs) const noexcept {
                    job.pdu.subspan(channel_.clear_bytes));
     }
   });
+  clear_stack();
 }
 
 bool Protection::verify(const PduJob& job) const noexcept {
@@ -132,6 +148,7 @@ bool Protection::verify(const PduJob& job) const noexcept {
     return integrity.mac(job.count, channel_.bearer, channel_.direction,
                          job.pdu.first(job.pdu.size() - mac_bytes_));
   });
+  clear_stack();
   return crypto::ct_equal(mac, read_mac(job.pdu));
 }
 

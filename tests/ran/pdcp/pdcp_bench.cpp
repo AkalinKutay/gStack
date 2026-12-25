@@ -217,8 +217,7 @@ void many_epochs(End& end, Longest& longest, bool snow3g) {
 }
 void small_sdus(End& end, Longest& longest, bool /*snow3g*/) {
   send_many(end, 16384, 4);
-  for (int idle = 0; idle < kIdleCalls;) {
-    idle = longest([&] { return end.pump(); }) == 0 ? idle + 1 : 0;
+  while (longest([&] { return end.pump(); }) != 0 || end.drb().tx.work_left()) {
     end.take();
   }
 }
@@ -237,9 +236,9 @@ void status_report(End& end, Longest& longest, bool snow3g) {
   Bytes report(5 + 16384 / 8, 0xFF);
   std::fill_n(report.begin(), 5, uint8_t{0});  // all but the first one
   longest([&] { return end.receive(report), 0; });
-  for (int i = 0; i < kIdleCalls; ++i) {
+  do {
     longest([&] { return end.pump(); });
-  }
+  } while (end.drb().tx.work_left());
 }
 void expiry(End& end, Longest& longest, bool /*snow3g*/) {
   send_many(end, 16384, 100);

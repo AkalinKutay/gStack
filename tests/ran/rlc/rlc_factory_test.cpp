@@ -187,9 +187,9 @@ TEST_F(RlcFactoryTest, EntitiesOfTheTwoModesAreCountedApart) {
 TEST_F(RlcFactoryTest, DefaultSizesAreThoseOfTheDesign) {
   constexpr RlcSizes kSizes{};
   EXPECT_EQ(kSizes.assembly_share, 4096U);
-  EXPECT_EQ(kSizes.assembly_blocks, 6144U);
+  EXPECT_EQ(kSizes.assembly_blocks, 6672U);
   EXPECT_EQ(kSizes.assembly_large_share, 128U);
-  EXPECT_EQ(kSizes.assembly_large_blocks, 408U);
+  EXPECT_EQ(kSizes.assembly_large_blocks, 472U);
   RlcFactory factory({}, *small, *large);
   std::vector<IRlcEntity*> entities;
   for (IRlcEntity* entity = open(factory); entity != nullptr; entity = open(factory)) {
@@ -225,11 +225,13 @@ TEST_F(RlcFactoryDeathTest, KnowsHowManyBlocksThePoolsHave) {
                 .assembly_large_blocks = large_blocks},
                *small, *large);
   };
-  make(6144, 408);
-  EXPECT_DEATH(make(6145, 408), "more blocks than the pools have");
-  EXPECT_DEATH(make(6144, 409), "more blocks than the pools have");
-  EXPECT_DEATH(make(0, 408), "more blocks than the pools have");
-  EXPECT_DEATH(make(6144, 0), "more blocks than the pools have");
+  constexpr uint32_t kSmall = RlcSizes{}.assembly_blocks;
+  constexpr uint32_t kLarge = RlcSizes{}.assembly_large_blocks;
+  make(kSmall, kLarge);
+  EXPECT_DEATH(make(kSmall + 1, kLarge), "more blocks than the pools have");
+  EXPECT_DEATH(make(kSmall, kLarge + 1), "more blocks than the pools have");
+  EXPECT_DEATH(make(0, kLarge), "more blocks than the pools have");
+  EXPECT_DEATH(make(kSmall, 0), "more blocks than the pools have");
 }
 
 }  // namespace

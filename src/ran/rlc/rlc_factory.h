@@ -26,8 +26,8 @@ struct RlcSizes {
   uint32_t dl_sdus = 16384 + 512 + 1024 + 128;
   // Blocks of the two pools given to the factory, pkt_slot and pkt_slot_large (9.1). src/gnb makes
   // the pools with these numbers.
-  uint32_t assembly_blocks = 4096 + 2048;
-  uint32_t assembly_large_blocks = 128 + 280;
+  uint32_t assembly_blocks = 4096 + 2576;
+  uint32_t assembly_large_blocks = 128 + 344;
   // How many of them SDUs may hold that are not complete; the UEs share them (3.5). The others are
   // for complete SDUs on their way through ran-up and ran-cp: without them a UE whose SDUs wait for
   // their turn in PDCP would take the shares of the others. A pool that is smaller than its share,

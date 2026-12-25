@@ -579,6 +579,7 @@ TEST(PdcpDrbTx, AKeySetIsMadeFreeInSmallSteps) {
   }
   reestablish(5);
   EXPECT_EQ(gnb.pump(), 0U);
+  EXPECT_TRUE(gnb.drb().tx.work_left());
   // Even now another re-establishment does not come too early.
   reestablish(6);
   EXPECT_EQ(gnb.pump(), 0U);
@@ -587,6 +588,7 @@ TEST(PdcpDrbTx, AKeySetIsMadeFreeInSmallSteps) {
   gnb.receive(Bytes{0x00, 0, 0, kFmc >> 8, kFmc & 0xFF});
   int calls = 1;
   while (gnb.pump(kPdu) == 0) {
+    ASSERT_TRUE(gnb.drb().tx.work_left()) << "or the caller would not come again";
     ++calls;
     ASSERT_LT(calls, 10);
   }

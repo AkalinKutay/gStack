@@ -7,10 +7,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include "common/crypto/secret.h"
@@ -31,7 +33,7 @@ Hidden hidden_key(uint8_t seed) {
 }
 
 // How often the key is in memory. Finds it as the first round key of AES and as the key of SNOW 3G.
-size_t copies_of(const Hidden& hidden) {
+size_t count_copies(const Hidden& hidden) {
   const auto octet = [&](size_t i) { return static_cast<uint8_t>(~hidden[i]); };
   std::FILE* const maps = std::fopen("/proc/self/maps", "r");
   const int memory = open("/proc/self/mem", O_RDONLY | O_CLOEXEC);
@@ -80,6 +82,46 @@ size_t copies_of(const Hidden& hidden) {
   return found;
 }
 
+// Searches in a thread of its own. The frames of a search in the thread that has used the keys
+// would overwrite what is left on its stack, more or less of it on different machines.
+class Search {
+ public:
+  Search() = default;
+  Search(const Search&) = delete;
+  Search& operator=(const Search&) = delete;
+  ~Search() {
+    state_ = State::End;
+    thread_.join();
+  }
+
+  size_t copies_of(const Hidden& hidden) {
+    hidden_ = hidden;
+    state_ = State::Asked;
+    while (state_ != State::Answered) {
+      std::this_thread::yield();
+    }
+    return found_;
+  }
+
+ private:
+  enum class State : uint8_t { Idle, Asked, Answered, End };
+
+  void run() {
+    while (state_ != State::End) {
+      if (state_ == State::Asked) {
+        found_ = count_copies(hidden_);
+        state_ = State::Answered;
+      }
+      std::this_thread::yield();
+    }
+  }
+
+  std::atomic<State> state_{State::Idle};
+  Hidden hidden_{};
+  size_t found_ = 0;
+  std::thread thread_{[this] { run(); }};
+};
+
 // Calls f with the keys, which exist only for that time.
 template <class F>
 void with_keys(uint8_t seed, NeaId nea, NiaId nia, F f) {
@@ -95,10 +137,6 @@ void with_keys(uint8_t seed, NeaId nea, NiaId nia, F f) {
   f(config);
   crypto::secure_zero(&config, sizeof(config));
 }
-size_t copies_of(uint8_t seed) {
-  return copies_of(hidden_key(seed)) + copies_of(hidden_key(static_cast<uint8_t>(seed + 100)));
-}
-
 struct Algorithms {
   NeaId nea;
   NiaId nia;
@@ -106,7 +144,15 @@ struct Algorithms {
 
 class PdcpWipe : public testing::TestWithParam<Algorithms> {
  protected:
+  size_t copies_of(uint8_t seed) {
+    return search_.copies_of(hidden_key(seed)) +
+           search_.copies_of(hidden_key(static_cast<uint8_t>(seed + 100)));
+  }
+
   Pool small_{2304, 64}, large_{9344, 2};
+
+ private:
+  Search search_;
 };
 
 TEST_P(PdcpWipe, ADrbForgetsItsKeys) {

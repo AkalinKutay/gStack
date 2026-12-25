@@ -35,7 +35,7 @@ void DrbTx::open(const DrbSetup& setup, const SecurityConfig& security) noexcept
   head_ = delivered_ = submit_ = tx_next_ = first_count_;
   reported_fill_ = ring_bytes_ = 0;
   now_us_.reset();
-  report_due_ = threshold_reported_ = false;
+  report_due_ = threshold_reported_ = work_left_ = false;
 }
 
 void DrbTx::close() noexcept {
@@ -103,9 +103,13 @@ bool DrbTx::may_send() const noexcept {
 size_t DrbTx::pump(uint32_t budget_bytes) noexcept {
   Work work;
   release_delivered(work);
-  if (!may_send() || !vacate_keys(work)) {
-    return 0;
-  }
+  const size_t written = may_send() && vacate_keys(work) ? send(budget_bytes, work) : 0;
+  // Every unit of it was progress, so a caller that goes on comes to an end.
+  work_left_ = work.done();
+  return written;
+}
+
+size_t DrbTx::send(uint32_t budget_bytes, Work& work) noexcept {
   size_t written = 0;
   if (std::exchange(report_due_, false)) {
     written = send_control(rx_.make_status_report());

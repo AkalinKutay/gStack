@@ -100,11 +100,11 @@ class End {
 
   void send(std::span<const uint8_t> sdu, uint32_t arrival_us = 0);
   size_t pump(uint32_t budget = UINT32_MAX);
-  // pump() until nothing comes any more. The ring keeps the PDUs.
+  // pump() until it takes something else to get further. The ring keeps the PDUs.
   size_t pump_all();
   // What is in the ring, as RLC takes it: only messages of the present epoch are read (9.5).
   std::vector<Pdu> take();
-  // pump() and take() until nothing comes any more; RLC has always sent everything.
+  // The same with take(): RLC has always sent everything.
   std::vector<Pdu> take_all();
   // The number of messages in the ring that were of another epoch.
   size_t stale() const noexcept { return stale_; }
@@ -136,10 +136,6 @@ class End {
   std::unique_ptr<pdcp::DrbEntity> drb_;
   size_t stale_ = 0;
 };
-
-// Calls of pump() without a result after which there is nothing left: one that sets keys free or
-// gives buffers back may write nothing.
-inline constexpr int kIdleCalls = 20;
 
 Bytes bytes_of(uint32_t number, size_t size);  // number is in the first four of them
 

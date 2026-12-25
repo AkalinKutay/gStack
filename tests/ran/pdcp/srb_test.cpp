@@ -84,8 +84,16 @@ class SrbEnd final : public ISrbSink {
     ++failures;
   }
 
+  bool on_srb_unprotected(UeKey ue, Lcid lcid, const BufferView& message) override {
+    EXPECT_EQ(ue, kUe);
+    EXPECT_EQ(lcid, 1);
+    unprotected.emplace_back(message.bytes().begin(), message.bytes().end());
+    return takes_unprotected;
+  }
+
   Pool small{2304, 600}, large{9344, 128}, blocks{16384, 224};
-  std::vector<Bytes> messages;
+  std::vector<Bytes> messages, unprotected;
+  bool takes_unprotected = false;
   size_t failures = 0, stuck = 0;
   std::function<void(const Bytes&)> on_message;
 
@@ -157,6 +165,93 @@ TEST(PdcpSrb, AnUnprotectedMessageAfterTheSmcIsReported) {
   gnb.receive(ue.pdu({0xFA}));
   EXPECT_EQ(gnb.failures, 1U);
   EXPECT_TRUE(gnb.messages.empty());
+}
+
+// ran-protocols.md 4.4, 6.3: what the UE has sent before the SecurityModeCommand reached it. It
+// comes in its order, in front of the SecurityModeComplete.
+TEST(PdcpSrb, UnprotectedMessagesCrossWithTheSmc) {
+  SrbEnd gnb(PdcpSide::Gnb), ue(PdcpSide::Ue);
+  gnb.takes_unprotected = true;
+  const Bytes first = ue.pdu({1}), second = ue.pdu({2});
+  gnb.secure(keys(1, false));
+  ue.srb->set_tx_security(keys(1, false));
+  const Bytes complete = ue.pdu({3});
+  ue.srb->set_tx_security(keys(1));
+  const Bytes later = ue.pdu({4});
+  gnb.on_message = [&](const Bytes& message) {
+    if (message == Bytes{3}) {
+      EXPECT_EQ(gnb.unprotected, (std::vector<Bytes>{{1}, {2}}));
+      gnb.srb->set_rx_security(keys(1));
+    }
+  };
+  for (const Bytes& pdu : {later, complete, second, first}) gnb.receive(pdu);
+  EXPECT_EQ(gnb.unprotected, (std::vector<Bytes>{{1}, {2}}));
+  EXPECT_EQ(gnb.messages, (std::vector<Bytes>{{3}, {4}}));
+  EXPECT_EQ(gnb.failures, 0U);
+}
+
+// The first message that is protected ends it: from then on nobody is asked, and COUNT stays for
+// the message that belongs there.
+TEST(PdcpSrb, NothingUnprotectedAfterTheFirstProtectedMessage) {
+  for (const bool ciphered : {false, true}) {
+    SCOPED_TRACE(ciphered);
+    SrbEnd gnb(PdcpSide::Gnb), ue(PdcpSide::Ue), without_keys(PdcpSide::Ue);
+    gnb.takes_unprotected = true;
+    gnb.secure(keys(1, false));
+    ue.srb->set_tx_security(keys(1, false));
+    gnb.receive(ue.pdu({3}));
+    if (ciphered) {
+      gnb.srb->set_rx_security(keys(1));
+      ue.srb->set_tx_security(keys(1));
+    }
+    without_keys.pdu({9});
+    gnb.receive(without_keys.pdu({9}));
+    EXPECT_TRUE(gnb.unprotected.empty());
+    EXPECT_EQ(gnb.failures, 1U);
+    gnb.receive(ue.pdu({4}));
+    EXPECT_EQ(gnb.messages, (std::vector<Bytes>{{3}, {4}}));
+  }
+}
+
+TEST(PdcpSrb, UnprotectedMessagesThatDoNotCount) {
+  {  // The sink does not want it.
+    SrbEnd gnb(PdcpSide::Gnb), ue(PdcpSide::Ue), without_keys(PdcpSide::Ue);
+    gnb.secure(keys(1, false));
+    ue.srb->set_tx_security(keys(1, false));
+    gnb.receive(without_keys.pdu({9}));
+    EXPECT_EQ(gnb.unprotected.size(), 1U);
+    EXPECT_EQ(gnb.failures, 1U);
+    gnb.receive(ue.pdu({3}));
+    EXPECT_EQ(gnb.messages, (std::vector<Bytes>{{3}})) << "its COUNT is still free";
+  }
+  {  // The fifth
+    SrbEnd gnb(PdcpSide::Gnb), ue(PdcpSide::Ue);
+    gnb.takes_unprotected = true;
+    gnb.secure(keys(1, false));
+    for (uint8_t i = 0; i < 5; ++i) gnb.receive(ue.pdu({i}));
+    EXPECT_EQ(gnb.unprotected.size(), 4U);
+    EXPECT_EQ(gnb.failures, 1U);
+  }
+  {  // A MAC-I that is not zero
+    SrbEnd gnb(PdcpSide::Gnb), ue(PdcpSide::Ue);
+    gnb.takes_unprotected = true;
+    gnb.secure(keys(1, false));
+    Bytes pdu = ue.pdu({1});
+    pdu.back() = 1;
+    gnb.receive(pdu);
+    EXPECT_TRUE(gnb.unprotected.empty());
+    EXPECT_EQ(gnb.failures, 1U);
+  }
+  for (const bool srb2 : {true, false}) {  // SRB2, and keys with the cipher at once
+    SCOPED_TRACE(srb2);
+    const Lcid lcid = srb2 ? Lcid{2} : Lcid{1};
+    SrbEnd gnb(PdcpSide::Gnb, lcid), ue(PdcpSide::Ue, lcid);
+    gnb.takes_unprotected = true;
+    gnb.secure(keys(1, !srb2));
+    gnb.receive(ue.pdu({1}));
+    EXPECT_TRUE(gnb.unprotected.empty());
+    EXPECT_EQ(gnb.failures, 1U);
+  }
 }
 
 TEST(PdcpSrb, ForgeriesAndRepetitionsAreDropped) {
@@ -353,7 +448,7 @@ TEST(PdcpSrb, SixteenPartsMayWaitForTheFirstOne) {
 // came in segments is in a block of pkt_slot or pkt_slot_large.
 class ManyUes final : public ISrbSink, public IDrbSink {
  public:
-  static constexpr size_t kSmall = 1024, kLarge = 128, kSlotLarge = 408;
+  static constexpr size_t kSmall = 1024, kLarge = 128, kSlotLarge = 472;
 
   // The message with this COUNT < 2^12. false: RLC has no block to put it together.
   bool send_srb(uint16_t ue, Lcid lcid, uint32_t count, size_t size) {
@@ -403,7 +498,7 @@ class ManyUes final : public ISrbSink, public IDrbSink {
   void on_count_threshold(const BearerId&, uint32_t) noexcept override {}
 
   Pool pkt_cp{2304, kSmall}, pkt_cp_large{9344, kLarge};
-  Pool pkt_slot{2304, 6144}, pkt_slot_large{9344, kSlotLarge};
+  Pool pkt_slot{2304, 6672}, pkt_slot_large{9344, kSlotLarge};
   Pool pkt_up{2304, 1024}, pkt_up_large{9344, 512};
   using Srb = std::pair<uint16_t, Lcid>;
   std::map<Srb, std::vector<size_t>> messages;  // their sizes

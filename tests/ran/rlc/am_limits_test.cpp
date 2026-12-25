@@ -369,10 +369,12 @@ TEST_F(AmLimits, SmallSdusTakeNoLargeBlocks) {
 // All blocks that are there for complete SDUs are in use, and all UEs but the last one take what
 // they can get of both sizes.
 TEST_F(AmLimits, EveryUeFindsThePartSetAsideForIt) {
-  complete_and_keep(0, *open(0, 33, drb_config()), 280, 1500);
-  complete_and_keep(0, *open(0, 34, drb_config()), 2048, 10);
-  EXPECT_EQ(large.used_blocks(), 280U);
-  EXPECT_EQ(small.used_blocks(), 2048U);
+  constexpr uint32_t kLarge = kSizes.assembly_large_blocks - kSizes.assembly_large_share;
+  constexpr uint32_t kSmall = kSizes.assembly_blocks - kSizes.assembly_share;
+  complete_and_keep(0, *open(0, 33, drb_config()), kLarge, 1500);
+  complete_and_keep(0, *open(0, 34, drb_config()), kSmall, 10);
+  EXPECT_EQ(large.used_blocks(), kLarge);
+  EXPECT_EQ(small.used_blocks(), kSmall);
   for (uint16_t ue = 0; ue + 1U < kMaxUe; ++ue) {
     for (Lcid lcid = 1; lcid <= kMaxLc; ++lcid) {
       IRlcEntity* const rlc = open(ue, lcid, drb_config());

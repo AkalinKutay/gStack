@@ -24,6 +24,8 @@ constexpr size_t kHeader = kSn.header_bytes();
 constexpr size_t kMaxPdu = kHeader + kMaxSduBytes + kMacBytes;
 constexpr size_t kPacketBlock = 2304;  // of pkt_cp (ran-protocols.md 9.1)
 constexpr uint32_t kSrbs = 2 * kMaxUe;
+// A UE that waits for its registration has said nearly all it has to say.
+constexpr uint32_t kMostUnprotected = 4;
 
 // What the messages that wait for an earlier one may hold of a pool. A gap can stay for ever, so a
 // UE that leaves one on purpose must not take the blocks of the others, nor those of DL messages
@@ -115,7 +117,10 @@ class SrbEntity final : public ISrbPdcp {
   }
   void set_rx_security(const SecurityConfig& config) override {
     GSTACK_ASSERT(!refresh_ && "the keys change at the barrier");
+    // The SecurityModeCommand has gone out: integrity without the cipher, which comes later.
+    const bool is_smc = bearer_.lcid == 1 && !rx_keys_.checks_integrity() && !config.cipher;
     rx_keys_ = Protection(config, channel(false));
+    unprotected_left_ = is_smc && rx_keys_.checks_integrity() ? kMostUnprotected : 0;
   }
   void reestablish(uint16_t epoch, const SecurityConfig& config, bool at_barrier) override;
 
@@ -157,6 +162,8 @@ class SrbEntity final : public ISrbPdcp {
   WaitingMap waiting_;
   std::array<uint32_t, 2> held_{};  // by waiting_, in each of the rooms
   bool stuck_ = false;              // a message is lost for good: nothing is delivered any more
+  // Messages from before the UE had the keys that may still come (ISrbSink::on_srb_unprotected())
+  uint32_t unprotected_left_ = 0;
 };
 
 uint32_t SrbEntity::send(BufferPtr pdu) {
@@ -278,14 +285,25 @@ void SrbEntity::forget_waiting() {
 // COUNT anew, before it returns.
 bool SrbEntity::deliver(BufferPtr pdu) {
   const PduJob job{.count = rx_deliv_, .pdu = pdu.bytes()};
+  const auto size = static_cast<uint32_t>(job.pdu.size() - kHeader - kMacBytes);
   rx_keys_.crypt({&job, 1});
   if (!rx_keys_.verify(job)) {
+    const std::span<const uint8_t> mac = job.pdu.last(kMacBytes);
+    if (unprotected_left_ != 0 &&
+        std::all_of(mac.begin(), mac.end(), [](uint8_t octet) { return octet == 0; }) &&
+        sink_.on_srb_unprotected(bearer_.ue, bearer_.lcid, BufferView(pdu, kHeader, size))) {
+      if (unprotected_left_ != 0) {  // the sink may have changed the keys
+        --unprotected_left_;
+      }
+      ++rx_deliv_;
+      return true;
+    }
     shared_.counters.integrity.add();
     sink_.on_srb_integrity_failure(bearer_.ue, bearer_.lcid);
     return false;
   }
+  unprotected_left_ = 0;
   ++rx_deliv_;
-  const auto size = static_cast<uint32_t>(job.pdu.size() - kHeader - kMacBytes);
   sink_.on_srb_sdu(bearer_.ue, bearer_.lcid, BufferView(pdu, kHeader, size));
   return true;
 }
@@ -307,7 +325,7 @@ void SrbEntity::start_epoch(uint16_t epoch, const Protection& tx_keys, const Pro
   bearer_.epoch = epoch;
   tx_keys_ = tx_keys;
   rx_keys_ = rx_keys;
-  tx_next_ = rx_deliv_ = 0;
+  tx_next_ = rx_deliv_ = unprotected_left_ = 0;
   forget_waiting();
   stuck_ = false;
   refresh_.reset();

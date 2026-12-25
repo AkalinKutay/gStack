@@ -129,10 +129,8 @@ size_t End::pump(uint32_t budget) {
 
 size_t End::pump_all() {
   size_t written = 0;
-  for (int idle = 0; idle < kIdleCalls;) {
-    const size_t more = pump();
+  for (size_t more = pump(); more != 0 || drb_->tx.work_left(); more = pump()) {
     written += more;
-    idle = more == 0 ? idle + 1 : 0;
   }
   return written;
 }
@@ -156,8 +154,7 @@ std::vector<Pdu> End::take() {
 
 std::vector<Pdu> End::take_all() {
   std::vector<Pdu> pdus;
-  for (int idle = 0; idle < kIdleCalls;) {
-    idle = pump() == 0 ? idle + 1 : 0;
+  while (pump() != 0 || drb_->tx.work_left()) {
     for (Pdu& pdu : take()) {
       pdus.push_back(std::move(pdu));
     }
