@@ -29,13 +29,6 @@ struct Counters {
   metrics::Counter& end_markers = metrics::counter("sdap_rx_end_markers");
 };
 
-// A BufferPtr shows its bytes only, not where they lie in the block.
-BufferRef window_of(BufferPtr& buffer) noexcept {
-  const BufferRef window = buffer.release();
-  buffer = BufferPtr::adopt(window);
-  return window;
-}
-
 class Sdap final : public ISdap {
  public:
   void set_drb(UeKey key, PduSessionId id, DrbId drb, const SdapConfig& config) noexcept override {
@@ -93,8 +86,8 @@ class Sdap final : public ISdap {
     const DrbId drb = session->drb_of[qfi] != 0 ? session->drb_of[qfi] : session->default_drb;
     if (drb != 0 && ue->drbs[drb].config.dl_header) {
       // Figure 6.2.2.2-1. RDI and RQI stay 0: no reflective mapping (ran-protocols.md 5).
-      const BufferRef window = window_of(sdu);
-      sdu.set_window(window.offset - kHeaderBytes, window.len + kHeaderBytes);
+      const auto size = static_cast<uint32_t>(sdu.bytes().size());
+      sdu.set_window(sdu.offset() - kHeaderBytes, size + kHeaderBytes);
       sdu.bytes()[0] = qfi;
     }
     return drb;
@@ -129,8 +122,7 @@ class Sdap final : public ISdap {
       counters_.qfi.add();
       return std::nullopt;
     }
-    const BufferRef window = window_of(sdu);
-    sdu.set_window(window.offset + kHeaderBytes, window.len - kHeaderBytes);
+    sdu.set_window(sdu.offset() + kHeaderBytes, static_cast<uint32_t>(pdu.size()) - kHeaderBytes);
     return qfi;
   }
 

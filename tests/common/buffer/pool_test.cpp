@@ -211,6 +211,23 @@ TEST(BufferPtr, WindowMovesWithTheRight) {
   EXPECT_TRUE(pool->try_acquire());
 }
 
+// Looking at the place of the window takes no right and gives none away.
+TEST(BufferPtr, TellsWhereItsWindowLies) {
+  const Pool pool = owned_pool(256, 1);
+  BufferPtr ptr = pool->try_acquire();
+  EXPECT_EQ(ptr.offset(), 0U);
+  ASSERT_NE(ptr.block(), nullptr);
+  EXPECT_EQ(ptr.block()->capacity, 256U);
+  EXPECT_EQ(ptr.block()->pool, pool.pool.get());
+  ptr.set_window(128, 100);
+  EXPECT_EQ(ptr.offset(), 128U);
+  const BufferPtr second = BufferPtr::adopt(ptr.share());
+  EXPECT_EQ(second.block(), ptr.block());
+  EXPECT_EQ(second.offset(), 128U);
+  EXPECT_EQ(ptr.block()->refs.load(), 2U);
+  EXPECT_EQ(BufferPtr().block(), nullptr);
+}
+
 // Every operation on blocks belongs to the real-time path (platform.md 8.2).
 TEST(BufferPool, KeepsTheRealTimeRules) {
   const Pool pool = owned_pool(256, 2);

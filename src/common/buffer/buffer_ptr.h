@@ -132,6 +132,11 @@ class BufferPtr {
 
   explicit operator bool() const noexcept { return ref_.block != nullptr; }
 
+  // Where the window lies, to look at only: the right stays here. offset() counts as in
+  // set_window(); block() is a null pointer if this is empty.
+  GSTACK_RT const BufferBlock* block() const noexcept { return ref_.block; }
+  GSTACK_RT uint32_t offset() const noexcept { return ref_.offset; }
+
  private:
   BufferRef ref_{};
 };
