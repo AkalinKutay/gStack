@@ -32,8 +32,9 @@ class RadioTx {
   // Realtime mode, a slot without DL symbols: without a cell it is not sent before its cutoff. A
   // cell that starts meanwhile may need it for the lead of its first burst.
   GSTACK_RT void wait_without_cell(int64_t slot, const std::atomic<bool>& stop) noexcept;
-  // The slot from L1. nullptr: it did not come until the cutoff, or it never will.
-  GSTACK_RT const phy::TxSlot* take(int64_t slot, const std::atomic<bool>& stop) noexcept;
+  // The slot from L1, which stays in the ring. nullptr: it did not come until the cutoff, or it
+  // never will.
+  GSTACK_RT const phy::TxSlot* find(int64_t slot, const std::atomic<bool>& stop) noexcept;
   // First slot that the cell sends, as far as slot `now` can know. kNoSlot: there is no cell.
   GSTACK_RT int64_t first_of_cell(int64_t now) const noexcept;
   GSTACK_RT radio::TxChunk make_chunk(int64_t slot, bool has_samples, int64_t cell) const noexcept;
@@ -55,8 +56,7 @@ class RadioTx {
   RadioStatus published_;
 
   int64_t first_ = 0, next_ = 0;
-  phy::TxSlot from_l1_{};
-  bool has_from_l1_ = false;                     // taken from the ring, but not sent yet
+  phy::TxSlot from_l1_{};                        // copy of the next one in the ring
   bool burst_open_ = false;                      // the device waits for the rest of a burst
   bool resumes_ = false;                         // after a late slot the radio starts it again
   bool device_down_ = false;                     // given up; no calls any more

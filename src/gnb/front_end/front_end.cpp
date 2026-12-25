@@ -129,6 +129,7 @@ Result<void> FrontEnd::start_at(int64_t slot) {
   shared_.rx_failure.store(RestartCause::none, std::memory_order_relaxed);
   shared_.rx_failed_from.store(kNoSlot, std::memory_order_relaxed);
   shared_.tx_failed.store(false, std::memory_order_relaxed);
+  shared_.rx_drained.store(false, std::memory_order_relaxed);
   // No tick targets the slots before that of the first tick, slot + 1, so nobody would ever deliver
   // them. Waiting for them would lock up stepped mode: radio-rx waits for these very slots.
   shared_.stepped_to.store(slot + 1 + config_.dl_lead_slots, std::memory_order_relaxed);
@@ -179,6 +180,7 @@ Result<void> FrontEnd::restart() {
   if (!rx_ || link_.running.load(std::memory_order_acquire)) {
     return Error{Errc::invalid_state, "radio front end: the cell is not stopped"};
   }
+  wait_for_last_tick();
   stop();
   const RadioStatus ended = status();
   const std::optional<int64_t> begun = std::exchange(restarted_ns_, std::nullopt);
@@ -201,6 +203,20 @@ Result<void> FrontEnd::restart() {
     note_failure();
   }
   return result;
+}
+
+// Only if the device is given up: otherwise the ticks go on for ever.
+void FrontEnd::wait_for_last_tick() noexcept {
+  if (!stepped() || !started_ ||
+      (!shared_.tx_failed.load(std::memory_order_acquire) &&
+       shared_.rx_failure.load(std::memory_order_acquire) == RestartCause::none)) {
+    return;
+  }
+  for (;;) {
+    const uint32_t seen = shared_.status_changed.prepare();
+    if (shared_.rx_drained.load(std::memory_order_acquire)) return;
+    shared_.status_changed.wait(seen);
+  }
 }
 
 Result<void> FrontEnd::reopen() {

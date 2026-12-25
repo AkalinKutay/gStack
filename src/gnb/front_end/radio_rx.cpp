@@ -247,6 +247,8 @@ bool RadioRx::coast(const std::atomic<bool>& stop) noexcept {
     if (env_.link.running.load(std::memory_order_acquire)) {
       ticks_cell_off_ = 0;
     } else if (ticks_cell_off_++ == kDrainTicks) {
+      env_.shared.rx_drained.store(true, std::memory_order_release);
+      env_.shared.status_changed.notify();
       return wait_until(stop, [] { return false; });
     }
   } else {

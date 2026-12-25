@@ -161,8 +161,7 @@ class RanSlot {
   RanSlot(Log& log, L1Link& link, Jitter jitter) : log_(log), link_(link), jitter_(jitter) {}
   ~RanSlot() { join(); }
 
-  int64_t stop_at = kNoSlot;           // the cell is stopped with this tick
-  std::atomic<bool> start_cell{true};  // at the next turn without a cell
+  int64_t stop_at = kNoSlot;  // the cell is stopped with this tick
 
   void run() {
     thread_ = std::thread([this] {
@@ -189,9 +188,13 @@ class RanSlot {
       phy::DlSlotRequest request{};
       request.dl_tti.slot = tick.slot_tick.target;
       EXPECT_TRUE(link_.phy_dl.try_push(request));
-      if (slot == stop_at) control(phy::PhyControlRequest::Type::Stop);
+      if (slot == stop_at) {
+        control(phy::PhyControlRequest::Type::Stop);
+        // Then the ticks go on until all answers to the Stop are taken, and no further.
+        turns_until_start_ = kTicksWithoutDevice + 1;
+      }
     }
-    if (!link_.running && start_cell.exchange(false)) {
+    if (!link_.running && --turns_until_start_ == 0) {
       control(phy::PhyControlRequest::Type::Start);
     }
   }
@@ -201,9 +204,12 @@ class RanSlot {
     EXPECT_TRUE(link_.phy_ctl.try_push(request));
   }
 
+  static constexpr int kTicksWithoutDevice = 8;
+
   Log& log_;
   L1Link& link_;
   Jitter jitter_;
+  int turns_until_start_ = 1;  // turns without a cell; the first one of every stream
   std::thread thread_;
 };
 
@@ -281,11 +287,7 @@ Log run_cell(const Setup& setup) {
     RadioStatus status;
     while (status.state != RadioState::restart) status = front_end->wait_status(status, 60'000);
     EXPECT_EQ(status.cause, RestartCause::device_error);
-    // The ticks go on until all answers to the Stop are taken, and no further.
-    l1.wait_for_step(setup.stop_at + 8 + 3);
-    std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    EXPECT_EQ(clock.sample_now(), (setup.stop_at + 8) * kSlot - 300);
-    ran_slot.start_cell = true;
+    while (link->running) std::this_thread::sleep_for(std::chrono::microseconds(100));
     const Result<void> restarted = front_end->restart();
     EXPECT_TRUE(restarted) << restarted.error().message;
   }

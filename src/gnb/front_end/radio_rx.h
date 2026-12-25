@@ -46,8 +46,9 @@ class RadioRx {
   // L1::step() may get. With the 4 slots up to the target there are 6, and phy_ul holds 8.
   static constexpr int64_t kMaxPendingSlots = 9;
   // Stepped mode without a device: once the cell has been off for this long, all answers of L1 were
-  // taken and there is nothing left to do. Else the number of ticks until the set-up thread comes
-  // would depend on the speed of the machine.
+  // taken and there is nothing left to do. FrontEnd::restart() waits for that. Else the number of
+  // ticks until the set-up thread comes would depend on the speed of the machine, and with it the
+  // slot in which the next stream begins.
   static constexpr int32_t kDrainTicks = 8;
 
   GSTACK_RT void take_packet(uint32_t lost) noexcept;

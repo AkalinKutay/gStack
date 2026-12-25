@@ -54,6 +54,7 @@ class ScriptedRadio final : public radio::Radio {
     const auto planned = answers.find(chunk.time / kSlot);
     const TxStatus status = planned == answers.end() ? TxStatus::ok : planned->second;
     leads.sent(chunk, status);
+    if (tx_slot != nullptr) waiting.push_back(tx_slot->size());
     return status;
   }
   bool wait_event(radio::RadioEvent&, uint32_t) noexcept override { return false; }
@@ -61,6 +62,9 @@ class ScriptedRadio final : public radio::Radio {
   std::map<int64_t, TxStatus> answers;  // by slot, else ok
   std::vector<Sent> slots;
   LeadCheck leads;
+  // If set: what is in there during each call. transmit() runs in radio-tx, the consumer.
+  const phy::TxSlotRing* tx_slot = nullptr;
+  std::vector<size_t> waiting;
   std::atomic<bool> stopped{false};
 };
 
@@ -261,6 +265,25 @@ TEST_F(RadioTxTest, SlotThatL1LeavesOutIsMissedAndTheNextOneKept) {
                                sent(2, full_, true, 3), sent(3, special_, false, 4)}));
   EXPECT_EQ(missed(), (std::vector<int64_t>{0, 1}));
   EXPECT_EQ(slot_missed_(), 2U);
+}
+
+// L1 may write to the samples again as soon as their slot has left the ring: not before transmit()
+// has returned, whatever it says. Slots that are not sent do not stay.
+TEST_F(RadioTxTest, SlotStaysInTheRingUntilItIsSent) {
+  start_cell();
+  radio_.tx_slot = &time_->link->tx_slot;
+  radio_.answers = {{1, TxStatus::late}};
+  deliver(0);
+  deliver(1);
+  deliver(3);
+  send(4);  // slot 2 is missing
+  EXPECT_EQ(radio_.waiting, (std::vector<size_t>{3, 2, 1, 1}));
+  EXPECT_EQ(radio_.tx_slot->size(), 0U);
+  deliver(3);  // too late
+  deliver(5);
+  send(2);  // slot 4 is an UL slot
+  EXPECT_EQ(radio_.waiting, (std::vector<size_t>{3, 2, 1, 1, 2, 1}));
+  EXPECT_EQ(radio_.tx_slot->size(), 0U);
 }
 
 TEST_F(RadioTxTest, LateSlotIsReportedOnce) {

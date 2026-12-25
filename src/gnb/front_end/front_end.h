@@ -60,7 +60,8 @@ class FrontEnd {
   void stop() noexcept;
 
   // One attempt to open and start the same radio again, on the same time axis. The cell has to be
-  // stopped.
+  // stopped. In stepped mode it first lets the ticks without the device come to their end, so that
+  // the new stream begins with the same slot every time.
   Result<void> restart();
   // restart() has given up and will not help any more, the process should end: the radio failed for
   // the third time within 60 s, or its stream is at the end (RestartCause::stream_ended). A failure
@@ -78,6 +79,7 @@ class FrontEnd {
   bool stepped() const noexcept { return config_.time == SlotClock::Mode::stepped; }
   Result<void> start_at(int64_t slot);
   Result<void> start_threads();
+  void wait_for_last_tick() noexcept;
   Result<void> reopen();
   void note_failure() noexcept;
 

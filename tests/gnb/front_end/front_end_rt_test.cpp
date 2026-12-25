@@ -1,6 +1,7 @@
 // The threads in realtime mode, as SCHED_FIFO threads and thus under rt_guard, with the realtime
-// loopback radio. What is checked holds however late the threads get the CPU; how late they were is
-// printed.
+// loopback radio. The time is virtual: it goes on when all threads sleep, so none of them is late
+// because the machine is busy, and what is planned is all that goes wrong. radio_rx_test.cpp and
+// radio_tx_test.cpp have what becomes of late threads.
 
 #include <gtest/gtest.h>
 
@@ -12,7 +13,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -22,6 +22,7 @@
 #include "radio/loopback/channel_hub.h"
 #include "tests/common/rt_guard/require.h"
 #include "tests/gnb/front_end/front_end_test_util.h"
+#include "tests/gnb/front_end/virtual_clock.h"
 
 GSTACK_REQUIRE_RT_GUARD();
 
@@ -130,7 +131,7 @@ class Cell {
       --hold_back;
       return;
     }
-    static_cast<void>(link_.tx_slot.free_slots());  // takes the place over from radio-tx
+    if (link_.tx_slot.free_slots() == 0) return;  // takes the place over from radio-tx
     link_.tx_samples(slot)[0] = {1, 1};
     delivered.push_back({slot, radio::monotonic_ns()});
     static_cast<void>(link_.tx_slot.try_push({slot_point(slot), slot * kSlot, dl}));
@@ -143,6 +144,7 @@ class Cell {
 };
 
 TEST(FrontEndRealtime, EveryTickOnceAndEverySlotSentOrMissed) {
+  const test::VirtualClock virtual_clock;
   const CellTiming timing = timing_for(k7D1S2U);
   const std::shared_ptr<ChannelHub> hub = ChannelHub::create(2, kRate, 1, Mode::realtime).value();
   hub->add_fault(0, {radio::FaultType::rx_overflow, 300 * kSlot, 5000});
@@ -179,11 +181,9 @@ TEST(FrontEndRealtime, EveryTickOnceAndEverySlotSentOrMissed) {
   };
   wait_for_ticks(100);
   cell.hold_back = 4;
-  // The planned error, or an earlier one if the threads were held up for too long.
   RadioStatus status;
   while (status.state != RadioState::restart) status = front_end->wait_status(status, 60'000);
-  std::printf("restart after %zu ticks: %s\n", cell.tick_count.load(),
-              std::string(to_string(status.cause)).c_str());
+  EXPECT_EQ(status.cause, RestartCause::device_error);
   // ran-slot gets its ticks until the cell is stopped.
   wait_for_ticks(cell.tick_count + 10);
   link->running = false;
@@ -242,6 +242,7 @@ TEST(FrontEndRealtime, EveryTickOnceAndEverySlotSentOrMissed) {
 
   const metrics::Histogram::Snapshot latency = metrics.tick_latency_us.snapshot(),
                                      sending = metrics.radio_tx_us.snapshot();
+  EXPECT_LE(latency.max, 250U);  // us, also of the ticks whose samples came 2 ms late
   std::printf(
       "tick after its slot began: mean %llu, max %llu us; transmit(): mean %llu, max %llu us;"
       " %zu ticks, %zu slots missed\n",

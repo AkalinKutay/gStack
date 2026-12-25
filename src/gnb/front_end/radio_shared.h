@@ -50,7 +50,11 @@ struct RadioShared {
 
   // --- radio-tx -> set-up thread ---
   std::atomic<RadioStatus> status{RadioStatus{}};
-  Notifier status_changed;
+  Notifier status_changed;  // the only one of the set-up thread
+
+  // --- radio-rx -> set-up thread ---
+  // Stepped mode: the device is given up, the cell is off and the last tick has been made.
+  std::atomic<bool> rx_drained{false};
 
   std::atomic<bool> radio_stopped{false};  // see stop_radio()
 

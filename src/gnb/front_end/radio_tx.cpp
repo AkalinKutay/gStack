@@ -15,7 +15,6 @@ RadioTx::RadioTx(const RadioEnvironment& env)
 
 void RadioTx::start(int64_t slot) noexcept {
   first_ = next_ = slot;
-  has_from_l1_ = false;
   burst_open_ = false;
   resumes_ = false;
   device_down_ = false;
@@ -36,7 +35,7 @@ bool RadioTx::run_once(const std::atomic<bool>& stop) noexcept {
   const bool has_dl = env_.timing.plan(slot).dl_symbols != 0;
   const phy::TxSlot* from_l1 = nullptr;
   if (has_dl) {
-    from_l1 = take(slot, stop);
+    from_l1 = find(slot, stop);
   } else if (!env_.stepped) {
     wait_without_cell(slot, stop);
   }
@@ -59,7 +58,10 @@ bool RadioTx::run_once(const std::atomic<bool>& stop) noexcept {
   }
   // What L1 delivered before the cell stopped still counts.
   const bool expected = of_cell || (from_l1 != nullptr && on_air);
-  if (!send(chunk, slot, expected, stop)) return false;
+  const bool goes_on = send(chunk, slot, expected, stop);
+  // Not before: from here on L1 may write to the samples of this slot again (l1_link.h).
+  if (from_l1 != nullptr) static_cast<void>(env_.link.tx_slot.try_pop(from_l1_));
+  if (!goes_on) return false;
   publish(monitor_.update(slot));
 
   ++next_;
@@ -92,21 +94,21 @@ void RadioTx::wait_without_cell(int64_t slot, const std::atomic<bool>& stop) noe
   }
 }
 
-const phy::TxSlot* RadioTx::take(int64_t slot, const std::atomic<bool>& stop) noexcept {
+const phy::TxSlot* RadioTx::find(int64_t slot, const std::atomic<bool>& stop) noexcept {
   const SlotPoint wanted = slot_point(slot);
   const int64_t cutoff = cutoff_ns(slot);
   for (;;) {
     const uint32_t seen = env_.link.radio_tx.prepare();
-    while (has_from_l1_ || env_.link.tx_slot.try_pop(from_l1_)) {
+    while (env_.link.tx_slot.try_peek(from_l1_)) {
       const int32_t distance = slot_distance(from_l1_.slot, wanted);
-      has_from_l1_ = distance > 0;
       if (distance > 0) return nullptr;  // L1 left this one out
       if (distance == 0) {
         GSTACK_ASSERT(from_l1_.time == slot_start_sample(slot, env_.timing.slot_samples()));
         GSTACK_ASSERT((from_l1_.tx_active_mask & ~env_.timing.plan(slot).dl_symbols) == 0);
         return &from_l1_;
       }
-      // Too late: it was reported when its time came.
+      // Too late: it was reported when its time came. Nobody has read its samples.
+      static_cast<void>(env_.link.tx_slot.try_pop(from_l1_));
     }
     if (env_.stepped || stop.load(std::memory_order_acquire)) return nullptr;
     if (!env_.link.radio_tx.wait_until(seen, cutoff)) return nullptr;

@@ -32,7 +32,13 @@ class L1Link {
 
   // The place of a slot in the sample rings. It is used again 20 slots later. Before a slot is
   // written, its writer calls free_slots() of the ring that carries the slots, rx_chunk or tx_slot:
-  // the acquire in it is what orders the new samples after the reads of the old ones.
+  // the acquire in it orders the new samples after all that the reader has read before it popped
+  // its latest element.
+  //
+  // tx_slot: radio-tx pops a slot after it has sent the samples, so L1 can tell from free_slots()
+  // whether the place is free, and leaves the new slot out if it is not.
+  // rx_chunk: l1-rx pops a chunk before it reads the samples. The next chunks order them, of which
+  // there are several within 20 slots.
   GSTACK_RT std::span<cs16> rx_samples(int64_t slot) const noexcept { return at(rx_, slot); }
   GSTACK_RT std::span<cs16> tx_samples(int64_t slot) const noexcept { return at(tx_, slot); }
 
