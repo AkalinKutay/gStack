@@ -851,10 +851,10 @@ her slot n için, sırayla:
   DL sembolü yoksa (TddPattern): transmit(sessiz ya da yalnız burst payı); tx_slot beklenmez. Hücre yokken kesim beklenir:
                        o sırada açılan hücrenin ilk burst'ü payını bu slotta alabilir (3.1)
   kesim = clock.slot_start_ns(n) − 250 µs
-  tx_slot'tan al, kesime kadar bekle (radio_tx.wait_until):
-    eleman.slot < n  : at; örnekleri kullanılmaz, ikinci bildirim yazılmaz
-    eleman.slot = n  : örnekleri yayınla
-    eleman.slot > n  : elemanı kendi slotuna kadar tut; n gelmeyecek, beklemeden kaçır
+  tx_slot'un sıradaki elemanına bak (try_peek), kesime kadar bekle (radio_tx.wait_until):
+    eleman.slot < n  : çek; örnekleri kullanılmaz, ikinci bildirim yazılmaz
+    eleman.slot = n  : örnekleri yayınla; transmit dönünce, sonucu ne olursa olsun, elemanı çek
+    eleman.slot > n  : eleman kendi slotuna kadar halkada kalır; n gelmeyecek, beklemeden kaçır
     kesim doldu      : kaçır
   kaçır              : sıfır slotunu yayınla; dl_slot_missed + 1; ind_tx ← Error{DlTti, SlotMissed, slot n}
   transmit late döndü: slot_lost_tx + 1; ind_tx ← Error{DlTti, SlotMissed, slot n}
@@ -864,6 +864,7 @@ her slot n için, sırayla:
 - Slot başına en çok bir `SlotMissed` yazılır. Halka doluysa eleman düşer ve `ind_tx_dropped` artar.
 - `SlotMissed` ve `dl_slot_missed`, ilk tikin hedefinden önce ve hücre yokken yazılmaz. UL slotunda `late` yalnız burst payı varsa `slot_lost_tx`'e girer. Tik geciktiyse `SlotMissed`, o slotu hedefleyen tikten önce gelebilir; L2 o slota çizelgeleme yapmaz.
 - Geç yazılan `tx_slot`'un örnek alanı 20 slot sonra yeniden kullanılır; `radio-tx` onu okumadığından L1'in geç yazması yayını bozmaz.
+- L1, 20 slot önceki elemanı hâlâ `tx_slot`'ta duran slotu kodlamaz (`tx_slot_dropped`): `radio-tx` o örnekleri okuyor olabilir.
 
 ---
 
@@ -882,7 +883,7 @@ her slot n için, sırayla:
 | Metrik | `metrics/metrics.h` | 4.5 |
 | İzleme | `trace/trace.h` | 4.6 |
 | Yapılandırma | `config/config.h` | 4.7 |
-| Zaman | `time/slot_point.h`, `time/slot_clock.h`, `time/timer_wheel.h` | `SampleTime`, `SlotPoint`, `SlotClock`, zamanlayıcı çarkı (4.10) |
+| Zaman | `time/slot_point.h`, `time/slot_clock.h`, `time/timer_wheel.h`, `time/monotonic.h` | `SampleTime`, `SlotPoint`, `SlotClock`, zamanlayıcı çarkı (4.10) |
 | SIMD | `simd/cpu.h`, `simd/avx2.h`, `simd/neon.h` | Bölüm 5 |
 | İşlemci | `arch/arch.h`, `arch/x86_64/`, `arch/aarch64/` | `cpu_relax`, `ticks`, `cpu_features` (5.1) |
 
@@ -1070,7 +1071,9 @@ class SpscRing {
  public:
   [[nodiscard]] bool try_push(const T&) noexcept;          // yalnız üretici
   [[nodiscard]] size_t free_slots() const noexcept;        // yalnız üretici; en az bu kadar try_push başarılı olur
+  [[nodiscard]] bool try_peek(T&) noexcept;                // yalnız tüketici; sıradaki elemanı okur, halkada bırakır
   [[nodiscard]] bool try_pop(T&) noexcept;                 // yalnız tüketici
+  [[nodiscard]] bool try_pop_wiped(T&) noexcept;           // try_pop; yuva üreticiye sıfırlanmış döner (anahtar taşıyan halka)
   [[nodiscard]] size_t size() const noexcept;              // yalnız tüketici; en az bu kadar try_pop başarılı olur
 };
 
@@ -1086,6 +1089,7 @@ class Notifier {                                           // tek tüketici thre
 
 - Kapasite tam **N**'dir; boş ile dolu, sarmayan 64 bit indekslerin farkıyla ayrılır, boş bırakılan yuva yoktur. Boş halkada `free_slots() = N`'dir.
 - Üretici ve tüketici indeksleri ayrı önbellek satırındadır; karşı tarafın indeksi yerel kopyada tutulur, böylece her işlemde satır taşınmaz. `free_slots()` yerel kopya yetmezse gerçek indeksi okur.
+- Eleman halka dışındaki bir belleği gösteriyorsa (`tx_slot` → `tx_samples`) tüketici onu `try_peek` ile okur ve belleğe son erişiminden sonra çeker; üretici, eleman halkadan çıkmadan o belleğe yazmaz. `free_slots()`'taki acquire sırayı kurar.
 - İki elemanı birlikte yazmak zorunda olan üretici (`Crc` + `RxData`, `phy.md` 6.1) önce `free_slots() ≥ 2` koşulunu arar; tek üretici olduğundan yer sonradan azalmaz.
 - Çok üreticili kuyruk yoktur: birden çok üretici, üretici başına bir `SpscRing` kullanır (4.3). Çalınabilir işçi kuyruğu `WorkerPool`'un iç yapısıdır.
 - Dolu kuyruk hatadır, bekleme değildir: `try_push` `false` dönerse sayaç artar ve olay kaydedilir. L1–L2 halkalarında dolu halkanın sonucu `phy.md` 6.1'dedir.
@@ -1266,6 +1270,8 @@ void shutdown() noexcept;                                                   // s
 |---|---|
 | Radyo | `slot_lost_tx`, `tx_host_late`, `tx_late`, `tx_underflow`, `tx_seq_error`, `rx_overflow`, `rx_seq_error`, `lost_samples`, `radio_state`, `ref_unlocked`, `lo_unlocked` |
 | Slot | `dl_slot_missed`, `ind_tx_dropped`, `sched_late` (L1'e teslim sınırı aşıldı, 2.6), `tick_latency_us`, `stage_us{stage}` (2.6'daki her adım), `ul_due_margin_us` (sonuç ile `pusch_due` arası), `deadline_hit` |
+| L1 (`CpuL1`), DL | `dl_start_late` (`l1-dl` slota T(n) − 270 µs'den sonra başladı, slot kodlanmadı), `tx_slot_dropped` (`tx_slot` dolu ya da slotun örnek yeri hâlâ okunuyor, slot kodlanmadı), `ind_dl_dropped` (`ind_dl`'de `Control`'ün yeri dışında yer yok, `Error` düştü), `tx_clipped` (`cs16`'ya doyurulan örnek) |
+| L1 (`CpuL1`), UL | `ul_grid_empty` (`grid_free` boş, istek `Late` oldu), `ind_rx_dropped` (`ind_rx` dolu; düşen `Rach` ve `Error`), `ul_soft_buffer_exhausted` (yumuşak tampon kalmadı, TB çözülmedi) |
 | LDPC | `ldpc_iter_capped`, `ldpc_cycle_ratio{cpu}`, `pool_steals{cpu}`, `pool_reject` |
 | Thread | `wake_latency_us{thread}`, `rt_load{cpu}` (100 ms penceresinin en büyüğü, 2.4), `queue_depth_max{queue}`, `pool_exhausted`, `log_dropped` |
 | Makine | `pkg_temp_c`, `freq_mhz{cpu}`, `throttle_count`, `rss_bytes` |
@@ -1839,6 +1845,8 @@ ASN.1 derleyicisi mouse07410/asn1c'dir, commit `2483a0168f2c6854f7cd59f39fd18fd9
 | Dayanıklılık | `soak` | 1 s / 24 s hücre çalışması | Yalnız yerel |
 
 `gstack_add_test()` her test programına `cmake/test_core_limit.cpp`'yi ekler: yumuşak `RLIMIT_CORE` `main()`'den önce 1 bayt olur ve ölüm testleri `core_pattern`'deki çökme raporlayıcısını (Ubuntu'da apport) başlatmaz. Boruya dökümde sınır 0 bunu önlemez (core(5), "Piping core dumps to a program"), 1 önler ([Linux 6.8, `do_coredump()`](https://github.com/torvalds/linux/blob/v6.8/fs/coredump.c#L591)).
+
+Uzun test programı `gstack_add_test(... SHARDS n)` ile bölünür: testleri `<ad>.0` … `<ad>.<n−1>` ctest girdilerine dağıtılır (GoogleTest'in `GTEST_TOTAL_SHARDS` ve `GTEST_SHARD_INDEX` değişkenleri), `TIMEOUT` her parçaya ayrı uygulanır ve testsiz kalan parça düşer.
 
 ### 7.2 Başarı ölçütleri
 

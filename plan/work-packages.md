@@ -289,8 +289,8 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Yazar | `tests/ran/handshake_model/` |
 | Bağımlı | B1 |
 | Belge | `ran-protocols.md` 9.5, 9.5.1 |
-| Arayüz | `test_handshake_model` (küçük yapılandırmalar, `unit`), `handshake_scan` (tam tarama ve rastgele yürüyüş; yalnızca yerel, elle başlatılır: en büyük tam tarama 24 GB bellek ve yaklaşık 18 dakika ister) |
-| Test, bağımsız referans | Denetçi, bilerek bozulan kurallarla sınanır: 9.5.1'deki on ihlalin onu da bulunur. Başlangıç kodu geliştiriciye ayrıca verilir. |
+| Arayüz | `test_handshake_model` (küçük yapılandırmalar, `unit`), `handshake_scan` (tam tarama ve rastgele yürüyüş; yalnızca yerel, elle başlatılır: en büyük tam tarama 8,8 GB bellek ve yaklaşık 12 dakika ister) |
+| Test, bağımsız referans | Denetçi, bilerek bozulan kurallarla sınanır: 9.5.1 tablosundaki 34 bozmanın hepsi bulunur. Başlangıç kodu geliştiriciye ayrıca verilir. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. 9.5.1 tablosundaki durum ve geçiş sayıları yeniden üretilir, ihlal 0; protokol değişirse önce bu test güncellenir |
 
 #### K22 · SIP istemcisi: `ims_client`
@@ -599,11 +599,11 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 
 | | |
 |---|---|
-| Amaç | Sabit commit'ten ve on yedi yamayla derlenen Kamailio; üç CSCF'nin betikleri ve birimleri. |
+| Amaç | Sabit commit'ten ve yirmi iki yamayla derlenen Kamailio; üç CSCF'nin betikleri ve birimleri. |
 | Yazar | `configs/kamailio/`, `scripts/ims/`, `scripts/host/systemd/gstack-ims-pcscf.service`, `scripts/host/systemd/gstack-ims-icscf.service`, `scripts/host/systemd/gstack-ims-scscf.service`, `scripts/host/systemd/gstack-core.service.d/ims.conf`, `tests/ims/alg_select/`, `tests/ims/cscf/` |
 | Bağımlı | K22, K23 |
 | Belge | `ims.md` 2.3, 2.4, 2.5, 2.6, 3.2, 6; `platform.md` 6.3, 9; `core-network.md` 6.7 |
-| Arayüz | `build_kamailio.sh` (commit `45d57b250b` + `scripts/ims/patches/`'teki on yedi yama, `ims.md` 6.2; kullanıcı olarak derler, `/opt` altına yazmaz); P-, I-, S-CSCF yapılandırması; `configs/kamailio/site.yaml`; `scripts/ims/gen_site.py`: `core.yaml` ve `site.yaml`'dan `/run/gstack-ims/`'i üretir, `--check` farkı yazar. P-CSCF, telefondan gelen ilk isteklere (SUBSCRIBE dahil) P-Asserted-Identity ekler: S-CSCF'nin `can_subscribe_to_reg`'i onsuz aboneliği reddeder. Denenmiş başlangıç yapılandırması: `.work/scratch/ims/k22-lab/smoke` Rx kuralları (`ims.md` 6.4): `Rx_AAR` yalnızca SDP'li yanıtta (`has_body("application/sdp")`) çağrılır, oturum yenileyen SDP'siz UPDATE'in yanıtında çağrılmaz; PCF her AAR'ı tam liste sayar ve eksik bileşenin kurallarını siler. `c=0.0.0.0` ile bekletmede (RFC 3264 §8.4) de `Rx_AAR` çağrılır, SDP değiştirilmez ve istek reddedilmez: PCF 2001 döner ve o bileşenin kurallarını olduğu gibi tutar. |
+| Arayüz | `build_kamailio.sh` (commit `45d57b250b` + `scripts/ims/patches/`'teki yirmi iki yama, `ims.md` 6.2; kullanıcı olarak derler, `/opt` altına yazmaz); P-, I-, S-CSCF yapılandırması; `configs/kamailio/site.yaml`; `scripts/ims/gen_site.py`: `core.yaml` ve `site.yaml`'dan `/run/gstack-ims/`'i üretir, `--check` farkı yazar. P-CSCF, telefondan gelen ilk isteklere (SUBSCRIBE dahil) P-Asserted-Identity ekler: S-CSCF'nin `can_subscribe_to_reg`'i onsuz aboneliği reddeder. Denenmiş başlangıç yapılandırması: `.work/scratch/ims/k22-lab/smoke` Rx kuralları (`ims.md` 6.4): `Rx_AAR` yalnızca SDP'li yanıtta (`has_body("application/sdp")`) çağrılır, oturum yenileyen SDP'siz UPDATE'in yanıtında çağrılmaz; PCF her AAR'ı tam liste sayar ve eksik bileşenin kurallarını siler. `c=0.0.0.0` ile bekletmede (RFC 3264 §8.4) de `Rx_AAR` çağrılır, SDP değiştirilmez ve istek reddedilmez: PCF 2001 döner ve o bileşenin kurallarını olduğu gibi tutar. |
 | Test, bağımsız referans | `ims.md` 6.7'deki deneylerin tümü `ims_client` (K22) ve sahte Rx/Cx ucuyla (K23) yinelenir. `ims_client` katı kipte koşar (`sip.tolerate` boş): 6.4'teki beş sapma yamalarla giderilmiştir. Her yama ayrıca sınanır: `build_kamailio.sh -x <no>` ile o yama ve üzerine kurulu olanlar olmadan derlenince kendi testi başarısız olur. Algoritma yaması için UE'nin sunduğu her sırada P-CSCF'nin seçtiği birleşim denetlenir. SIPp'in `register.xml` ve `caller.xml` senaryoları (K23), `ims.require_ipsec` kapalıyken Kamailio'ya karşı koşar; kayıt ve arama tamamlanır. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. `/opt/gstack` için H1'i bekler; `libmnl-dev` ve `sip-tester` geliştirmede kullanıcı dizinine açılır, gerçek kurulumları H1'dedir; commit veya yama uymuyorsa betik durur; birimler `systemd-analyze verify`'dan geçer; `gen_site.py` bozuk `site.yaml`'da çıktıyı siler ve 1 döner; günlükte `ck`, `ik` ve nonce yok |
 
@@ -643,7 +643,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Belge | `phy.md` 4.1, 5.3, 5.4, 8.2; `platform.md` 5, 5.1 |
 | Arayüz | `LdpcDecoder`'ın CPU gerçeklemesi (`ldpc_backend: avx2`): açılışta ölçülen maliyet modeli, `fits` (ortak planın CPU ölçütü), sürerken yükselen `iteration_limit`, süre sınırı, iptal, CRC ile erken durdurma, ölçülen hız oranı |
 | Test, bağımsız referans | Bağımsız referans: T3'ün BP çözücüsü; Sionna kod sözcükleri + AWGN. Kayıp, `ldpc_bler.vec`'in altı kodunun her birinde ayrı ölçülür: bizim 8 yineleme ↔ BP 8 yineleme (`phy.md` 8.2, "LDPC kaybı"). LLR ölçeği sabit 4'tür (`phy/common/llr.h`); β orana ve modülasyona göre seçilmez (`LdpcJob`'da Q_m yok): satır 0–3'te 2; öbür satırlarda ilk 2 yinelemede 2, sonra 1; zayıf LLR'si çok olan CB'de (`phy.md` 4.1) ilk 4 yinelemede 1, sonra 0. Kontrol mesajı 31'de (7,75 LLR) sınırlanır. Ortak plan, testin verdiği çevrim tablosuyla (`phy.md` 5.4, "Dört E işçisi birden yavaşlarsa"): iki slotta 4. iletimde 8 satırın sınır çiftleri, 75 µs plan payıyla ve takvimde d = 150, u + 1'in hazır anında d = 0 ile yeniden üretilir. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 4.1 sözleşmesinin 8 kuralı testli. CRC tutsa da bilgi bitlerinden birinin LLR'si 0 ise CB bitmiş sayılmaz: RV 1 ya da RV 2 ile yalnız parite alınmış CB `Ok` olmaz. Kural 5 (`phy.md` 5.4): sınırıyla yetişmeyen CB 4 yinelemeyle yetişiyorsa başlar, yetişmiyorsa `NotDecoded` olur; süren CB, r_i'li model ile kendi en kısa yinelemesinin (ilki hariç) büyüğüne göre bırakılır. r_i'de ilk yineleme sayılmaz, üçten az yinelemede biten CB r_i'yi yükseltmez: 1,20 kat yavaş çekirdek ± %2 içinde okunur. `iteration_limit` sürerken yükselince CB yeni sınıra kadar sürer, yayımlanmış `PoolTask` değişmez. `cbs_left` `complete_one`'dan önce eksilir: işi hemen yeniden kullanan testte TSan uyarısı ve bozuk sayaç 0; BLER = 10⁻²'de aynı yinelemeli BP'ye kayıp altı kodun her birinde ≤ 0,3 dB; `a3_12` istisnası gerekmedi (`phy.md` 8.2); T4 ile ölçülen CB çevrimi `phy.md` 5.3 tablosunu aşmaz; skaler ve AVX2 bit bit aynı |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 4.1 sözleşmesinin 8 kuralı testli. CRC tutsa da bilgi bitlerinden birinin LLR'si 0 ise CB bitmiş sayılmaz: RV 1 ya da RV 2 ile yalnız parite alınmış CB `Ok` olmaz. Kural 5 (`phy.md` 5.4): sınırıyla yetişmeyen CB 4 yinelemeyle yetişiyorsa başlar, yetişmiyorsa `NotDecoded` olur; süren CB, r_i'li model ile kendi en kısa yinelemesinin (ilki hariç) büyüğüne göre bırakılır. r_i'de ilk yineleme sayılmaz, tek yinelemede biten CB r_i'yi yükseltmez, iki yinelemede biten kısasıyla yükseltir: 1,20 kat yavaş çekirdek **yapay sürelerle** ± %2 içinde okunur. `iteration_limit` sürerken yükselince CB yeni sınıra kadar sürer, yayımlanmış `PoolTask` değişmez. `cbs_left` `complete_one`'dan önce eksilir: işi hemen yeniden kullanan testte TSan uyarısı ve bozuk sayaç 0; BLER = 10⁻²'de aynı yinelemeli BP'ye kayıp altı kodun her birinde ≤ 0,3 dB; `a3_12` istisnası gerekmedi (`phy.md` 8.2); T4 ile ölçülen CB çevrimi `phy.md` 5.3 tablosunu aşmaz; skaler ve AVX2 bit bit aynı |
 
 #### P7 · Polar ve kısa blok kod
 
@@ -782,7 +782,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | | |
 |---|---|
 | Amaç | SDF süzgeçli PDR, MFBR, `ims` tamponu, aynı DNN'de iç anahtarlama. |
-| Yazar | `src/core/upf/sdf/`, `src/core/upf/switching/`, `tests/core/upf_voice/` |
+| Yazar | `src/core/upf/switching/`, `tests/core/upf_voice/`; `src/core/upf/{forwarder,packet,stats}` (süzgeç K3'ün `rules` dosyalarındadır) |
 | Bağımlı | K3 |
 | Belge | `core-network.md` 1.3, 6.4, 6.8; `ims.md` 1.3, 3.5 |
 | Arayüz | `UserPlane::modify` ile ses kuralı; UE ↔ UE yolu |
@@ -931,7 +931,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Yazar | `src/core/amf/ngap/`, `tests/core/amf_ngap/` |
 | Bağımlı | K9, C7, C8 |
 | Belge | `core-network.md` 1.2, 7.2, 7.4; `ran-protocols.md` 7.1, 8.3 |
-| Arayüz | NGAP dağıtıcısı, UE NGAP bağlamı, paging, Overload |
+| Arayüz | NGAP dağıtıcısı, UE NGAP bağlamı, paging |
 | Test, bağımsız referans | pycrate ile kurulmuş gNB mesajları; R7/R10 kodu kullanılmaz. İkinci `on_connected()`: UE'ler CM-IDLE olur, NG SETUP beklenir; 2'den az akışta ve `send()` `false` dönünce ilişki kapanır. `on_message()` içinde `close()` çağrılabilir; uç yalnız `on_closed()`'da veya `on_readable()` döndükten sonra yıkılır ya da yeniden kurulur, testi yazılır. Bağımsız gNB'ler I1'dedir. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. 1.2'deki yordamların NGAP yanı testli; çözülemeyen mesaj ilişkiyi kapatmaz |
 
@@ -1017,7 +1017,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Belge | `phy.md` 4.1, 6.1, 6.4, 6.5, 8.2 |
 | Arayüz | `test_ldpc_backend` (skaler, AVX2, NEON), `test_l1_backend` (`cpu`, `cuda`) |
 | Test, bağımsız referans | Girdi ve beklenen çıktı T1–T3 vektörleridir; hiçbir arka uçtan üretilmez. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. `phy.md` 8.2'deki altı satır kodlandı; P6'nın çözücüsü LDPC satırlarını geçer; bilerek bozulmuş bir sahte arka uç her satırda yakalanır. `L1` DL satırı P14'te, UL ve sözleşme satırları P15'te kapanır. P6, P14, P15 ve J paketlerinin yazarlarından farklı bir geliştirici yazdı |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: F öncelikli thread'de koşan kod yok · bağımsız denetim kapandı. `phy.md` 8.2'deki sekiz satır kodlandı; P6'nın çözücüsü LDPC satırlarını geçer; bilerek bozulmuş bir sahte arka uç her satırda yakalanır. `L1` DL satırı P14'te, UL ve sözleşme satırları P15'te kapanır. P6, P14, P15 ve J paketlerinin yazarlarından farklı bir geliştirici yazdı |
 
 #### J2 · GPU LDPC çekirdeği
 
@@ -1103,7 +1103,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | Belge | `ran-protocols.md` 2.1, 2.12, 9, 10.2, 10.3, 11, 13.1, 13.3; `phy.md` 6.1, 6.4 |
 | Arayüz | `ran-slot` iş işlevi, `IPhyPort` kullanıcısı, Wireshark MAC-NR çerçevesi. UL PDU'sunun `Error`'ı `Crc`'den (PUCCH'te `Uci`'den) önce gelir (`phy.md` 6.1). `ran-slot`, tik sonunda tüketici başına en çok bir `notify()` yapar (`ran-protocols.md` 11). Çizelgeleme sırası (`ran-protocols.md` 2.1, adım 6): `begin_slot` → yayın → `hold_ul_places` → `RandomAccess::schedule_dl(…, held)` → `Scheduler::schedule_dl` → `schedule_msg3_repetition(…, held)` → `Scheduler::schedule_ul` → `build` |
 | Test, bağımsız referans | 10⁶ slot: rastgele UE, HARQ hatası, SR/BSR, `LateRequest` ve `SlotMissed`; R8'in çakışma denetçisi. |
-| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 13.1'in zamanlayıcı, HARQ ve bağlantı kopması satırları geçer; `RadioLinkFailure` kopma başına bir kez, `RadioLinkRecovered` UE duyulunca yazılır; `Dtx`'ten sonra süren HARQ süreçleri, Msg3'ün bıraktığı UL süreç 0 dışında, aynı NDI ile devam eder, `TimingAlignment`'tan sonra yalnız UL süreçleri yeni TB ve çevrilmiş NDI ile başlar, ACK almamış DL TB'leri aynı NDI ve RV 0 ile yinelenir (2.12), hepsi testli; `SlotMissed` alan slotun `Dtx`'i OLLA, AL ve bağlantı hatası sayacına yazılmaz; slot işi ≤ 100 µs ortalama, ≤ 300 µs en kötü (hedef) ölçüldü |
+| Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 13.1'in zamanlayıcı, HARQ ve bağlantı kopması satırları geçer; `RadioLinkFailure` kopma başına bir kez, `RadioLinkRecovered` UE duyulunca yazılır; `Dtx`'ten sonra süren HARQ süreçleri, Msg3'ün bıraktığı UL süreç 0 ile hiç duyulmamış ve artık hiçbir izne sığmayan UL TB'si (bırakılır, NDI çevrilir) dışında, aynı NDI ile devam eder, `TimingAlignment`'tan sonra yalnız UL süreçleri yeni TB ve çevrilmiş NDI ile başlar, ACK almamış DL TB'leri aynı NDI ve RV 0 ile yinelenir (2.12), hepsi testli; `SlotMissed` alan slotun `Dtx`'i OLLA, AL ve bağlantı hatası sayacına yazılmaz; slot işi ≤ 100 µs ortalama, ≤ 300 µs en kötü (hedef) ölçüldü |
 
 #### V2 · Zamanlayıcı: GBR ve DRX
 
@@ -1196,10 +1196,10 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | | |
 |---|---|
 | Amaç | V2'nin sınıflandırıcısını ve DRX yüklemini MAC slot döngüsüne bağlamak. |
-| Yazar | `src/ran/mac/slot/qos_bind*`, `tests/ran/mac_slot_qos/` |
+| Yazar | `src/ran/mac/slot/` (bağlama `qos_bind*`'ta; R13'ün `MacSlot` ve `Bearers`'ında çağrı yerleri), `tests/ran/mac_slot_qos/` |
 | Bağımlı | R13, V2 |
 | Belge | `ran-protocols.md` 2.1, 2.4, 2.4.1, 2.11, 10.3 |
-| Arayüz | `UeL2Config.channels[].qos` ve DRX profili ile çalışan `ran-slot` işi; `GbrNotFulfilled`, `GbrFulfilled` olayları |
+| Arayüz | `UeL2Config.channels[].qos` ve DRX profili ile çalışan `ran-slot` işi; `GbrNotFulfilled`, `GbrFulfilled` olayları; `Bearers::tick()`, süresi dolup atılan SDU sayısını UE ve LCID ile verir (`ran-protocols.md` 2.4.1, PER) |
 | Test, bağımsız referans | R13'ün 10⁶ slotluk benzetimi ses akışları ve DRX ile yinelenir; R8'in çakışma denetçisi. |
 | Bitiş | Derleyici uyarısı yok · birim testler geçer · `asan` (ASan + UBSan) ve `tsan` temiz · clang-format uygun · RT yasakları: `rt_guard` ihlali 0 · bağımsız denetim kapandı. 13.1'in GBR satırı slot döngüsünde geçer; DRX'te uyuyan UE'ye DCI yazılmaz; slot işi süresi yeniden ölçüldü |
 
