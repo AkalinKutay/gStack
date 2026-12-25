@@ -1,10 +1,10 @@
 #include "common/time/slot_clock.h"
 
-#include <time.h>
-
 #include <algorithm>
 #include <limits>
 #include <numeric>
+
+#include "common/time/monotonic.h"
 
 namespace gstack {
 namespace {
@@ -19,12 +19,6 @@ int64_t mul_div_floor(int64_t a, int64_t b, int64_t c) noexcept {
   const int128 product = int128{a} * b;
   const int128 quotient = product / c;
   return static_cast<int64_t>(product % c < 0 ? quotient - 1 : quotient);
-}
-
-int64_t monotonic_ns() noexcept {
-  timespec ts{};
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return int64_t{ts.tv_sec} * kNsPerSecond + ts.tv_nsec;
 }
 
 }  // namespace
