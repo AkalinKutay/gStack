@@ -1112,8 +1112,8 @@ gNB, çekirdek ağ, IMS sunucusu ve veritabanı aynı aygıttadır; dizüstü ge
 |---|---|---|
 | UL yumuşak tamponlar (GPU) | 187 MB | hesap: (16 · 32 + 16) · 354 816 B |
 | Çizge örnekleri: ızgara, kanal, LLR (GPU) | < 5 MB | hesap: 4 · (2 · 142 KB + 142 KB + 122 KB) + tablolar |
-| `tb_ul`, `tb_dl` | 21 MB | `phy.md` 6.1, `ran-protocols.md` 9.1 |
-| Paket havuzları | 63 MB | `ran-protocols.md` 9.1 toplamı |
+| `tb_ul`, `tb_dl` | 22 MB | `phy.md` 6.1, `ran-protocols.md` 9.1 |
+| Paket havuzları | 66 MB | `ran-protocols.md` 9.1 toplamı |
 | IQ halkaları | 3,7 MB | hesap: 2 · 20 · 92 160 B |
 | İzleme halkaları | 160 MB | hesap: ~10 thread · 16 MB (`platform.md` 4.6) |
 | CUDA çalışma zamanı ve sürücü | 0,5 GB | varsayım |

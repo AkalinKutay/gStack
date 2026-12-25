@@ -497,7 +497,7 @@ Uzunluk ve bit sınırları: [211] Tablo 6.3.2.1-1, [213] 9.2.2. RRC öncesi ort
 
    `sr_bits = 1` ve `harq_bits > 0` ise negatif ve pozitif SR satırları birlikte sınanır (1 bit: 4, 2 bit: 8 hipotez); negatif SR yalnız HARQ satırını kullanır.
 3. Semboller ve antenler üzerinde evresiz toplanır.
-4. En büyük enerji / kullanılmayan kaydırmalardan kestirilen gürültü oranı eşiğin altındaysa DTX.
+4. Gürültü, aynı PRB'de dinlenen öteki UE'lerin kullanabileceği kaydırmalar ve kazanan dizinin gecikmeden doğan eğimi (tek boyut) dışlanarak ölçülür. Eşik, F dağılımından PUCCH başına %1 yanlış alarma kurulur (hipotez sayısına bölünür); ACK biti başına yaklaşık %0,5 eder. Altında `Dtx`. Aynı kaynaktaki UE'lere birlikte karar verilir: bulunan UE'lerin gecikme kipleri çıkarılır, kalan sızıntı gürültüye eklenir, en çok üç tur.
 
 **Format 1** ([211] 6.3.2.4, 6.4.1.3.1):
 1. DMRS çift, veri tek sembollerdedir. Her atlama parçasında OCC ve dizi giderilir.
@@ -505,6 +505,7 @@ Uzunluk ve bit sınırları: [211] Tablo 6.3.2.1-1, [213] 9.2.2. RRC öncesi ort
 3. BPSK/QPSK kararı ve enerji tabanlı DTX eşiği.
 4. Yalnız SR taşıyan F1, sadece pozitif SR'de gönderilir: tek bit, b(0) = 0, BPSK ([213] 9.2.4; [211] 6.3.2.4.1). Negatif SR'de iletim yoktur.
 5. SR ve HARQ-ACK ikisi de F1 ise pozitif SR'de HARQ-ACK, SR kaynağında gelir; SR F0, HARQ-ACK F1 ise yalnız HARQ-ACK gelir ([213] 9.2.5.1). İlk durumda L2 iki kaynağı ayrı `PucchPdu` olarak verir, L1 ikisi için de `UciEntry` üretir; L2 `margin_db` değeri büyük olanı kullanır.
+6. Aynı kaynakta birden çok F1 desteklenmez (`InvalidPdu`); hücre düzeni F1 kullanmaz (`ran-protocols.md` 2.13).
 
 **Format 2** ([211] 6.3.2.5, 6.4.1.3.2):
 1. DMRS k = 3m + 1 (CRB0'a göre); c_init = (2¹⁷(14·n_sf + l + 1)(2N_ID0 + 1) + 2N_ID0) mod 2³¹.
@@ -520,12 +521,12 @@ Uzunluk ve bit sınırları: [211] Tablo 6.3.2.1-1, [213] 9.2.2. RRC öncesi ort
    - Hesabı MAC yapar; `PucchPdu.n_rb` gerçek sayıyı taşır. L1 bu değeri değiştirmez; DMRS, gürültü kestirimi, ters karıştırma ve rate matching (E = 16·N_sym·n_rb, [212] Tablo 6.3.1.4-1) yalnız bu PRB'leri kapsar.
 7. DTX, her bit sayısında iki ölçütle sınanır; biri eşiğin altındaysa `detection = Dtx`:
    - DMRS'in evre uyumlu gücü / kestirim gürültüsü.
-   - 3–11 bit: ρ = \|C_kazanan\| / √(32·Σy²); y = birleştirilmiş 32 LLR, C = Hadamard çıkışı. PUCCH'te %1 için ρ eşikleri: 4 bitte 0,51, 9 bitte 0,63, 11 bitte 0,67.
+   - 3–11 bit: ρ = \|C_kazanan\| / √(32·Σy²); y = birleştirilmiş 32 LLR, C = Hadamard çıkışı. PUCCH'te ρ eşikleri %5 içindir: 4 / 8 / 9 / 11 bitte 0,47 / 0,58 / 0,60 / 0,65; DMRS ölçütü %20'dir, birlikte %1.
    - PUSCH üstünde 3–11 bit: eşik z(0,02/2^K)/√32, z: normal dağılımın üst kuyruk noktası; 4 / 9 / 11 bitte 0,53 / 0,70 / 0,76. 32'den az LLR'de en çok 0,9·√(n/32). Veri okunduğunda bit başına yanlış ACK ≤ %0,9. 11 bitte 256QAM MCS 20–23'te gerçek ACK'in %15'e kadarı `Dtx` olur; hücrede slot başına en çok 4 ACK vardır.
    - 1–2 bit (PUSCH üstünde): ρ = \|C\| / √(n·Σy²); y yer tutucu x dışındaki ham LLR'ler, n sayıları. Eşik (karar): ρ ≥ min(2,6/√n; 0,9). 1–2 bit için β = 20,0 (indeks 11, UE'nin varsayılanı) kalır: n ≤ 8'de 0,9 geçerlidir; 256QAM MCS 23–27'de 1 bit ACK n = 6 alır, yanlış ACK ≤ %1,6 (ölçüm). β = 31,0 yanlış ACK'i ≤ %1,1'e indirir, ama ACK veriyi deldiğinden MCS 27'de ilk iletim BLER'ini 51 PRB'de 0,36'dan 0,69'a çıkarır; seçilmedi.
    - 12 bit ve üstü: ρ'nun yerini CRC alır (`crc = Fail`), DMRS ölçütünün yerini tutmaz. SCL sekiz yolu da denediğinden saf gürültü CRC6'yı (A = 12–19) %12, CRC11'i (A ≥ 20) %0,4 olasılıkla geçer (ölçüm: `phy_polar_bench --benchmark_filter=false_alarm`).
-   - DMRS eşiği, 12 bit ve üstü (karar): gürültüde yanlış alarm hedefi %5. Eşik, F dağılımının %95 noktasıdır; serbestlik dereceleri ν₁ = 2·N_atlama·n_rx, ν₂ = 2·n_rx·(N_DMRS − N_atlama). N_DMRS: anten başına DMRS RE sayısı; N_atlama: ayrı kestirilen atlama parçası sayısı. 1 RX, 2 PRB, atlamalı 2 sembolde N_DMRS = 16, eşik F(4, 28) = 2,71; atlamasız F(2, 30) = 3,32 (hesap).
-   - Sonuç, A = 12–19: DTX→ACK ≈ 0,05 · 0,12 · 0,5 = %0,3 (hesap; 0,5: yanlış çözülen bitin ACK olması). P13 benzetimle doğrular.
+   - DMRS ölçütü dört gecikme penceresinde (−750, 0, 750, 1500 ns) hesaplanır, en büyüğü alınır. Yanlış alarm hedefi 3–11 bitte %20, 12 bit ve üstünde %5; pencere başına dörtte biri. ν₁ = 2·d·N_kestirim·n_rx, ν₂ = 2·n_rx·N_DMRS − ν₁. d: 1–2 PRB'de 1, 3–7'de 2, 8–11'de 3, 12–16'da 4. N_kestirim: atlamalı 2 sembolde 2, ötekilerde 1; N_DMRS iki sembolün toplamıdır. 1 RX, 2 PRB, 2 sembol: atlamalı F(4, 28) = 3,88 (%5) / 2,71 (%20), atlamasız F(2, 30) = 5,09 / 3,32.
+   - Sonuç, A = 12–19: DTX→ACK ≈ 0,05 · 0,12 · 0,5 = %0,3 (hesap; 0,5: yanlış çözülen bitin ACK olması). Benzetim: A = 14 ve 19'da `Present` %4,5–4,9, DTX→ACK %0,27–0,30.
 
 **DTX, tüm biçimler:** DTX→ACK olasılığı ACK/NACK taşıyan her PUCCH biçiminde ≤ %1 olmalıdır ([104] 8.3.1). Eşikler gürültü girişiyle bu sınıra göre ayarlanır. `Detection.margin_db`, ölçütün eşiğe oranıdır ve L2'ye güven bilgisi olarak gider. Yalnız SR taşıyan F0/F1'de `Dtx` negatif SR demektir.
 
@@ -547,6 +548,7 @@ DCI 0_1 kullanılacaksa RRC bir portlu SRS kaynağı yapılandırmak zorundadır
 |---|---|---|---|
 | PUSCH, DMRS tip 1 | 2 | ±8,33 µs | [211] 6.4.1.1.3 |
 | PUCCH F2 | 3 | ±5,56 µs | [211] 6.4.1.3.2.2 |
+| PUCCH F0, F1 | 6 (PRB'nin iki yarısı) | ±2,78 µs | hesap: 1/(2·6·30 kHz) |
 
 - L1 `timing_offset_ns` raporlar; T_A komutuna çevirme ve süzme L2'dedir.
 - UE'nin TA ayar doğruluğu 30 kHz'de ±256·Tc ([133] Tablo 7.3.2.2-1).
@@ -1344,7 +1346,7 @@ struct L1Control {                     // l1_ctl
 - İşçiler aynı bloka kilitsiz yazabilir: CB başına yazılan `out_bits` = (A + 24)/C bittir (C > 1; CRC24B yazılmaz, 4.1) ve [214] 5.1.3.2 formülü bunu 8'in katı yapar (hesap); aralıklar bayt sınırında ayrıktır. C = 1'de tek CB, TB'yi ve CRC'sini yazar.
 - Blok başlığı ile TB baytları ayrı 64 baytlık satırlardadır (`platform.md` 4.1); GPU'nun yazdığı satıra CPU'nun başvuru sayacı düşmez.
 - Blok boyu ≥ TBS/8 + 3 bayt (TB CRC dahil): en büyük TB için 14084 bayt < 16384.
-- **`tb_ul` havuzu 768 blok** (hesap: 768 · 16384 = 12,6 MB). L1 en kötü durumda 544 blok tutar: CRC'si tutmamış her HARQ süreci için 1 (`max_ue` 32 · 16 = 512; süreç bırakılana kadar süre sınırı yoktur), çözülürken ayrılan kayıtlar 16 (2 UL slotu · 8), halkada bekleyen `RxData` 16 (2 UL slotu · 8). Kalan 224 blok RLC ve PDCP içindir.
+- **`tb_ul` havuzu 800 blok** (hesap: 800 · 16384 = 13,1 MB). L1 en kötü durumda 544 blok tutar: CRC'si tutmamış her HARQ süreci için 1 (`max_ue` 32 · 16 = 512; süreç bırakılana kadar süre sınırı yoktur), çözülürken ayrılan kayıtlar 16 (2 UL slotu · 8), halkada bekleyen `RxData` 16 (2 UL slotu · 8). Kalan 256 blok RLC, PDCP ve N3 kuyruğu içindir (`ran-protocols.md` 9.3).
 - L2, UE silinince veya UL HARQ süreci bırakılınca `HarqRelease` gönderir.
 
 **UL HARQ kaydının yaşamı.** Sahibi `l1-ul`, anahtarı (RNTI, harq_id):
@@ -1978,7 +1980,7 @@ Slot yolunda sanal çağrı yoktur: üreticiler iki `Notifier`'ı `open`'dan son
   modulation/   eşleyici, LLR demodülatör
   ofdm/         FFTW sarmalayıcı, modülatör, demodülatör, faz telafisi
   downlink/     ssb, pdcch, pdsch, csi_rs
-  uplink/       channel_estimator, equalizer, pusch, pucch, prach, harq_buffer
+  uplink/       channel_estimator, equalizer, pusch, pucch_receiver, pucch_sequences (F0/F1), pucch_format2, pucch_channel, pucch_tables, pucch_kernels, prach, harq_buffer
   processor/    CpuL1: L1 içi halkalar (queues.h), thread gövdeleri, DL/UL iş grafiği, arayüz uyarlayıcı
   cuda/         CudaL1 (orin-nx.md 4.12)
   l1_factory.cpp  make_l1
@@ -2023,7 +2025,7 @@ Kurallar:
 | `ofdm/` | `ofdm_scalar.cpp` | `ofdm_avx2.cpp` | `ofdm_neon.cpp` | Faz telafisi, `cf32` ↔ `cs16` |
 | `uplink/` | `channel_est_scalar.cpp` | `channel_est_avx2.cpp` | skaler | LS kestirim, süzme, ara değerleme |
 | `uplink/` | `equalizer_scalar.cpp` | `equalizer_avx2.cpp` | skaler | MRC/MMSE |
-| `uplink/` | `pucch_scalar.cpp` | `pucch_avx2.cpp` | skaler | Dizi korelasyonu |
+| `uplink/` | `pucch_scalar.cpp` | `pucch_avx2.cpp` | skaler | Dizi korelasyonu, F2 DMRS ve eşitleme |
 | `uplink/` | `prach_scalar.cpp` | `prach_avx2.cpp` | skaler | Kök çarpımı, güç profili |
 
 Gold dizisi ile 64 bitlik sözcüklerle çalışan LDPC ve Polar kodlayıcı taşınabilir C++'tır; çekirdek dosyası yoktur. FFT, FFTW'dedir.
@@ -2167,6 +2169,8 @@ PUCCH: TDLC300-100, 2 RX, 30 kHz; [104] / [141] SNR (dB):
 | F1 | ACK kaçırma ≤ %1 | −4,4 / −3,8 | −4,4 / −3,8 |
 | F2, 4 bit | ACK kaçırma ≤ %1 | 5,6 / 6,2 | 5,5 / 6,1 |
 | F2, 22 bit | UCI BLER ≤ %1 | 1,1 / 1,7 | 0,4 / 1,0 |
+
+PUCCH, 1 RX, aynı kanal, [104] SNR'sinde (gerileme tabanı, 20 / 40 MHz): ACK kaçırma F0 1 sembol %5,6 / 6,1; F0 2 sembol %4,8 / 4,3; F1 %3,9 / 4,3; F2 4 bit %5,2 / 5,3; F2 22 bit BLER %4,9 / 3,3; F1 NACK→ACK (−3,3 / −3,9 dB) %0,48 / 0,45.
 
 PRACH: 30 kHz, 2 RX, N_CS = 46; algılama ≥ %99, yanlış alarm ≤ %0,1; [104] / [141] SNR (dB):
 

@@ -117,7 +117,7 @@ Her `SlotIndication`'da sıra:
 2. L1 bildirimlerini (`PhyIndication`) `ind_ul`, `ind_dl`, `ind_tx`, `ind_rx` sırasıyla boşalt: `CrcEntry`, `RxDataEntry`, `UciEntry`, `ControlResponse`, `RachEntry`, `ErrorIndication`.
 3. UL MAC PDU'larını ayır; RLC'ye ver; BSR/PHR/C-RNTI güncelle.
 4. RLC zamanlayıcılarını ilerlet (zaman birimi slot).
-5. UP ve CP'den gelen RLC SDU'larını 9.5'teki kabul kuralıyla kuyruğa al.
+5. UP ve CP'den gelen RLC SDU'larını 9.5'teki kabul kuralıyla kuyruğa al. `dl_srb`'nin başındaki SDU'ya bakılır; ardından `l2_cmd` boş değilse o tikte `dl_srb`'den artık alınmaz, SDU halkada kalır ve sonraki tikte, komutlar uygulandıktan sonra alınır. SDU, CP'nin ondan önce yazdığı `ReconfigureUe`'nin mesajı olabilir (10.3) ve onunla aynı `epoch`'u taşır. `dl_sdu`'da bu gerekmez: bir komuta bağlı ilk SDU SLOT'ta henüz etkin olmayan bir `epoch` taşır, 9.5'in 2. kuralı onu yakalar.
 6. m slotunu çizelgele (2.4). Tik içi sıra (karar):
    1. `DlGrid::advance`, `PucchAllocator::advance`, `RandomAccess::advance`.
    2. `Scheduler::begin_slot`: jeton kovaları, ortalamalar, bu slotta verilecek UL izinleri.
@@ -647,7 +647,7 @@ UL BWP tüm taşıyıcıdır; N = N_RB (51 / 106). Düzen 32 UE içindir, 36 UE'
 - UL tepe hızı (hesap; 3 tam slot + slot 19, 64QAM / 256QAM): 20 MHz (3·40976 + 28168) / 10 ms = 15,1 / 20,0 Mb/s; 40 MHz (3·83976 + 71688) / 10 ms = 32,4 / 43,4 Mb/s.
 - **PRACH isteği:** `PrachPdu`'yu MAC üretir. Açılışta PRACH tablosundan hesaplar, her çerçevede slot 19'un `UlTtiRequest.prach` alanına koyar: {format A2, `start_symbol` 9, `n_occasions_time` 1, `fd_occasion` 0}. RA kapalıyken (`SetAdmission`) koymaz.
 
-**Ortak PUCCH kümesi:** `pucch-ResourceCommon` = 1: F0, sembol 12–13, PRB ofseti 0, döngüsel kaydırma {0, 4, 8} ([213] Tablo 9.2.1-1). r_PUCCH = ⌊2·n_CCE,0/N_CCE⌋ + 2·Δ_PRI. MAC, CCE ve PRI'yi r ∈ {0, 1, 2, 8, 9, 10} olacak şekilde seçer; böylece yalnızca PRB 0 ve N − 1 kullanılır ve slot başına 6 UE sığar ([213] 9.2.1). Bu küme özel yapılandırmadan önceki onaylar (Msg4) içindir.
+**Ortak PUCCH kümesi:** `pucch-ResourceCommon` = 1: F0, sembol 12–13, PRB ofseti 0, döngüsel kaydırma {0, 4, 8} ([213] Tablo 9.2.1-1). r_PUCCH = ⌊2·n_CCE,0/N_CCE⌋ + 2·Δ_PRI. MAC, CCE ve PRI'yi r ∈ {0, 1, 2, 8, 9, 10} olacak şekilde seçer; böylece yalnızca PRB 0 ve N − 1 kullanılır ve slot başına 6 UE sığar ([213] 9.2.1). Bu küme özel yapılandırmadan önceki onaylar (Msg4) içindir. Başka PUCCH taşımayan PRB çifti önce seçilir (karar); böylece bir slottaki iki Msg4 onayı PRB paylaşmaz: 1 RX'te 15 dB güçlü iki komşu, DTX → ACK'i %1,4–2,4'e çıkarır, tek komşu ≤ %0,6'da tutar (benzetim).
 
 **UE'ye özel kaynaklar:** u = UE'nin PUCCH dizini (0…35), g = u mod 6, q = ⌊u/6⌋. UE'nin tüm kaynakları 2 sembolde, aynı başlangıç sembolü 2g'dedir ve `intraSlotFrequencyHopping` açıktır.
 
@@ -754,8 +754,8 @@ Kaynak: [322] 6.2.2, [331] 9.1.1, 9.2.1. 18 bit SN gerekçesi: AM penceresi 12 b
 | Birleştirme payı | 4096 | 128 |
 | PDCP sıralaması (9.3) | 128 | 128 |
 | Yolda: `ul_sdu`, `ul_srb` | 2 slot · 696 alt PDU (2.7) + `ul_srb` 512 = 1904 | payın tamamı bir slotta tamamlanabilir: 128; yeni gelenler 4 · 14081 / 2305 = 24 |
-| N3 kuyruğu (9.3) | 512 | 32 |
-| Toplam | 6640, havuz 6656 | 440 |
+| N3 kuyruğu (9.3) | 512 + 32 = 544 | 32 + 32 = 64 |
+| Toplam | 6672 | 472 |
 
 Hiç ilerlemeyen yarım SDU için süre sınırı yoktur (karar). AM alıcısı bölüt atmaz: `t-Reassembly` dolunca yalnızca STATUS tetiklenir ([322] 5.2.3.2.4, 5.3.4), atma yordamı yalnızca göndericidedir ([322] 5.4). Süreyle bırakmak, yavaş ama sağlam bağlantıda alınmış baytları yeniden istetir ve eşin RETX_COUNT'unu yükseltirdi. Gerekmez de: takılan SDU yalnızca kendi UE'sinin payından yer; taşıyıcı yeniden kurulunca, silinince veya UE bırakılınca (2.12) blok döner.
 
@@ -1450,12 +1450,12 @@ Açılışta ayrılır; çalışma anında `malloc` yoktur. Bir havuzdan yalnız
 |---|---|---|---|---|---|
 | `pkt_up` | `ran-up` | 2304 B (128 B baş boşluk, kalan veri + MAC-I) | 16384 | 37,7 MB | N3'ten gelen SDU ≤ 2160 B; UL sıralama kopyası |
 | `pkt_up_large` | `ran-up` | 9344 B | 512 | 4,8 MB | 9000 B'ye kadar SDU |
-| `pkt_slot` | `ran-slot` | 2304 B | 6656 | 15,3 MB | UL bölüt birleştirme: 4096; tamamlanıp bırakılmamış SDU'lar: 2560 (3.5) |
-| `pkt_slot_large` | `ran-slot` | 9344 B | 440 | 4,1 MB | Büyük UL SDU birleştirme: 128; tamamlanıp bırakılmamış SDU'lar: 312 (3.5) |
+| `pkt_slot` | `ran-slot` | 2304 B | 6672 | 15,4 MB | UL bölüt birleştirme: 4096; tamamlanıp bırakılmamış SDU'lar: 2576 (3.5) |
+| `pkt_slot_large` | `ran-slot` | 9344 B | 472 | 4,4 MB | Büyük UL SDU birleştirme: 128; tamamlanıp bırakılmamış SDU'lar: 344 (3.5) |
 | `pkt_cp` | `ran-cp` | 2304 B | 1024 | 2,4 MB | SRB SDU, paging, SI; sırasını bekleyen UL SRB mesajının kopyası |
 | `pkt_cp_large` | `ran-cp` | 9344 B | 128 | 1,2 MB | Büyük RRC mesajı; sırasını bekleyen büyük UL SRB mesajının kopyası |
 | `tb_dl` | `ran-slot` | 16384 B | max_ue · 16 + 32 = 544 | 8,9 MB | DL HARQ TB: 512; ortak dolgu bloğu ve HARQ dışı PDSCH'ler: 32 (hesap: dolgu 1 + HARQ dışı PDSCH 8 · 3 slot = 25 ≤ 32) |
-| `tb_ul` | `l1-ul` | 16384 B | 768 | 12,6 MB | L1'in çözdüğü UL TB; L1 en çok 544 tutar (`phy.md` 6.1) |
+| `tb_ul` | `l1-ul` | 16384 B | 800 | 13,1 MB | L1'in çözdüğü UL TB; L1 en çok 544 (`phy.md` 6.1), L2 en çok 256 tutar (9.3) |
 
 `tb_dl` ve `tb_ul`'nin belleği `src/gnb`'nin ayırdığı ayrı `MappedRegion`'lardandır (`platform.md` 4.1, `phy.md` 6.5); L1 aynı bölgeleri aygıtına tanıtır.
 
@@ -1500,9 +1500,9 @@ L1 ──► tb_ul (BufferRef)
   GTP-U: iovec [16 B başlık][yük] ──► sendmmsg
 ```
 
-`tb_ul` bloğu son SDU gönderilince serbest kalır. L1 en çok 544 blok tutar (`phy.md` 6.1); RLC ve PDCP'ye 224 blok kalır (hesap: 768 − 544). Sıralamada bekleyen SDU'ların tuttuğu blok sayısı 128'i aşarsa kalanlar `pkt_up`'a kopyalanır; böylece L1 sınırdayken bile en az 96 blok akışa kalır (hesap: 224 − 128). Kopya da alınamazsa, yalnızca teslim sırasını bekleyen SDU'lar için sınır 192'dir; o zaman en az 32 blok kalır (hesap: 224 − 192).
+`tb_ul` bloğu son SDU gönderilince serbest kalır. L1 en çok 544 blok tutar (`phy.md` 6.1); RLC, PDCP ve N3 kuyruğuna 256 blok kalır (hesap: 800 − 544). Sıralamada bekleyen SDU'ların tuttuğu blok sayısı 128'i aşarsa kalanlar `pkt_up`'a kopyalanır; böylece L1 sınırdayken bile en az 128 blok akışa kalır (hesap: 256 − 128). Kopya da alınamazsa, yalnızca teslim sırasını bekleyen SDU'lar için sınır 192'dir; o zaman en az 64 blok kalır (hesap: 256 − 192).
 
-**N3 kuyruğu (karar):** PDCP'nin bıraktığı SDU, N3'e gidene kadar bloğunu tutar. Kuyruk en çok 80 `tb_ul`, 512 küçük (`pkt_slot`, `pkt_up`) ve 32 büyük blok tutar. PDCP'nin 128'i ve halkadaki 2 UL slotunun 16 TB'siyle 224'tür (hesap: 128 + 80 + 2 · 8). DRB'nin kuyruğundaki son paketle aynı bloktaki paket yeni blok saymaz. Yeni blok getiren paket, UE'nin tuttuğu blok sayısı boş yer sayısından az değilse atılır ve sayılır: tek UE en çok 40, birlikte dolan n UE'nin her biri 80 / (n + 1) `tb_ul` bloğu tutar. DRB'nin kuyruğu boşsa paketi her zaman alınır. N3'e ms başına en çok 112 paket gider, birikmiş hak en çok 1024 pakettir. Tepe hız 40 baytlık IP paketleriyle ms başına 111 pakettir (hesap: 43,4 Mb/s / 8 / 49 B). Tepe hızda ve o hızda 80 ms süren boşluğun kapanmasında atılan paket 0'dır (ölçüm).
+**N3 kuyruğu (karar):** PDCP'nin bıraktığı SDU, N3'e gidene kadar bloğunu tutar. Kuyruğun sınırı 80 `tb_ul`, 512 küçük (`pkt_slot`, `pkt_up`) ve 32 büyük bloktur; her UE bunların üstünde toplam bir blok daha tutabilir. Kesin üst sınır bu yüzden 112 `tb_ul`, 544 küçük ve 64 büyük bloktur (hesap: sınır + max_ue 32). PDCP'nin 128'i ve halkadaki 2 UL slotunun 16 TB'siyle `tb_ul`'de 256'dır (hesap: 128 + 112 + 2 · 8). DRB'nin kuyruğundaki son paketle aynı bloktaki paket yeni blok saymaz. Yeni blok getiren paket, UE'nin tuttuğu blok sayısı boş yer sayısından az değilse atılır ve sayılır: tek UE en çok 40, birlikte dolan n UE'nin her biri 80 / (n + 1) `tb_ul` bloğu tutar. Sınır üstü blok, kuyruğu boş olan DRB'nin paketi içindir: UE'nin böyle bir bloğu bekliyorsa paket atılır, beklemiyorsa alınır; UE'nin ya da başkalarının seli sesini böyle kesmez. N3'e ms başına en çok 112 paket gider, birikmiş hak en çok 1024 pakettir. Tepe hız 40 baytlık IP paketleriyle ms başına 111 pakettir (hesap: 43,4 Mb/s / 8 / 49 B). Tepe hızda ve o hızda tek UE'nin 80 ms süren boşluğunun kapanmasında atılan paket 0'dır (ölçüm).
 
 Sırası gelmeyen SRB mesajı, şifreli haliyle `pkt_cp`'ye, 2304 bayttan uzunsa `pkt_cp_large`'a kopyalanır; özgün blok hiçbir durumda bekletilmez. `t-Reordering` sonsuz olduğundan bekletilseydi, boşluk bırakan üç UE `tb_ul` ve `pkt_slot_large` bloklarını süresiz tutabilirdi. SRB başına en çok 64 küçük ve 16 büyük mesaj bekler (`UECapabilityInformation` en çok 16 parçadır, [331] 6.2.2 `segmentNumber` 0…15). Her SRB'nin 4 küçük, 1 büyük yeri kendisinindir; kalan 128 ve 32 yer ortaktır (hesap: 384 − 64 · 4, 96 − 64 · 1), bir UE bunların en çok yarısını alır. Sınır aşılınca olan 4.3'tedir.
 
@@ -2515,7 +2515,7 @@ class IIntegrity {
 - Paket başına çağrılan `ICipher`/`IIntegrity`, DRB kurulurken somut tipe bağlanır (`std::variant` + toplu çağrı); sanal çağrı toplu iş başına birdir.
 - RLC varlıkları açılışta ayrılır; `AddUe` ve `ReconfigureUe` slot yolunda bellek ayırmaz (`platform.md` 8.2).
 - `IRlcFactory`'yi `src/ran/rlc/rlc_factory.h`'deki `RlcFactory(const RlcSizes&, BufferPool& assembly, BufferPool& assembly_large)` gerçekler. Havuzlar `pkt_slot` ve `pkt_slot_large`'dır. AM ve UM varlıklarını aynı fabrika verir: blok payları ve DL SDU kayıtları iki kipte ortaktır, ayrı fabrikalar aynı havuzu iki kez paylaştırırdı. AM'nin STATUS bütçesi de fabrikadadır.
-- `RlcSizes` (varsayılan): `entities` (AM; max_ue · kMaxLc = 576), `um_entities` (UM; max_ue · kMaxDrb = 512), `am_window` (8192, 3.5; 2'nin kuvveti), `dl_sdus` (DL SDU taşıyabilen bütün bloklar: `pkt_up`, `pkt_up_large`, `pkt_cp`, `pkt_cp_large`; 16384 + 512 + 1024 + 128 = 18048), `assembly_blocks` (6656) ve `assembly_large_blocks` (440): verilen iki havuzun blok sayısı (9.1). `src/gnb` iki havuzu bu alanlardan kurar; havuz belleği bu sayılardan küçükse kurucu `GSTACK_ASSERT` ile düşer. `assembly_share` (4096) ve `assembly_large_share` (128): bunların en çok kaçı yarım SDU tutar (3.5); havuz paydan küçükse (test) pay bütün havuzdur, tamamlanan SDU'lara ayrı yer kalmaz.
+- `RlcSizes` (varsayılan): `entities` (AM; max_ue · kMaxLc = 576), `um_entities` (UM; max_ue · kMaxDrb = 512), `am_window` (8192, 3.5; 2'nin kuvveti), `dl_sdus` (DL SDU taşıyabilen bütün bloklar: `pkt_up`, `pkt_up_large`, `pkt_cp`, `pkt_cp_large`; 16384 + 512 + 1024 + 128 = 18048), `assembly_blocks` (6672) ve `assembly_large_blocks` (472): verilen iki havuzun blok sayısı (9.1). `src/gnb` iki havuzu bu alanlardan kurar; havuz belleği bu sayılardan küçükse kurucu `GSTACK_ASSERT` ile düşer. `assembly_share` (4096) ve `assembly_large_share` (128): bunların en çok kaçı yarım SDU tutar (3.5); havuz paydan küçükse (test) pay bütün havuzdur, tamamlanan SDU'lara ayrı yer kalmaz.
 - `TxFill`, değer değiştiyse veya son bildirimden beri `push_sdu()` çağrıldıysa (değer aynı olsa da) `tick()`'te bildirilir; halka doluysa sonraki slotta yinelenir. `pending_bytes()`, pencere durmuşken yeni veriyi saymaz.
 
 ---
@@ -2537,7 +2537,7 @@ Atamayı `platform.md` yapar. L2/L3'ün istekleri:
 - **`ran-up` ve `ran-cp` `epoll` ile bekler** (karar): `ran-up` N3 soketini (`IN3Port::fd()`), `ran-cp` SCTP soketini (`ISctpTransport::fd()`), ikisi de halkalarının uyandırması için bir `eventfd`'yi izler; soket ile halka tek yerde beklenir. Uyandırma `FdNotifier`'dır (`src/common/buffer`): `Notifier` ile aynı protokolü kullanır (`platform.md` 4.2; `prepare`, halkaları boşalt, bekle) ve `eventfd`'ye yalnızca bekleyen kayıtlıysa yazar. Uyanık tüketiciye yazan üretici, `ran-slot` dahil, sistem çağrısı yapmaz. **`ran-slot`, tik sonunda tüketici başına en çok bir `notify()` yapar:** önce tikin bütün elemanlarını halkalara yazar. Bir slottaki 32 elemanın her birinde yapılan `notify()` toplam p99'u elemanlar 4 µs arayla yazılırken 63 µs, 1 µs arayla yazılırken 32 µs'dir; sonda tek `notify()` ile 8,3 µs'dir (ölçüm, `FdNotifier` denetimi: i7-1355U, 600 slot; üretici CPU 2'de F80, tüketici CPU 10'da F50).
 - N3 soketi seviye tetikli eklenir; EPOLLIN ve EPOLLERR'de `receive()` çağrılır, 0 dönmesi soketin boş olduğunu göstermez. `tick()` en geç 1 s'de bir çağrılır.
 - `ran-up`'ın toplu iş boyu ≤ 32 paket.
-- `ran-up` turu altı iş türüne bölünür (durumlar, UL, N3 girişi, zamanlayıcılar, `pump`, N3 çıkışı); her birinin payı 100 µs'dir, başlanan iş bitirilir. DRB'ler `pump`'ta 16 kB, N3 çıkışında 8 paketle sırayla gider. ms başına en çok 64 DRB'nin zamanlayıcısı çalışır; 512 DRB'de her DRB'ye 8 ms'de bir sıra gelir. Komutların ayrıca aynı boyda payı vardır: bitmeyen komut sonraki turda sürer. Onu bekleyebilecek mesaj (9.5, 2. kural) o zamana kadar halkasının başında kalır; eski sayılmaz.
+- `ran-up` turu altı iş türüne bölünür (durumlar, UL, N3 girişi, zamanlayıcılar, `pump`, N3 çıkışı); her birinin payı 100 µs'dir, başlanan iş bitirilir. DRB'ler `pump`'ta 16 kB, N3 çıkışında 8 paketle sırayla gider. ms başına en çok 64 DRB'nin zamanlayıcısı çalışır; 512 DRB'de her DRB'ye 8 ms'de bir sıra gelir. Komutların ayrıca aynı boyda payı vardır: bitmeyen komut sonraki turda sürer. Onu bekleyebilecek mesaj (9.5, 2. kural) o zamana kadar halkasının başında kalır; eski sayılmaz. Dizinini daha yeni bir UE'nin (`generation`) aldığı mesaj beklemeden atılır.
 - `ran-cp`: normal öncelik. Diskten okuma ve günlük yazma burada olabilir.
 - Thread sayısı bant genişliğinden bağımsızdır. UE sayısı büyüdüğünde `ran-up` UE'lere bölünebilir: durum UE başınadır ve halkalar thread başına ayrılır.
 
