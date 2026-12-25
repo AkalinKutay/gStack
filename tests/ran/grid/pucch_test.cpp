@@ -869,6 +869,20 @@ TEST_P(PucchTest, NothingWhileTheCsiIsInDoubt) {
   EXPECT_TRUE(is_open(43, 48));
 }
 
+// The CSI comes back when its place has been given away, here with the band of the slot. The UE
+// sends it all the same, or puts it on a PUSCH, so it must get nothing else there.
+TEST_P(PucchTest, NothingWhereTheCsiWasLeftOut) {
+  add_ue(1);
+  grant(1, 6, 8, {0, 2}, true);
+  add_ue(0, true);  // CSI in slot 8, 48 and so on
+  EXPECT_FALSE(pucch.find_ack(UeIndex{0}, slot(3)));
+  EXPECT_TRUE(grid.pusch_free(slot(8), entity(0), slot(6)).empty());
+  EXPECT_TRUE(pucch.find_ack(UeIndex{0}, slot(4)));  // slot 9
+  EXPECT_FALSE(grid.pusch_free(slot(9), entity(0), slot(6)).empty());
+  for (int i = 1; i <= 40; ++i) pucch.advance(slot(i));
+  EXPECT_TRUE(pucch.find_ack(UeIndex{0}, slot(43)));  // with the CSI
+}
+
 // A PUSCH has got the band while nobody had a PUCCH in the slot. The SR and CSI of a UE that comes
 // after that leave it alone, although their RBs may be free (2.2).
 TEST_P(PucchTest, OccasionsStayOutOfAGivenBand) {

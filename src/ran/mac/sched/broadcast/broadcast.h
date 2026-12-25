@@ -35,6 +35,7 @@ class Broadcast {
   // --- Commands; the right to the buffer is taken over -------------------------------------------
 
   GSTACK_RT void set_mib(uint32_t mib) noexcept { mib_ = mib; }
+  GSTACK_RT uint32_t mib() const noexcept { return mib_; }
   // A message without block takes the SI message off the air. With at_next_period UEs hear of it
   // for at least one paging cycle, so that each has had its paging occasion, and up to the end of a
   // modification period; then the content changes. While the cell is stopped it changes at once.

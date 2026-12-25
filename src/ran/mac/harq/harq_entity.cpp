@@ -70,7 +70,7 @@ void HarqEntity::drop_all() noexcept {
   for (uint8_t id = 0; id < kMaxHarq; ++id) {
     free_dl(id);
     free_ul(id);
-    ul_[id].ndi_in_doubt = false;
+    ul_[id].ndi_in_doubt = ul_[id].keeps_ndi = false;
   }
 }
 
@@ -99,6 +99,7 @@ void HarqEntity::release_ul_and_repeat_dl() noexcept {
   for (uint8_t id = 0; id < kMaxHarq; ++id) {
     free_ul(id);
     ul_[id].ndi_in_doubt = !ul_[id].ndi_known;
+    ul_[id].keeps_ndi = false;
     if (!contains(dl_sets_.free, id)) {
       DlProcess& process = dl_[id];
       dl_sets_.to_repeat(id);
@@ -225,7 +226,7 @@ HarqTx HarqEntity::start_ul(uint8_t harq_id, SlotPoint granted_in, SlotPoint ul_
   note_grant(granted_in, ul_slot);
   Process& process = ul_[harq_id];
   ul_sets_.to_waiting(harq_id);
-  process.ndi = !process.ndi;
+  process.ndi = process.ndi != !process.keeps_ndi;
   process.ndi_known = false;
   process.rv_index = process.n_tx = process.not_processed = 0;
   process.had_result = process.grant_lost = false;
@@ -254,7 +255,14 @@ void HarqEntity::release_ul(uint8_t harq_id) noexcept {
   GSTACK_ASSERT(rnti_ != 0 && contains(ul_sets_.usable, harq_id));
   free_ul(harq_id);
   ul_[harq_id].ndi_in_doubt = !ul_[harq_id].ndi_known;
+  ul_[harq_id].keeps_ndi = false;
   releases_->add(rnti_, static_cast<uint16_t>(1U << harq_id));
+}
+
+void HarqEntity::release_unheard_ul(uint8_t harq_id) noexcept {
+  GSTACK_ASSERT(!ul_[harq_id].ndi_known);
+  release_ul(harq_id);
+  ul_[harq_id].keeps_ndi = true;
 }
 
 bool HarqEntity::awaits_pusch(SlotPoint ul_slot) const noexcept {
@@ -280,6 +288,7 @@ HarqEntity::Step HarqEntity::on_pusch(uint8_t harq_id, const PuschState& state) 
   // Otherwise L1 has combined nothing, and the same RV goes again (2.3).
   if (state.detected == phy::DetState::Present) {
     process.had_result = process.ndi_known = true;
+    process.keeps_ndi = false;
     if (first && !state.cut_short && (state.tb_ok || !process.ndi_in_doubt)) {
       step.olla = state.tb_ok ? Olla::Ack : Olla::Nack;
     }
@@ -293,7 +302,7 @@ HarqEntity::Step HarqEntity::on_pusch(uint8_t harq_id, const PuschState& state) 
   }
   if (step.given_up || process.ndi_in_doubt) {
     step.given_up = true;
-    release_ul(harq_id);
+    process.keeps_ndi ? release_unheard_ul(harq_id) : release_ul(harq_id);
   }
   return step;
 }

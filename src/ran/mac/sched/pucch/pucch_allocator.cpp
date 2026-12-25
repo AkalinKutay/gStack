@@ -288,10 +288,16 @@ bool PucchAllocator::is_sr_in_doubt(SlotPoint slot, size_t ue) const noexcept {
 }
 
 bool PucchAllocator::is_csi_in_doubt(SlotPoint slot, size_t ue) const noexcept {
-  const OccasionPair& pair = ues_[ue].doubtful_csi;
-  return std::any_of(pair.begin(), pair.end(), [&](const Occasions& csi) {
-    return csi.enabled && is_due(slot, csi.period_slots, csi.offset_slots);
-  });
+  const auto is_due_in = [&](const OccasionPair& pair) {
+    return std::any_of(pair.begin(), pair.end(), [&](const Occasions& csi) {
+      return csi.enabled && is_due(slot, csi.period_slots, csi.offset_slots);
+    });
+  };
+  // Its place was taken when it was to be entered, but the UE sends it all the same.
+  const Slot& at_slot = at(slot);
+  const bool is_left_out =
+      ((at_slot.csi[0] | at_slot.csi[1]) & bit_of(ue)) == 0 && is_due_in(ues_[ue].csi);
+  return is_left_out || is_due_in(ues_[ue].doubtful_csi);
 }
 
 void PucchAllocator::mark_doubt(SlotPoint slot, size_t ue) noexcept {

@@ -126,6 +126,11 @@ class HarqEntity {
   // new to it: it would send Msg3 for ever. So the TBs that follow get one transmission each until
   // one is heard; the NDI toggles with every one of them.
   GSTACK_RT void release_ul(uint8_t harq_id) noexcept;
+  // The scheduler gives up a TB of which L1 has never heard anything, so the UE has probably missed
+  // its DCI. To this UE a toggled NDI would be that of the TB before: it would send that again,
+  // although it was delivered long ago. So the next TBs have the NDI of this one until one is
+  // heard. A UE that has the TB after all sends it then, for the first time that anybody hears it.
+  GSTACK_RT void release_unheard_ul(uint8_t harq_id) noexcept;
 
   // Order of the grants (2.2); nullopt: there was none since open() or reset().
   std::optional<SlotPoint> last_ul_slot() const noexcept { return last_ul_slot_; }
@@ -198,6 +203,7 @@ class HarqEntity {
     // Whether the UE is sure to have the last NDI: it has sent a PUSCH or a HARQ-ACK for it
     bool ndi_known = true;
     bool ndi_in_doubt = false;  // UL: it may take the next one for a repetition of something else
+    bool keeps_ndi = false;     // UL: see release_unheard_ul()
     uint32_t seq = 0;
     SlotPoint slot{};  // DL: PDSCH, UL: PUSCH
     SlotPoint granted_in{};

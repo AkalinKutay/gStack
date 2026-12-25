@@ -4,7 +4,6 @@
 #include <cstdint>
 
 #include "tests/common/rt_guard/require.h"
-#include "tests/common/tsan_scaled.h"
 #include "tests/ran/grid/expect_clean.h"
 #include "tests/ran/grid/random_mac.h"
 #include "tests/ran/grid/test_cell.h"
@@ -33,13 +32,13 @@ TEST(OneUe, BusyDlProcesses) {
     choice.air.pdsch_decoded = decoded;
     choice.lost_slot = choice.unreported_slot = choice.late_ul = 0;
     RandomMac mac(choice);
-    mac.run(tsan_scaled(50'000));
+    mac.run(50'000);
     expect_clean(mac);
     EXPECT_EQ(mac.seen().max_dl_busy, 12U);
     // Every DL slot has a PDSCH; in slot 1 the DCI of SIB1 may be in the way.
     for (size_t place = 0; place < kGridSlots; ++place) {
       const uint32_t n = mac.seen().dl_by_place[place];
-      EXPECT_EQ(n, place % 10 >= 8 ? 0U : place == 1 ? n : tsan_scaled(1250U)) << place;
+      EXPECT_EQ(n, place % 10 >= 8 ? 0U : place == 1 ? n : 1250U) << place;
     }
   }
 }
@@ -54,10 +53,10 @@ TEST(OneUe, MissedDciIsNeverAnAck) {
     choice.air.dci_missed = 0.2;
     choice.air.positive_sr = 0.5;
     RandomMac mac(choice);
-    mac.run(tsan_scaled(100'000));
+    mac.run(100'000);
     expect_clean(mac);  // a false ACK is a finding
-    EXPECT_GT(mac.ue_seen().repetitions, tsan_scaled(10'000U));
-    EXPECT_GT(mac.seen().dl_delivered, tsan_scaled(30'000U));
+    EXPECT_GT(mac.ue_seen().repetitions, 10'000U);
+    EXPECT_GT(mac.seen().dl_delivered, 30'000U);
     EXPECT_EQ(mac.seen().doubted_acks != 0, csi);
     EXPECT_EQ(mac.seen().wrong_cqis != 0, csi);
   }
@@ -75,13 +74,13 @@ TEST(OneUe, BadChannelWithDataInBothDirections) {
                 .uci_late = 0};
   choice.lost_slot = choice.unreported_slot = choice.late_ul = 0;
   RandomMac mac(choice);
-  mac.run(tsan_scaled(100'000));
+  mac.run(100'000);
   expect_clean(mac);
   EXPECT_LE(mac.seen().max_dl_tx, 8U);
   EXPECT_GT(mac.seen().max_dl_tx, 4U);
   EXPECT_EQ(mac.seen().no_harq, 0U);
-  EXPECT_GT(mac.seen().dl_given_up, tsan_scaled(1000U));
-  EXPECT_GT(mac.seen().ul_delivered, tsan_scaled(10'000U));
+  EXPECT_GT(mac.seen().dl_given_up, 1000U);
+  EXPECT_GT(mac.seen().ul_delivered, 10'000U);
 }
 
 // The UE misses DCIs and loses its timing again and again. No TB may come under the NDI of one that
@@ -98,17 +97,15 @@ TEST(TimingLoss, NoTbIsLost) {
     choice.air.dci_missed = 0.2;
     choice.air.not_processed = 0.05;
     RandomMac mac(choice);
-    mac.run(tsan_scaled(100'000));
+    mac.run(100'000);
     expect_clean(mac);
-    EXPECT_GT(mac.seen().timing_losses, tsan_scaled(500U));
-    EXPECT_GT(mac.seen().dl_delivered, tsan_scaled(10'000U));
+    EXPECT_GT(mac.seen().timing_losses, 500U);
+    EXPECT_GT(mac.seen().dl_delivered, 10'000U);
     EXPECT_GT(mac.seen().dl_given_up, 0U);
     EXPECT_EQ(mac.seen().dl_dropped, 0U);
     late_ul_tbs += mac.seen().late_ul_tbs;
   }
-#if !defined(__SANITIZE_THREAD__)  // five in all the slots, none in a fifth of them
   EXPECT_GT(late_ul_tbs, 0U);
-#endif
 }
 
 // UEs lose SR and CSI and get them back (2.6), or get others (10.3), all the time. Every HARQ-ACK
@@ -124,18 +121,18 @@ TEST(Renewal, EveryAckIsFound) {
   choice.events = {LoadChoice::Event::ResourcesLost, LoadChoice::Event::Reconfigure};
   choice.random_access = choice.broadcast = 0;
   RandomMac mac(choice);
-  mac.run(tsan_scaled(100'000));
+  mac.run(100'000);
   expect_clean(mac);
-  EXPECT_GT(mac.seen().reconfigured, tsan_scaled(5'000U));
-  EXPECT_GT(mac.seen().sent, tsan_scaled(100'000U));
+  EXPECT_GT(mac.seen().reconfigured, 5'000U);
+  EXPECT_GT(mac.seen().sent, 100'000U);
 }
 
 // All UL slots with the whole carrier: grants in DL slots 3-6 and 7 (2.2, 2.13)
 TEST(OneUe, PuschOnTheWholeCarrier) {
   RandomMac mac(one_ue());
-  mac.run(tsan_scaled(20'000));
+  mac.run(20'000);
   expect_clean(mac);
-  EXPECT_GT(mac.auditor.seen().pusch_whole_carrier, tsan_scaled(500U));
+  EXPECT_GT(mac.auditor.seen().pusch_whole_carrier, 500U);
 }
 
 // Another TDD pattern: 2.5 ms, three DL slots, a special one with 10 DL symbols, one UL slot
@@ -145,10 +142,10 @@ TEST(OtherPattern, Dddsu) {
   choice.cell.phy.tdd = {
       .period_slots = 5, .dl_slots = 3, .dl_symbols = 10, .ul_slots = 1, .ul_symbols = 2};
   RandomMac mac(choice);
-  mac.run(tsan_scaled(50'000));
+  mac.run(50'000);
   expect_clean(mac);
-  EXPECT_GT(mac.seen().dl_delivered, tsan_scaled(10'000U));
-  EXPECT_GT(mac.seen().ul_delivered, tsan_scaled(1000U));
+  EXPECT_GT(mac.seen().dl_delivered, 10'000U);
+  EXPECT_GT(mac.seen().ul_delivered, 1000U);
 }
 
 }  // namespace

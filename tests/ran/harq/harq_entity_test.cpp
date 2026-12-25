@@ -535,6 +535,58 @@ TEST_F(HarqEntityTest, NdiAfterMsg3) {
   }
 }
 
+// The scheduler gives up a TB that L1 has never heard: the UE has missed its grant, or has sent the
+// TB in vain. In either case it must not repeat the TB before, which was delivered. A TB that it
+// has kept comes once at the most, and then the new ones go on.
+TEST_F(HarqEntityTest, UnheardTbIsFollowedWithItsNdi) {
+  constexpr uint8_t kId = 3;
+  for (const bool grant_received : {false, true}) {
+    for (const bool looked_at :
+         {false, true}) {  // whether L1 has looked for the PUSCHs that follow
+      for (uint32_t received = 0; received < 64; ++received) {
+        entity.reset(kRnti);
+        bool ue_ndi = start_ul(kId).ndi;
+        entity.on_pusch(kId, kOk);
+        enum class Buffer { Delivered, Unheard } buffer = Buffer::Delivered;
+        const HarqTx old = start_ul(kId);
+        if (grant_received) {
+          ue_ndi = old.ndi;
+          buffer = Buffer::Unheard;
+        }
+        entity.on_pusch(kId, kDtx);
+        {
+          const rt::RtScope scope;
+          entity.release_unheard_ul(kId);
+        }
+        EXPECT_TRUE((entity.ul_free() >> kId & 1U) != 0);
+        int n_missed = 0;
+        for (int i = 0; i < 8; ++i) {
+          const bool arrives = i >= 6 || (received >> i & 1U) != 0;
+          const HarqTx tx = (entity.ul_repeat() >> kId & 1U) != 0 ? repeat_ul(kId) : start_ul(kId);
+          if (!arrives) {
+            entity.on_pusch(kId, looked_at ? kDtx : kNotProcessed);
+            ++n_missed;
+            continue;
+          }
+          // Four of these in a row end a TB, too, and then the NDI toggles (2.3). Only a UE that
+          // has missed all four DCIs repeats the TB before.
+          if (!looked_at && n_missed >= 4) {
+            entity.on_pusch(kId, kOk);
+            break;
+          }
+          n_missed = 0;
+          const bool is_new = tx.ndi != ue_ndi;
+          EXPECT_TRUE(is_new || buffer == Buffer::Unheard) << received << ", grant " << i;
+          ue_ndi = tx.ndi;
+          buffer = Buffer::Delivered;
+          entity.on_pusch(kId, kOk);
+        }
+        EXPECT_TRUE((entity.ul_free() >> kId & 1U) != 0);
+      }
+    }
+  }
+}
+
 // timeAlignmentTimer: that of the gNB may expire before that of the UE, whose buffer is still full
 // then. The UE has or has not received the grant of the TB that was on its way. As after Msg3, of
 // two DCIs in a row that arrive one is a new TB; with an empty buffer it is the first one.

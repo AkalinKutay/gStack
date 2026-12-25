@@ -14,8 +14,14 @@ file(GLOB sources CONFIGURE_DEPENDS *_test.cpp)
 list(FILTER sources EXCLUDE REGEX "_sim_test\\.cpp$")
 gstack_add_test(ran_grid_test DEPS gstack_ran_mac_testing SOURCES ${sources})
 gstack_add_test(ran_grid_special_sim_test DEPS gstack_ran_mac_testing
-                SOURCES special_sim_test.cpp SHARDS 7 TIMEOUT 900)
-# 10^6 slots for each bandwidth, in 10 parts
-gstack_add_test(ran_grid_sim_test DEPS gstack_ran_mac_testing
-                SOURCES grid_sim_test.cpp SHARDS 20 TIMEOUT 900)
+                SOURCES special_sim_test.cpp TIMEOUT 900)
+# 10^6 slots for each bandwidth, in two programs
+foreach(n_rb 51 106)
+  foreach(first_part 0 5)
+    set(name ran_grid_sim_${n_rb}_${first_part}_test)
+    gstack_add_test(${name} DEPS gstack_ran_mac_testing SOURCES grid_sim_test.cpp TIMEOUT 1800)
+    target_compile_definitions(${name} PRIVATE
+      GSTACK_SIM_N_RB=${n_rb} GSTACK_SIM_FIRST_PART=${first_part})
+  endforeach()
+endforeach()
 gstack_add_bench(ran_grid_bench DEPS gstack_ran_mac_testing)
