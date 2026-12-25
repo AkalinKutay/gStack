@@ -245,7 +245,7 @@ Kurallar:
 | HARQ-ACK'e bakılmadı | `UciEntry.harq`: `detection.state = NotProcessed` | PDSCH, aynı NDI ve RV 0 |
 | PUSCH yok, TB'nin ilk iletimi | `CrcEntry.pusch.state = Dtx` | Aynı NDI, RV 0, `new_data = true` |
 | PUSCH yok, TB'nin yeniden iletimi | `CrcEntry.pusch.state = Dtx` | Aynı NDI, **aynı RV**, `new_data = false`: L1'deki önceki LLR'ler korunur |
-| PUSCH'a bakılmadı (geç istek, geçersiz PDU, iptal, Stop) | `CrcEntry.pusch.state = NotProcessed` | `Dtx` satırlarıyla aynı: ilk iletimse RV 0 ve `new_data = true`, değilse aynı RV ve `new_data = false` |
+| PUSCH'a bakılmadı (geç istek, geçersiz PDU, iptal, Stop) | `CrcEntry.pusch.state = NotProcessed` | `Dtx` satırlarıyla aynı: ilk iletimse RV 0 ve `new_data = true` (kod oransız yinelemede `false`, 2.4), değilse aynı RV ve `new_data = false` |
 | PUSCH var, CRC hatalı | `pusch.state = Present`, `tb_ok = false` | RV sırası sürer, `new_data = false` |
 | Çözme süre sınırında kesildi | `deadline_hit = true` | RV sırası sürer, `new_data = false` |
 | `tb_ul` havuzu boş | `pusch.state = Present`, `tb_ok = false` ve `Crc`'den önce gelen `PoolExhausted` (`phy.md` 6.1) | RV sırası sürer, `new_data = false` |
@@ -347,7 +347,7 @@ Tek UE'de (ilk hedef) sınıf seçimi atlanır; tüm serbest PRB'ler tek UE'ye v
 
 **UL PRB paylaşımı** (karar): önce DCI yerleri sırayla ayrılır, PRB'ler yalnız yeri olan UE'lere bölünür. Tersi olsaydı yer bulamayan UE'nin payı ondan öncekilere, acil verisi az olanlara, dönmezdi: SR ve sesle öne geçen küçük izinler 16 UE'li hücrede PRB'lerin %40'ını boş bırakıyordu (benzetim, 20 MHz).
 
-**Kod oransız UL yinelemesi** (karar): kod oranı olmayan MCS ile yinelenen UL TB'si önceki alımla birleştirilir, tek başına 0,95'i aşabilir. Yalnız TB'si duyulmuş veya L1'in son iletimine bakmadığı (`NotProcessed`) UE'de ve ilk iletimin PRB'lerinin en az yarısıyla kullanılır. İletim `Dtx` ise TB bırakılır: hiç duyulmamış UE'de ilkinde (UE büyük olasılıkla DCI'yı almamıştır), duyulmuş UE'de art arda ikincisinde (UE'nin zamanlayıcısı dolmuş, tamponu boşalmış olabilir; boyu bilemez).
+**Kod oransız UL yinelemesi** (karar): kod oranı olmayan MCS ile yinelenen UL TB'si önceki alımla birleştirilir, tek başına 0,95'i aşabilir. Yalnız TB'si duyulmuş veya L1'in son iletimine bakmadığı (`NotProcessed`) UE'de ve ilk iletimin PRB'lerinin en az yarısıyla kullanılır. L1 ilk iletime bakmamışsa PDU yine de `new_data = false` taşır: `true` olsaydı L1 boyu kod oranından hesaplar, bulamaz, `InvalidPdu` verirdi (`phy.md` 2.3); `false` ile kaydı olmayan süreçte kaydı PDU'daki boyla açar (`phy.md` 6.1). İletim `Dtx` ise TB bırakılır: hiç duyulmamış UE'de ilkinde (UE büyük olasılıkla DCI'yı almamıştır), duyulmuş UE'de art arda ikincisinde (UE'nin zamanlayıcısı dolmuş, tamponu boşalmış olabilir; boyu bilemez).
 
 **PRB sınırı:** UL tahsis PHR ile sınırlanır: bildirilen boşluk < 10·log10(M_yeni/M_rapor) + ΔTF ise PRB azaltılır.
 
@@ -423,12 +423,13 @@ DL ve UL yeni veri sırası:
 | Sınıf | Koşul | Sınıf içi sıra |
 |---|---|---|
 | A | SRB; UL'de SR, UE'nin verisi bilinse de, en az 128 bayt | SRB1, SRB2, SR |
-| B | Kuyruk başı bekleme > AN PDB/2 olan GBR veya 5QI 5 | Kalan süre artan |
+| B | 5QI 1 (ses), kuyruğunda paket varken; kuyruk başı bekleme > AN PDB/2 olup GFBR'nin altında kalan GBR; aynı beklemede 5QI 5 | Öncelik düzeyi ([23501] Tablo 5.7.4-1), sonra bekleme / AN PDB azalan |
 | C | GFBR'nin altında kalan GBR; 5QI 5 | Öncelik düzeyi |
 | D | GFBR ile MFBR arasındaki GBR; diğer non-GBR | Öncelik düzeyi, sonra orantısal adil |
 
+- **Ses neden hep B'de** (karar): kovası dolu bir görüntü akışı kuyruk biriktirince saniyelerce B'de kalır. Ses C'de beklese ancak AN PDB/2'yi, 40 ms'yi geçince öne geçerdi (benzetimde DL %98'i 42–48 ms, B'de 10,5 ms). B'de 20 olan öncelik düzeyi onu 40 olan görüntünün önüne koyar; sesi yalnız MFBR'si sınırlar.
 - **GFBR/MFBR ölçümü:** akış başına iki jeton kovası; hız GFBR ve MFBR, derinlik hız · ortalama penceresi (2000 ms, [23501] Tablo 5.7.4-1). GFBR kovası doluysa akış C sınıfındadır; MFBR kovası boşsa çizelgelenmez. MFBR'yi DL ve UL'de RAN uygular ([23501] 5.7.1.8).
-- **Porsiyon** (karar): AMBR, MFBR veya bütünlük jetonu min(bekleyen veri, sınır × 10 ms) olana kadar o veri sıraya girmez. Sınırındaki UE'nin ortalaması düşüktür, sırada öne geçer; her slotun birkaç on baytıyla girseydi her slotta bir DCI alırdı: 20 MHz'te 1 Mb/s sınırlı 8 UE, sınırsız 4 UE'nin DL'ini 51'den 9 Mb/s'e indiriyordu (benzetim). UL'de jeton veri gelince düştüğünden havadaki izinler de sayılır.
+- **Porsiyon** (karar): AMBR, MFBR veya bütünlük jetonu min(bekleyen veri, sınır × 10 ms) olana kadar o veri sıraya girmez. Ortalama penceresi 20 ms'den kısa olan akışta beklenmez: kovası iki porsiyon tutmaz, beklerken taşar ve akış hızını tutamaz. Sınırındaki UE'nin ortalaması düşüktür, sırada öne geçer; her slotun birkaç on baytıyla girseydi her slotta bir DCI alırdı: 20 MHz'te 1 Mb/s sınırlı 8 UE, sınırsız 4 UE'nin DL'ini 51'den 9 Mb/s'e indiriyordu (benzetim). UL'de jeton veri gelince düştüğünden havadaki izinler de sayılır.
 - **UE-AMBR:** RAN'ın uyguladığı sınır = min(Σ Session-AMBR (kullanıcı düzlemi etkin oturumlar), AMF'nin verdiği UE-AMBR) ([23501] 5.7.2.6). Yön başına ayrı hesaplanır; oturum eklenince, değişince veya bırakılınca yenilenir. Yalnızca non-GBR akışların toplamına uygulanır; GBR sayılmaz. Ölçüm penceresi 2000 ms'dir: standart değer Session-AMBR için 2 s'dir ([24501] 6.2.5.1.2), UE-AMBR için aynıdır ([23501] 5.7.2.6 NOTE). UL'de izin boyutu bu kovayla sınırlanır.
 - **DL bekleme süresi:** `RlcSdu.arrival_us`'ten hesaplanır. UL'de bekleme görülmez; SR/BSR geliş zamanı kullanılır.
 - **UL GBR izni:** GFBR_UL > 0 olan her akışa, veri beklenen sürede SR beklemeden izin verilir: her 20 ms'de bir, GFBR_UL · 20 ms + başlık payı kadar (karar; 20 ms ses kodlayıcısının paket aralığıdır, `ims.md` farklı aralık verirse oradan alınır). Peş peşe 3 izin yalnızca dolgu taşırsa izin kesilir, SR ile yeniden başlar.
@@ -437,6 +438,10 @@ DL ve UL yeni veri sırası:
 - **Bildirim denetimi:** NGAP'te istendiyse; GFBR, AN PDB **veya PER**'den biri bir ortalama penceresi boyunca tutmazsa `not fulfilled`, üçü de iki pencere boyunca tutarsa `fulfilled` bildirilir ([23501] 5.7.2.4, [413] 8.2.4). PER ölçümü: DL'de atılan veya 4 iletimde teslim edilemeyen SDU oranı, UL'de PDCP SN boşluğu oranı. UL verisi olmayan pencere PER kararını değiştirmez ve art arda sayılan iki pencereyi bozmaz. SLOT `GbrNotFulfilled`/`GbrFulfilled`, UP `UlPerNotFulfilled`/`UlPerFulfilled` bildirir; CP ikisini birleştirir. Akış bırakılmaz.
 - **HARQ:** ses de 4 iletim kullanır; en kötü DL gecikmesi 3 · 7 = 21 ms (hesap; 2.3) < 80 ms. İstisna: yalnız UL'de sürekli verisi olan UE'de en çok 8 iletim, 7 · 7 = 49 ms (hesap; 2.3'teki kanıt kuralı). Ayrı BLER hedefi gerekmez: hedef ilk iletim içindir, artık kayıp yeniden iletimlerle düşer.
 - SPS ve configured grant kullanılmaz (karar): dinamik izin gecikme sınırını tutar ve PDCCH tek hücrede dar boğaz değildir.
+
+Akış değişince GBR denetimi yeniden başlar (3 pencere); DRB değişince sonuç yeni DRB'ye aktarılır.
+
+GBR hızları RLC ve PDCP başlıkları hariç, SDU yüküyle sayılır. `LinkRate` UL'de bütün taşıyıcıyı sayar; oysa PUSCH'a 51 PRB'nin 43'ü, bir slotta 31'i kalır: kabul denetimi UL'de iyimserdir.
 
 ### 2.5 Sistem bilgisi ve paging
 
@@ -587,6 +592,10 @@ Alınan her MAC SDU, ilgili LCG'nin tahmini tamponundan düşülür; yeni BSR de
 
 DL en kötü gecikme (hesap): 40 + 21 = 61 ms < 80 ms. Bekleyen SR, UE'yi etkin yapar ([321] 5.7); UL sesi döngüyü beklemez. Profil, yalnızca 5QI 1 ve 5 akışları etkinken uygulanır; veri başlayınca RRC ile kaldırılır.
 
+- Uyuyan UE'ye DCI yazılmaz. İstisna: Msg3'ü yanıtlayan UL izni, UE'nin etkin olduğu kesin değilken de yazılır. RA'yı UE başlatmışsa DL DCI'sı çekişmeyi bitirmez ([321] 5.1.5) ve izni onDuration'a bekletmek `ra-ContentionResolutionTimer`'ı kaçırır; gNB, RA'yı kimin başlattığını Msg3'ten ayıramaz.
+
+**Ses profili (karar):** çevrim 40 ms, on 10 ms, inactivity 10 ms, HARQ RTT 56/56 simge, yeniden iletim 16 slot. 5QI 1 DRB'si varken öteki DRB'ler 5 s sessizse açılır; onlarda veri görülünce en geç 1 s'de, video başlayınca ya da çağrı bitince kapanır. Başlangıç kayması CSI ve SRS'i kapsar. Active Time dışında CSI ve SRS gelmez, DTX sayılmaz.
+
 ### 2.12 Radyo bağlantı hatası (gNB tarafı)
 
 UE kayıp sayılır ve CP'ye `RadioLinkFailure` gider:
@@ -617,6 +626,8 @@ DTX sayımı: UE'nin iletim yapması gereken her fırsat bir olaydır: `CrcEntry
 - **`RlcMaxRetx`'te yeniden kurmaya geçiş** (hesap): yanıtsız RA denemesi en çok 10 + 10 + 64 = 84 ms'dir (PRACH periyodu + RAR penceresi + `ra-ContentionResolutionTimer`; BI ve Msg3 yeniden iletimi yokken). `preambleTransMax` = 10 deneme, 840 ms sonunda MAC, RRC'ye rastgele erişim sorunu bildirir ([321] 5.1.5); RRC bağlantı hatası sayar ve yeniden kurmayı başlatır ([331] 5.3.10.3). İsteğin gelmesi en çok 40 (emir) + 840 + `t311` 3000 + 84 = 3,96 s'dir; CP'nin 5 s'lik süresinin içindedir. Aynı hücrede seçim `t311`'den çok kısadır.
 
 **CP**, bağlamı `t310 + t311` + 1 s boyunca tutar (hesap: 1 + 3 + 1 = 5 s; 6.6). `RadioLinkRecovered` veya yeniden kurma isteği gelmezse `UEContextReleaseRequest` (`radio-connection-with-ue-lost`) gönderir.
+
+DRX'li UE'de DTX sayacı 100 · 40 ms = 4 s'de dolar (hesap).
 
 ### 2.13 UL kaynak düzeni
 
@@ -1089,6 +1100,10 @@ Kullanılmayanlar (ilk sürüm): Counter Check (isteğe bağlıdır, [501] 6.13;
 
 Eylemsizlik: UP thread'i son veri zamanını saniyede bir bildirir. `inactivity_timer` (varsayılan 10 s, karar) dolunca `UE CONTEXT RELEASE REQUEST` (`user-inactivity`). GBR akışı olan UE'de sayaç durur.
 
+UE başına onaylanmamış 16 DL mesajının son yeri RRCRelease'indir; bekleyen DL NAS atılır ve sayılır.
+
+SMC veya RRCReestablishment yanıtlanmadan bırakma gelirse RRCRelease, yanıtı ya da 1 s'lik koruma süresinin sonunu bekler (karar): UE yeni anahtara geçmeden şifreli mesajı çözemez, iki mesaj aynı TB'de de gelebilir. SecurityModeFailure'dan sonra RRCRelease korumasız gider.
+
 ### 6.5 Yeniden kurma
 
 Önkoşul: AS güvenliği etkin, SRB2 ve en az bir DRB kurulu ([331] 5.3.7.1). Aksi halde UE RRC_IDLE'a gider.
@@ -1108,7 +1123,7 @@ Taşıyıcılar, istek alınır alınmaz 9.5'teki el sıkışmayla durdurulur; D
 
 Yanıtsız RRCReconfiguration'ın eklediği DRB'ler bırakılır; istek, yeniden kurmadan sonraki ilk mesajda yeni kimlikle yinelenir. SRB2 henüz yoksa UE isteği uygulamıştır, kurulum tamamlanmış sayılır. Neden `reconfigurationFailure` ise kurma veya değiştirme isteği başarısızdır.
 
-Yanıtsız mesaj DRB silmişse ve yinelenemiyorsa bağlantı bırakılır. Taşıyıcıları askıdaki UE'nin DRB'si kalmazsa da bırakılır.
+Yanıtsız mesaj DRB silmişse ve yinelenemiyorsa bağlantı bırakılır. Taşıyıcıları askıdaki UE'nin DRB'si kalmazsa da bırakılır. İlk RRCReconfiguration'dan önce DRB kalmazsa ran-slot'a yapılandırma yazılmaz: UE'nin yapılandırması yoktur, `ActivateConfig` onu varmış gibi çizelgeletirdi.
 
 ### 6.6 UE bağlamı ve durum makinesi
 
@@ -1122,7 +1137,7 @@ Yanıtsız mesaj DRB silmişse ve yinelenemiyorsa bağlantı bırakılır. Taş�
 | `ReconfigPending` | RRCReconfiguration gönderildi | Complete → `Active` |
 | `Active` | ≥ 1 DRB | Yeni reconfiguration → `ReconfigPending` |
 | `ReestablishWait` | Yeniden kurma isteği doğrulandı, RRCReestablishment gönderildi (6.5) | Complete → RRCReconfiguration, `ReconfigPending`; süre dolar → `Releasing` |
-| `Releasing` | RRCRelease gönderildi | RLC onayı / 100 ms → silinir |
+| `Releasing` | RRCRelease gönderildi ya da UE'nin yanıtını bekliyor (6.4) | RLC onayı / 100 ms → silinir |
 
 Kurallar:
 - Bir UE'de aynı anda en çok bir bekleyen RRC işlemi vardır. `rrc-TransactionIdentifier` 0…3 dönüşümlüdür (istisna: yinelenen RRCReestablishment, 6.5); yanıt kimliği eşleşmezse mesaj atılır. Yeni istekler kuyruğa girer.
@@ -1207,6 +1222,7 @@ PDU SESSION RESOURCE MODIFY ([413] 8.2.3, 9.3.4.3, 9.3.4.4):
 - **Değiştirme:** aynı QFI için gelen öğe eskisinin tamamının yerine geçer ([413] 8.2.3.2). Yalnızca GFBR/MFBR değişirse çizelgeleyici güncellenir; UL PBR değişirse RRCReconfiguration da gönderilir. Akış DRB'sinde kalır (Bölüm 5). Yeni 5QI ya da ARP başka bir DRB gerektiriyorsa (RLC kipi değişiyor, akış GBR iken non-GBR ya da tersi oluyor, veya paylaşılan DRB'nin öncelik düzeyinden ayrılıyor) akış `not-supported-5QI-value` ile başarısız sayılır ve eski yapılandırmasında kalır (karar). Çekirdeğimiz bunu istemez: SMF kuralı 5QI ve ARP'si aynı akışa bağlar, yoksa yeni QFI açar (`core-network.md` 1.3).
 - **NAS-PDU**, oturumdaki isteklerden en az biri başarılıysa UE'ye iletilir ([413] 8.2.3.2).
 - **Başarısızlık:** başarısız akış veya oturum, istekten önceki yapılandırmasında kalır ([413] 8.2.3.2). UE, RRCReconfiguration'a yanıt vermezse 6.6 koruma süresi işler.
+- **İki mesaj (karar):** eski ve yeni DRB'ler birlikte 16'yı aşarsa istek iki RRCReconfiguration'da yapılır, önce silinenler. İkincisi reddedilirse oturum değiştirilmiş sayılır, yeni akışlar başarısız bildirilir, NAS yine iletilir ([413] 8.2.3.2).
 - **Varsayılan DRB** ve son DRB silinmez; oturum bırakılırsa tüm DRB'leri bırakılır. UE'de DRB kalmayacaksa bağlantı bırakılır (6.2).
 - Süren çağrıda yapılandırma geçişi geri dönüş DCI'sıyla yapılır (2.4); ses kesilmez.
 - gNB bir akışı kendisi bırakırsa PDU SESSION RESOURCE NOTIFY gönderir ([413] 8.2.4).
@@ -2282,6 +2298,8 @@ struct SessionNotify {                                                          
 ```
 
 `NgapCause.value` sırası [413] 9.4.5'teki `CauseRadioNetwork` numaralandırmasıdır. UE'nin NGAP kimlikleri `ngap/proc` içindedir; RRC yalnızca `UeKey` görür. Kritiklik ve `CriticalityDiagnostics` (7.2) `ngap/codec`'te kalır.
+
+`UpEvent::Activity {idle_ms, active_drbs}` saniyede bir gelir; `active_drbs`, son bildirimden beri verisi olan DRB'lerin maskesidir. `RrcOptions.drx` ses profilini açar, varsayılan kapalıdır.
 
 ### 10.4 Soyut sınıflar
 

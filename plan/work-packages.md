@@ -1000,7 +1000,7 @@ Kaynaklar: [OAI-NR] https://raw.githubusercontent.com/OPENAIRINTERFACE/openairin
 | | |
 |---|---|
 | Amaç | Session Modify, Notify, Capability Check, GBR kabul denetimi, DRB kimliği, hücre içi handover ile anahtar yenileme. |
-| Yazar | `src/ran/rrc/ue/voice*`, `src/ran/rrc/ue/rekey*`, `src/ran/ngap/proc/voice*`, `tests/ran/rrc_voice/`, `tests/ran/rekey/` |
+| Yazar | `src/ran/rrc/ue/{voice.cpp,voice_drx.*}`, `tests/ran/rrc_voice/`, `tests/ran/rekey/` (yordamların temeli R9 ve R10'da) |
 | Bağımlı | R9, R10 |
 | Belge | `ran-protocols.md` 2.4.1, 6.8, 7.2, 9.5 |
 | Arayüz | Akış ekleme/değiştirme/silme, `t304` dolması, eski anahtar kümesi |

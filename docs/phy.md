@@ -1236,7 +1236,7 @@ struct QueueCell {                     // iç yapı; n. iş, halkanın n mod 128
 
 1. Havuz işi `fn(worker)` ile çağırır; işçi numarası göreve parametre olarak geçer.
 2. İş bitince görev önce CB'nin sonucunu yazar ve `cbs_left`'i eksiltir, **sonra** `JoinCounter::complete_one(worker)` çağırır ve işe bir daha dokunmaz (4.1, kural 2); sayacı sıfırlayan işçi `on_done`'ı `execute(on_done, worker)` ile **kendi halkasına** yazar ve `l1-ul`'un `Notifier`'ını uyandırır.
-3. `l1-ul` her uyanışta önce `ul_job`'u, sonra `run_pending()` ile tüm işçi halkalarını sırayla boşaltır. Ön ucun ortasında yoklamaz: UCI'nin sınırı daha yakındır.
+3. `l1-ul` her uyanışta önce `ul_job`'u, sonra `run_pending()` ile tüm işçi halkalarını sırayla boşaltır. Ön ucun ortasında yoklamaz: UCI'nin sınırı daha yakındır. Bir bakışta bulunan bitişler `pusch_due`'su erken olandan başlayarak bildirilir; sonraki slotun TB'si öndekini bekletmez.
 
 - **`execute` hiçbir zaman `false` dönmez.** Aynı anda en çok `kMaxLdpcJobs` = 32 iş vardır (hesap: 2 UL slotu · `kMaxPusch` 8 = 16 süren + 16 ayrılmış kayıt, 6.1); hepsinin son CB'si aynı işçide bitse bile 64'lük halkaya sığar. `false` tasarım hatasıdır (`fatal`).
 - İşler arasında sıra yoktur; `on_done` işini kendisi taşır.
@@ -1313,7 +1313,8 @@ struct L1Control {                     // l1_ctl
 | Halka | Hakkı bırakan | Sonuç |
 |---|---|---|
 | `phy_dl` | `ran-slot` | Tasarım hatası (`fatal`): L2 slot başına bir eleman yazar, L1 slot başına bir eleman alır |
-| `phy_ul`, `phy_ctl`, `ul_job`, `ind_slot`, L1 içi kontrol | `BufferRef` taşımaz | Tasarım hatası (`fatal`) |
+| `phy_ul`, `phy_ctl`, `ind_slot`, L1 içi kontrol | `BufferRef` taşımaz | Tasarım hatası (`fatal`) |
+| `ul_job` | `BufferRef` taşımaz | `l1-rx` yer açılana kadar bekler. En çok 4 eleman `Slot`'tur (ızgara sayısı); `l1-ul`, `Slot` dışındaki her elemandan sonra `l1-rx`'i uyandırır. Stop'ta veya toplu geç istekte 8'den çok `Late` olabilir. |
 | `ind_ul` | `l1-ul` | Tasarım hatası (`fatal`): derinlik en kötü durumu kapsar. `Crc` ile `RxData` çifti, ikisine de yer varsa yazılır |
 | `ind_rx` | `BufferRef` taşımaz | Eleman düşer, sayaç artar; `Rach` düşerse UE öndiziyi yeniden gönderir |
 | `ind_dl` | `BufferRef` taşımaz | Son boş yer `Control` içindir; `Error` düşer, sayaç artar. `Control` sığmazsa tasarım hatası (`fatal`). |
@@ -1354,13 +1355,15 @@ struct L1Control {                     // l1_ctl
 | Olay | Kayıt yok | Kayıt var, çözme yok | Kayıt var, çözülüyor |
 |---|---|---|---|
 | PUSCH algılandı, `new_data = true` | Kayıt açılır: yumuşak tampon sıfırlanır, `tb_ul` alınır, çözülür | Eski blok bırakılır, tampon sıfırlanır, yeni blok alınır | Eski kayıt ayrılır, yenisi açılır |
-| PUSCH algılandı, `new_data = false` | Kayıt **aynı biçimde açılır**; RV, `tb_size_bytes` ve `ldpc_base_graph` PDU'dan alınır | Birleştirilir; çözülmemiş CB'ler çözülür. Blok yoksa alınır | İşlenmez: `InvalidPdu`, `NotProcessed` |
-| PUSCH DTX | Kayıt açılmaz | `new_data = true`: kayıt bırakılır; `false`: değişmez | `new_data = true`: kayıt ayrılır; `false`: değişmez |
+| PUSCH algılandı, `new_data = false` | Kayıt **aynı biçimde açılır**; RV, `tb_size_bytes` ve `ldpc_base_graph` PDU'dan alınır | Birleştirilir; çözülmemiş CB'ler çözülür. Blok yoksa alınır | Algılamaya bakılmadan `InvalidPdu`, `NotProcessed` |
+| PUSCH DTX | Kayıt açılmaz | `new_data = true`: kayıt bırakılır; `false`: değişmez | `new_data = true`: kayıt ayrılır; `false`: bu hücreye gelinmez |
 | `tb_ul` boş | Kayıt bloksuz açılır, LLR'ler tampona yazılır, çözülmez | Birleştirilir, çözülmez | Yeni kayıt bloksuz açılır |
 | `HarqRelease` | Etkisiz | Blok ve tampon hemen bırakılır | Kayıt ayrılır |
 
 - `new_data = false`, kaydı olmayan süreçte hata değildir: ilk iletim DTX, geç istek veya boş havuz nedeniyle kaydedilmemiş olabilir. L1 gelen RV ile çözer; RV 0 değilse çözülmeyebilir ve sonuç olağan `tb_ok = false`'tur. L2 kaydı olmayan süreçte RV 0 seçer (6.3, `DetState`).
 - `new_data = false` iken `tb_size_bytes`, `ldpc_base_graph` veya `tbs_lbrm_bytes` kayıtla uyuşmazsa `InvalidPdu`, `NotProcessed`; kayıt değişmez.
+- Aynı istekte bir süreci ikinci kez adlandıran PUSCH, NDI'si ne olursa olsun `InvalidPdu` ve `NotProcessed`'dur (UCI'si de). İlk PUSCH'a ve kayda dokunmaz; ilki geçersiz veya DTX olsa da böyledir.
+- Bunun dışında geçersiz bir PUSCH `new_data = true` ise sürecin eski kaydı bırakılır.
 - `tb_ul` boşsa `pusch.state = Present`, `tb_ok = false` ve `PoolExhausted`. LLR'ler korunduğundan L2 RV sırasını sürdürür.
 - Boş yumuşak tampon yoksa kayıt açılmaz, TB çözülmez: `pusch.state = NotProcessed`, `tb_ok = false`, `RxData` yok, sayaç artar.
 - Bütün CB'ler `Ok` iken TB CRC'si tutmazsa çözüldü işaretlerinin tümü silinir; sonraki iletimde bütün CB'ler yeniden çözülür. `CrcEntry.cb_ok_mask` o iletimin sonucunu gösterir.
@@ -1626,6 +1629,7 @@ static_assert(std::is_trivially_copyable_v<DlSlotRequest> && std::is_trivially_c
 - **VRB 0** ([214] 5.1.2.2, 6.1.2.2): PUSCH'ta ve `vrb_context = dedicated` PDSCH'te BWP'nin ilk RB'sidir. `css` ve `type0_css` PDSCH'te DCI'nin geldiği CORESET'in ilk RB'sidir; `coreset_start_prb`'yi **L1 ekler** (2.3). L2 her durumda DCI'nin RIV'indeki RB_start'ı olduğu gibi yazar; RAR, SIB1, çağrı ve Msg4'te ofset eklerse tahsis iki kez kayar.
 - Tip 0 (`vrb_bitmap`) yalnız `dedicated`'dadır, `vrb_interleaved = false` ve `freq_hopping = false` iken; DCI 1_0 ve 0_0 her zaman tip 1'dir. Aksi `InvalidPdu`.
 - **PDU'ların ayrıklığı L2'nin sorumluluğudur** (karar): bir slottaki SSB, PDCCH, PDSCH ve CSI-RS (periyodik olan dahil) ortak RE kullanamaz. L1 bunu denetlemez ve bu yüzden `InvalidPdu` üretmez; PDSCH'te aradığı çakışma yalnız SSB ile ve PDU'nun kendi `reserved` alanı iledir (2.3).
+- Slotun UL sembolleri dışına taşan PUSCH, PUCCH veya PRACH `InvalidPdu`'dur; esnek semboller UL sayılmaz.
 - **PRACH:** `freq_start_crb` = UL BWP'nin ilk CRB'si + `msg1-FrequencyStart`. BWP başlangıcını L2 bir kez, yapılandırmayı kurarken ekler; `PrachPdu` BWP taşımaz. n_RA = `fd_occasion` anı, ızgaranın 12·(`freq_start_crb` + 12·n_RA − `offset_to_carrier`) + k̄ numaralı alt taşıyıcısından başlar (L_RA = 139, 30 kHz: 12 RB, k̄ = 2; [211] 5.3.2, Tablo 6.3.3.2-1). `/tests/vectors/uplink/prach.vec`'in bütün örnekleri, BWP'si taşıyıcının başında olmayan `a2_40mhz/fd1` dahil, bu formülle sınanır.
 - `second_hop_prb`, ikinci atlamanın ilk RB'sidir; PUSCH'ta (RB_start + RB_offset) mod `bwp_size` ([214] 6.3.1), hesabı L2 yapar. `freq_hopping = false` iken yok sayılır. Atlama slot içidir.
 
@@ -1773,7 +1777,7 @@ Bu bölümün süreleri ve son anları `L1Options.realtime = true` içindir; ad�
 
 - Yayın akışı mesaj eksikliği nedeniyle durmaz.
 - `UlTtiRequest`, slot n'in ilk UL sembolünden önce, n − 1 de UL slotuysa T(n)'den önce gelmelidir. `pusch_due` en az n + 2 olmalıdır; değilse `MsgSlotErr`.
-- `l1-rx`, `phy_ul`'u iki anda denetler: her yazmada (`ran-slot` yalnızca tikte yazar; DL slotlarındaki tikler dahil) ve slot n'in **denetim anında**: ilk UL sembolü; n − 1 de işlenen bir UL slotuysa n − 1'in son sembolünden sonra, `ul_job`'ı yazılırken (T(n)'den sonradır; istek ortak plan için o anda gerekir, 5.4). Her denetimde baştaki isteğe bakar. *Aranan slot*: isteği denetim anında aranmış en yeni slot.
+- `l1-rx`, `phy_ul`'u iki anda denetler: her yazmada (`ran-slot` yalnızca tikte yazar; DL slotlarındaki tikler dahil) ve slot n'in **denetim anında**: ilk UL sembolü; n − 1 de işlenen bir UL slotuysa n − 1'in son sembolünden sonra, `ul_job`'ı yazılırken (T(n)'den sonradır; istek ortak plan için o anda gerekir, 5.4). n − 1, isteği alınmış tam bir UL slotuysa n'in isteği n − 1'in `ul_job`'ı yazılırken aranır. S slotundan sonra ya da n − 1 alınmadıysa n'in ilk sembolünde aranır. S slotunun sonunda istek halkadaysa ortak plana girer; yoksa aranmış sayılmaz. Her denetimde baştaki isteğe bakar. *Aranan slot*: isteği denetim anında aranmış en yeni slot.
 
 | Baştaki istek | Davranış |
 |---|---|
@@ -1805,6 +1809,7 @@ Bu bölümün süreleri ve son anları `L1Options.realtime = true` içindir; ad�
 4. Tüm HARQ kayıtları bırakılır: `tb_ul` blokları havuza döner, yumuşak tamponlar boşalır. Sonra `l1_ack` yazılır.
 
 - L2, Stop gönderdikten sonra `ControlResponse` gelene kadar `DlSlotRequest` ve `UlTtiRequest` göndermez; halkaları boşaltmayı sürdürür. `ControlResponse`'tan sonra `ind_ul` ve `ind_rx`'i bir kez daha boşaltır; o andan sonra L1 hiçbir `BufferRef` tutmaz.
+- Stop'ta süren slotun örnekleri en geç T(n + 1) + 150 µs'ye kadar beklenir; gelmeyen kayıp sayılır.
 - `ControlResponse{Stop}` en geç 4 slotta gelir (hesap: süren slot 0,5 ms + `l1-ul` ön ucu ≤ 0,5 ms + iptal ≤ 0,3 ms (4.1) + uyanmalar 4 · 0,15 ms = 1,9 ms < 2 ms).
 
 - Hata kodları (`ErrorCode`). İlk dokuzunun anlamı [FAPI-S]'dendir; son dördü gStack'e özeldir:
@@ -1839,8 +1844,9 @@ Bu bölümün süreleri ve son anları `L1Options.realtime = true` içindir; ad�
 - `LateRequest` yazılmış slotun mesajı sonradan gelirse sessizce atılır; `SfnOutOfSync` sayılmaz.
 - **İlk slot** (`realtime = true`). `running` açıldıktan sonra gelen ilk geçerli mesajın slotudur. Start anında havadaki slot s ise ilk tikin hedefi s + `dl_lead_slots` + 1 ya da + 2'dir; ikincisinin son anına kadar mesaj gelmezse yayın o slotla (UL ise sonraki DL slotuyla) L1'in durumundan başlar.
 - Hücre RUNNING değilken gelen `DlSlotRequest` atılır: `InvalidState` (`DlTti`).
+- Start anında havadaki slot alınmaz. İlk tikin hedefinden önceki UL slotları için `LateRequest` yazılır (7D1S2U'da en çok 3); MAC bunları yok sayar.
 - `SsbPdu`, slotta yayınlanan bir SSB'yi göstermiyorsa `InvalidPdu`'dur (`pdu_type = Ssb`); SSB son geçerli MIB ile yayınlanır.
-- **UL:** `MsgSlotErr` ve `LateRequest`'i `l1-rx` bulur ve `ind_rx`'e yazar.
+- **UL:** `MsgSlotErr` ve `LateRequest`'i `l1-rx` bulur ve `ind_rx`'e yazar. UL'de `MsgSlotErr`: bir listenin boyu sınırını aşıyor; PUSCH varken `pusch_due` < n + 2; `SlotPoint` tanımsız ya da slotta UL sembolü yok; slot havadaki slottan `dl_lead_slots` + 2'den daha ileride. İlk iki durumda ayrıca `LateRequest` yazılmaz.
 
 DCI'ların birbiriyle ve SSB ile çakışması denetlenmez; L2 ayırır. `SsbEncoder::encode` MIB'i denetlemez: önce `accepts` çağrılır, `false` ise `InvalidPdu` üretilir ve son geçerli MIB sürer. SSB'nin boş RE'lerine dokunulmaz; ızgara slot başında sıfırlanır. `SsbEncoder::create` şunlara bakmaz, `Config`'te denetlenir: SSB'nin GSCN rasterı (`arfcn_to_gscn`), `dl_point_a_arfcn`, `scs_mu`, SSB slotunun DL olması, `offset_to_carrier` ≤ 2199. `SsbPdu.block_index` de `encode`'a gitmez; ayrıca denetlenir.
 
@@ -1960,6 +1966,8 @@ Slot yolunda sanal çağrı yoktur: üreticiler iki `Notifier`'ı `open`'dan son
 | Zaman | `SampleTime`, `SlotPoint` ve `SlotClock` (`src/common/time`); L1 kendi saatini tutmaz |
 
 ---
+
+`l1-rx`, örnek halkasının boyu kadar (20 slot) geride kaldığı slotu kayıp sayar: yeri yeniden yazılmıştır ve `c_init` aynı olduğundan yanlış slotun TB'si doğru sanılabilirdi. Denetim okumadan önce ve sonra yapılır.
 
 ## 7. Modüller
 
@@ -2186,6 +2194,8 @@ Kabul: benzetimde [104] değerleri `n_rx = 2` ile sağlanır; hedef pay ≥ 0,5 
 Donanımla duyarlılık: [104] 7.2.2 REFSENS (30 kHz, 20–40 MHz, G-FR1-A1-5, veri hızı ≥ %95): geniş alan −95,6 dBm, orta menzil −90,6 dBm. Ön yükselteçsiz B206mini-i sonucu bilgi amaçlı kaydedilir.
 
 ---
+
+UL zaman ayarı sınaması (A4-32) TDLC300-400'de, zaman kayması A = 5 µs ve Δω = 0,08 s⁻¹ ile koşar. **Sayım eşiği (karar):** hatası sınırın iki katı olan alıcının geçme olasılığı en çok %5'tir; deneme sayısı buna göre seçilir. On kat uzun sürümü `soak` etiketiyle koşar.
 
 ## 9. Açık noktalar
 

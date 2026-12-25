@@ -774,6 +774,7 @@ struct HubSettings {                           // configs/radio dosyasının `lo
 - **Açılış.** İlk tikin hedef slotundan önceki slotlar için `tx_slot` hiç gelmez. `radio-tx` bu slotları beklemeden sessiz gönderir. Beklerse `radio-rx` kendi ucunun yayınını, `radio-tx` de ilk tiki bekler ve ikisi açılışta kilitlenir.
 - **Olaylar** örnek zamanıyla ilerlemez. Adımlı sürücü onları döngüsünün sabit bir yerinde `wait_event(…, 0)` ile, boşalana kadar çeker; ayrı `radio-evt` thread'i beklerse olayın hangi slotta işleneceği thread zamanlamasına bağlı kalır.
 - Adımlı kipte `transmit` `device_error` verirse bekleyen `receive`'i `radio-tx`, `Radio::stop()` ile bitirir. Slot s'nin olayı duruma slot s + `dl_lead_slots` + 3'te girer.
+- Adımlı kipte `FrontEnd::restart()`, aygıt bırakıldıysa `radio-rx`'in son tikini (hücre durduktan sonraki 8. tik) bekler. Yeni akışın başladığı slot böylece thread'lerin hızına bağlı kalmaz.
 - **Adımlı sürücü.** `stepped` kipte `radio-rx`'in gövdesi (`src/gnb/front_end/`) her slot k için sırayla:
   1. Slot k − 1'in örneklerini alır, `rx_chunk`'a yazar, `clock.observe` çağırır.
   2. `ran-slot`'un boşta olmasını bekler (`Control` onu uyandırmış olabilir), sonra tik k'yi yazar (`running` açıksa).
@@ -1269,7 +1270,7 @@ void shutdown() noexcept;                                                   // s
 | Alan | Metrikler |
 |---|---|
 | Radyo | `slot_lost_tx`, `tx_host_late`, `tx_late`, `tx_underflow`, `tx_seq_error`, `rx_overflow`, `rx_seq_error`, `lost_samples`, `radio_state`, `ref_unlocked`, `lo_unlocked` |
-| Slot | `dl_slot_missed`, `ind_tx_dropped`, `sched_late` (L1'e teslim sınırı aşıldı, 2.6), `tick_latency_us`, `stage_us{stage}` (2.6'daki her adım), `ul_due_margin_us` (sonuç ile `pusch_due` arası), `deadline_hit` |
+| Slot | `dl_slot_missed`, `ind_tx_dropped`, `sched_late` (L1'e teslim sınırı aşıldı, 2.6), `tick_latency_us`, `stage_us{stage}` (2.6'daki her adım), `ul_due_margin_us` (sonuç ile `pusch_due` arası; geç sonuçta 0), `ul_due_missed` (`pusch_due`'dan sonra yazılan sonuç), `deadline_hit` |
 | L1 (`CpuL1`), DL | `dl_start_late` (`l1-dl` slota T(n) − 270 µs'den sonra başladı, slot kodlanmadı), `tx_slot_dropped` (`tx_slot` dolu ya da slotun örnek yeri hâlâ okunuyor, slot kodlanmadı), `ind_dl_dropped` (`ind_dl`'de `Control`'ün yeri dışında yer yok, `Error` düştü), `tx_clipped` (`cs16`'ya doyurulan örnek) |
 | L1 (`CpuL1`), UL | `ul_grid_empty` (`grid_free` boş, istek `Late` oldu), `ind_rx_dropped` (`ind_rx` dolu; düşen `Rach` ve `Error`), `ul_soft_buffer_exhausted` (yumuşak tampon kalmadı, TB çözülmedi) |
 | LDPC | `ldpc_iter_capped`, `ldpc_cycle_ratio{cpu}`, `pool_steals{cpu}`, `pool_reject` |
@@ -1848,6 +1849,8 @@ ASN.1 derleyicisi mouse07410/asn1c'dir, commit `2483a0168f2c6854f7cd59f39fd18fd9
 
 Uzun test programı `gstack_add_test(... SHARDS n)` ile bölünür: testleri `<ad>.0` … `<ad>.<n−1>` ctest girdilerine dağıtılır (GoogleTest'in `GTEST_TOTAL_SHARDS` ve `GTEST_SHARD_INDEX` değişkenleri), `TIMEOUT` her parçaya ayrı uygulanır ve testsiz kalan parça düşer.
 
+`soak` etiketi, uzun gerçek zaman koşularının yanında uzun istatistik testlerini de kapsar; varsayılan `ctest` onları koşmaz.
+
 ### 7.2 Başarı ölçütleri
 
 | Test | Ölçüt |
@@ -1859,7 +1862,7 @@ Uzun test programı `gstack_add_test(... SHARDS n)` ile bölünür: testleri `<a
 | RT gecikmesi | 2.7'deki kabul tablosu; yalnızca 2.8 ayarları uygulanmış sistemde |
 | CPU doluluğu | `rt_load` ≤ %70 (2.4) |
 | USB akışı | `gstack-radio-probe`, 46,08 MS/s sc12 tam çift yön, 1 saat: `slot_lost_tx = rx_overflow = rx_seq_error = 0`; paketler slota hizalı |
-| Slot bütçesi | 2.6'daki her adımın p99,99'u hedef içinde; `dl_slot_missed = sched_late = deadline_hit = 0`; `ul_due_margin_us` ≥ 0 |
+| Slot bütçesi | 2.6'daki her adımın p99,99'u hedef içinde; `dl_slot_missed = sched_late = deadline_hit = ul_due_missed = 0` |
 | Dayanıklılık, 20 MHz | 24 saat, telefon bağlı ve trafikli: kopma 0, RX/TX hata sayaçları 0, throttle artışı 0, RSS artışı ≤ %1 (ilk 10 dakikadan sonra) |
 | Dayanıklılık, 40 MHz | Aynı ölçüt ve `ldpc_iter_capped = 0`; 20 MHz geçtikten sonra |
 

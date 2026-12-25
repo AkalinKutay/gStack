@@ -1085,6 +1085,8 @@ Denemede (ölçüm A.6) `parallel` + TSan, atomiksiz XOR'u, eksik `grid_clear` k
 
 CI: `HOST` + `asan`/`tsan` (`ubuntu-22.04`) ve NEON testleri `platform.md` 7.4'teki aarch64 işinde yerel olarak koşar. `aarch64-cross` + qemu dizüstü içindir. `nvcc-check` yalnızca dizüstünde koşar.
 
+`shuffled` ve `parallel` koşuların tohumu `GSTACK_HOST_GPU_SEED` ortam değişkenindedir; `HostRuntime` onu okur. Testler iki tohumla kaydedilir.
+
 ### 7.4 Kurulacak paketler
 
 Hiçbiri kurulmadı. Dizüstünde `g++-aarch64-linux-gnu` 11.2 ve `qemu-user-static` 6.2 kuruludur (ölçüm A.2).
