@@ -66,7 +66,6 @@
 #include <ngap_QosFlowNotifyItem.h>
 #include <ngap_QosFlowNotifyList.h>
 #include <ngap_QosFlowWithCauseItem.h>
-#include <ngap_RANConfigurationUpdate.h>
 #include <ngap_ResetType.h>
 #include <ngap_SecurityResult.h>
 #include <ngap_SliceSupportItem.h>
@@ -332,7 +331,6 @@ class Encoder {
   const std::optional<Error>& error() const noexcept { return error_; }
 
   void operator()(const NgSetupRequest& in);
-  void operator()(const RanConfigurationUpdate& in);
   void operator()(const AmfConfigurationUpdateAcknowledge& in);
   void operator()(const AmfConfigurationUpdateFailure& in);
   void operator()(const NgReset& in);
@@ -490,30 +488,6 @@ void Encoder::operator()(const NgSetupRequest& in) {
   if (!plain) {
     auto& name =
         GSTACK_NGAP_IE(out, NGSetupRequestIEs, Extended_RANNodeName, ignore, Extended_RANNodeName);
-    set_text(asn1::emplace(name.rANNodeNameUTF8String), in.ran_node_name);
-  }
-}
-
-void Encoder::operator()(const RanConfigurationUpdate& in) {
-  auto& out = GSTACK_NGAP_MESSAGE(pdu_, initiatingMessage, InitiatingMessage,
-                                  RANConfigurationUpdate, reject, RANConfigurationUpdate);
-  const bool plain = is_printable_string(in.ran_node_name);
-  if (!in.ran_node_name.empty() && plain) {
-    set_text(GSTACK_NGAP_IE(out, RANConfigurationUpdateIEs, RANNodeName, ignore, RANNodeName),
-             in.ran_node_name);
-  }
-  if (!in.areas.empty()) {
-    set_areas(
-        GSTACK_NGAP_IE(out, RANConfigurationUpdateIEs, SupportedTAList, reject, SupportedTAList),
-        in.areas);
-  }
-  if (in.default_paging_cycle_frames) {
-    GSTACK_NGAP_IE(out, RANConfigurationUpdateIEs, DefaultPagingDRX, ignore, PagingDRX) =
-        paging_drx(*in.default_paging_cycle_frames);
-  }
-  if (!plain) {
-    auto& name = GSTACK_NGAP_IE(out, RANConfigurationUpdateIEs, Extended_RANNodeName, ignore,
-                                Extended_RANNodeName);
     set_text(asn1::emplace(name.rANNodeNameUTF8String), in.ran_node_name);
   }
 }

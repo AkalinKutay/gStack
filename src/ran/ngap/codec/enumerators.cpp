@@ -43,8 +43,6 @@ static_assert(same(Procedure::PduSessionResourceSetup,
                    ngap_ProcedureCode_id_PDUSessionResourceSetup));
 static_assert(same(Procedure::PduSessionResourceNotify,
                    ngap_ProcedureCode_id_PDUSessionResourceNotify));
-static_assert(same(Procedure::RanConfigurationUpdate,
-                   ngap_ProcedureCode_id_RANConfigurationUpdate));
 static_assert(same(Procedure::UeContextModification, ngap_ProcedureCode_id_UEContextModification));
 static_assert(same(Procedure::UeContextRelease, ngap_ProcedureCode_id_UEContextRelease));
 static_assert(same(Procedure::UeContextReleaseRequest,

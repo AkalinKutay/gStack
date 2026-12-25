@@ -81,17 +81,6 @@ TEST(NgapDownlink, NgSetupFailure) {
   EXPECT_EQ(strs(message.reported), kReport);
 }
 
-TEST(NgapDownlink, RanConfigurationUpdateOutcomes) {
-  EXPECT_EQ(
-      strs(
-          decoded<RanConfigurationUpdateAcknowledge>("RANConfigurationUpdateAcknowledge").reported),
-      kReport);
-  const auto failure = decoded<RanConfigurationUpdateFailure>("RANConfigurationUpdateFailure");
-  EXPECT_EQ(str(failure.cause), "4/4");
-  EXPECT_EQ(failure.time_to_wait_s, 20);
-  EXPECT_EQ(strs(failure.reported), kReport);
-}
-
 TEST(NgapDownlink, AmfConfigurationUpdate) {
   const auto message = decoded<AmfConfigurationUpdate>("AMFConfigurationUpdate");
   EXPECT_EQ(message.amf_name, "gstack-amf");

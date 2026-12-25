@@ -29,8 +29,6 @@
 #include <ngap_ProtocolExtensionContainer.h>
 #include <ngap_ProtocolIE-Container.h>
 #include <ngap_ProtocolIE-Field.h>
-#include <ngap_RANConfigurationUpdateAcknowledge.h>
-#include <ngap_RANConfigurationUpdateFailure.h>
 #include <ngap_RerouteNASRequest.h>
 #include <ngap_ResetType.h>
 #include <ngap_SuccessfulOutcome.h>
@@ -62,6 +60,7 @@
 #include "ran/ngap/codec/codec.h"
 #include "ran/ngap/codec/reader.h"
 #include "ran/ngap/codec/transfers.h"
+#include "ran/ngap/codec/wipe.h"
 
 namespace gstack::ran::ngap {
 namespace {
@@ -101,8 +100,6 @@ class Decoder {
  private:
   void read(const ngap_NGSetupResponse_t& in);
   void read(const ngap_NGSetupFailure_t& in);
-  void read(const ngap_RANConfigurationUpdateAcknowledge_t& in);
-  void read(const ngap_RANConfigurationUpdateFailure_t& in);
   void read(const ngap_AMFConfigurationUpdate_t& in);
   void read(const ngap_AMFStatusIndication_t& in);
   void read(const ngap_OverloadStart_t& in);
@@ -123,9 +120,6 @@ class Decoder {
   // For a message whose procedure the gNB does not have.
   template <class Message>
   void find_ue(const Message& in);
-
-  template <class Failure, class Present, class Container>
-  void read_setup_failure(const Container& in, Present unknown);
 
   // read_ies() for a message about one UE; `mandatory` and `read` do not have the two identifiers.
   template <class Container, class Present, class Read>
@@ -149,9 +143,10 @@ class Decoder {
                 std::vector<SessionRelease>& out);
   bool refuse(PduSessionId id, size_t times, std::optional<Findings::Session> refused);
 
-  // Decides what becomes of the message now that all of it was read.
+  // Decides what becomes of the message now that all of it was read, and takes its contents. In its
+  // place, without a copy between: K_gNB may be in it.
   template <class Message>
-  void finish(Message message);
+  void finish(Message& message);
   template <class Message>
   UplinkMessage refusal(const Message& message) const;
   ErrorIndication error_indication() const;
@@ -185,18 +180,18 @@ UplinkMessage Decoder::refusal(const Message& message) const {
     }
     if constexpr (std::is_same_v<Message, InitialContextSetupRequest>) {
       // 8.3.1.3: every session of the request has failed.
-      findings.sessions = notes_.findings.sessions;
+      Findings with_sessions{std::move(findings.ies), notes_.findings.sessions, {}};
       for (const SessionSetup& session : message.request.sessions) {
-        findings.sessions.push_back({session.id, faults_.cause(), {}});
+        with_sessions.sessions.push_back({session.id, faults_.cause(), {}});
       }
-      return InitialContextSetupFailure{ue, faults_.cause(), {}, std::move(findings)};
+      return InitialContextSetupFailure{ue, faults_.cause(), {}, std::move(with_sessions)};
     }
   }
   return error_indication();
 }
 
 template <class Message>
-void Decoder::finish(Message message) {
+void Decoder::finish(Message& message) {
   const bool initiating = out_.header->type == TriggeringMessage::Initiating;
   out_.ignored = faults_.ignored();
   out_.ignored.insert(out_.ignored.end(), notes_.ignored.begin(), notes_.ignored.end());
@@ -433,45 +428,26 @@ void Decoder::read(const ngap_NGSetupResponse_t& in) {
                  return false;
              }
            });
-  finish(std::move(message));
-}
-
-template <class Failure, class Present, class Container>
-void Decoder::read_setup_failure(const Container& in, Present unknown) {
-  Failure message{kUnspecified, 0, {}};
-  read_ies(in, unknown, {{ngap_ProtocolIE_ID_id_Cause, kIgnore}}, faults_, [&](const auto& ie) {
-    const auto& value = ie.value.choice;
-    switch (ie.id) {
-      case ngap_ProtocolIE_ID_id_Cause:
-        return read_.cause(*value.Cause, message.cause);
-      case ngap_ProtocolIE_ID_id_TimeToWait:
-        return read_.time_to_wait(*value.TimeToWait, message.time_to_wait_s);
-      case ngap_ProtocolIE_ID_id_CriticalityDiagnostics:
-        return reported(*value.CriticalityDiagnostics, message.reported);
-      default:
-        return false;
-    }
-  });
-  finish(std::move(message));
+  finish(message);
 }
 
 void Decoder::read(const ngap_NGSetupFailure_t& in) {
-  read_setup_failure<NgSetupFailure>(in.protocolIEs, ngap_NGSetupFailureIEs__value_PR_asn1cUnknown);
-}
-
-void Decoder::read(const ngap_RANConfigurationUpdateFailure_t& in) {
-  read_setup_failure<RanConfigurationUpdateFailure>(
-      in.protocolIEs, ngap_RANConfigurationUpdateFailureIEs__value_PR_asn1cUnknown);
-}
-
-void Decoder::read(const ngap_RANConfigurationUpdateAcknowledge_t& in) {
-  RanConfigurationUpdateAcknowledge message;
-  read_ies(in.protocolIEs, ngap_RANConfigurationUpdateAcknowledgeIEs__value_PR_asn1cUnknown, {},
-           faults_, [&](const auto& ie) {
-             return ie.id == ngap_ProtocolIE_ID_id_CriticalityDiagnostics &&
-                    reported(*ie.value.choice.CriticalityDiagnostics, message.reported);
+  NgSetupFailure message{kUnspecified, 0, {}};
+  read_ies(in.protocolIEs, ngap_NGSetupFailureIEs__value_PR_asn1cUnknown,
+           {{ngap_ProtocolIE_ID_id_Cause, kIgnore}}, faults_, [&](const auto& ie) {
+             const auto& value = ie.value.choice;
+             switch (ie.id) {
+               case ngap_ProtocolIE_ID_id_Cause:
+                 return read_.cause(*value.Cause, message.cause);
+               case ngap_ProtocolIE_ID_id_TimeToWait:
+                 return read_.time_to_wait(*value.TimeToWait, message.time_to_wait_s);
+               case ngap_ProtocolIE_ID_id_CriticalityDiagnostics:
+                 return reported(*value.CriticalityDiagnostics, message.reported);
+               default:
+                 return false;
+             }
            });
-  finish(std::move(message));
+  finish(message);
 }
 
 void Decoder::read(const ngap_AMFConfigurationUpdate_t& in) {
@@ -501,7 +477,7 @@ void Decoder::read(const ngap_AMFConfigurationUpdate_t& in) {
                  return false;
              }
            });
-  finish(std::move(message));
+  finish(message);
 }
 
 void Decoder::read(const ngap_AMFStatusIndication_t& in) {
@@ -516,7 +492,7 @@ void Decoder::read(const ngap_AMFStatusIndication_t& in) {
              }
              return true;
            });
-  finish(std::move(message));
+  finish(message);
 }
 
 void Decoder::read(const ngap_OverloadStart_t& in) {
@@ -542,7 +518,8 @@ void Decoder::read(const ngap_OverloadStart_t& in) {
 void Decoder::read(const ngap_OverloadStop_t& in) {
   read_ies(in.protocolIEs, ngap_OverloadStopIEs__value_PR_asn1cUnknown, {}, faults_,
            [](const auto&) { return false; });
-  finish(OverloadStop{});
+  OverloadStop message;
+  finish(message);
 }
 
 void Decoder::read(const ngap_NGReset_t& in) {
@@ -560,7 +537,7 @@ void Decoder::read(const ngap_NGReset_t& in) {
                  return false;
              }
            });
-  finish(std::move(message));
+  finish(message);
 }
 
 void Decoder::read(const ngap_NGResetAcknowledge_t& in) {
@@ -578,7 +555,7 @@ void Decoder::read(const ngap_NGResetAcknowledge_t& in) {
                  return false;
              }
            });
-  finish(std::move(message));
+  finish(message);
 }
 
 void Decoder::read(const ngap_ErrorIndication_t& in) {
@@ -602,7 +579,7 @@ void Decoder::read(const ngap_ErrorIndication_t& in) {
            });
   message.amf = out_.amf_ue_id;
   message.ran = out_.ran_ue_id;
-  finish(std::move(message));
+  finish(message);
 }
 
 void Decoder::read(const ngap_DownlinkNASTransport_t& in) {
@@ -630,7 +607,7 @@ void Decoder::read(const ngap_DownlinkNASTransport_t& in) {
                     return false;
                 }
               });
-  finish(std::move(message));
+  finish(message);
 }
 
 void Decoder::read(const ngap_InitialContextSetupRequest_t& in) {
@@ -681,7 +658,8 @@ void Decoder::read(const ngap_InitialContextSetupRequest_t& in) {
   } else if (present && !wanted) {
     faults_.falsely_constructed();
   }
-  finish(std::move(message));
+  finish(message);
+  wipe_k_gnb(message);
 }
 
 void Decoder::read(const ngap_UEContextReleaseCommand_t& in) {
@@ -700,7 +678,7 @@ void Decoder::read(const ngap_UEContextReleaseCommand_t& in) {
            });
   message.amf = out_.amf_ue_id.value_or(0);  // without it the message is rejected
   message.ran = out_.ran_ue_id;
-  finish(std::move(message));
+  finish(message);
 }
 
 void Decoder::read(const ngap_UEContextModificationRequest_t& in) {
@@ -729,7 +707,8 @@ void Decoder::read(const ngap_UEContextModificationRequest_t& in) {
                     return false;
                 }
               });
-  finish(std::move(message));
+  finish(message);
+  wipe_k_gnb(message);
 }
 
 void Decoder::read(const ngap_PDUSessionResourceSetupRequest_t& in) {
@@ -754,7 +733,7 @@ void Decoder::read(const ngap_PDUSessionResourceSetupRequest_t& in) {
                     return false;
                 }
               });
-  finish(std::move(message));
+  finish(message);
 }
 
 void Decoder::read(const ngap_PDUSessionResourceReleaseCommand_t& in) {
@@ -774,7 +753,7 @@ void Decoder::read(const ngap_PDUSessionResourceReleaseCommand_t& in) {
                     return false;
                 }
               });
-  finish(std::move(message));
+  finish(message);
 }
 
 void Decoder::read(const ngap_PDUSessionResourceModifyRequest_t& in) {
@@ -791,7 +770,7 @@ void Decoder::read(const ngap_PDUSessionResourceModifyRequest_t& in) {
                     return false;
                 }
               });
-  finish(std::move(message));
+  finish(message);
 }
 
 void Decoder::read(const ngap_Paging_t& in) {
@@ -834,7 +813,7 @@ void Decoder::read(const ngap_Paging_t& in) {
             return false;
         }
       });
-  finish(std::move(message));
+  finish(message);
   if (!identity) out_.message.reset();  // nobody to page, and nothing to report (10.3.5)
 }
 
@@ -851,7 +830,7 @@ void Decoder::read(const ngap_UERadioCapabilityCheckRequest_t& in) {
                     return false;
                 }
               });
-  finish(std::move(message));
+  finish(message);
 }
 
 // --- Dispatch ---------------------------------------------------------------------------------
@@ -921,8 +900,6 @@ void Decoder::successful(const ngap_SuccessfulOutcome_t& in) {
       return read(*value.NGResetAcknowledge);
     case ngap_SuccessfulOutcome__value_PR_NGSetupResponse:
       return read(*value.NGSetupResponse);
-    case ngap_SuccessfulOutcome__value_PR_RANConfigurationUpdateAcknowledge:
-      return read(*value.RANConfigurationUpdateAcknowledge);
     default:
       return not_comprehended(out_);
   }
@@ -933,8 +910,6 @@ void Decoder::unsuccessful(const ngap_UnsuccessfulOutcome_t& in) {
   switch (in.value.present) {
     case ngap_UnsuccessfulOutcome__value_PR_NGSetupFailure:
       return read(*value.NGSetupFailure);
-    case ngap_UnsuccessfulOutcome__value_PR_RANConfigurationUpdateFailure:
-      return read(*value.RANConfigurationUpdateFailure);
     default:
       return not_comprehended(out_);
   }

@@ -28,8 +28,6 @@ RAW = "_unk_004"  # pycrate's name for the contents of an unknown open type
 DOWNLINK = [
     ("nGSetup", "SuccessfulOutcome", "outcome"),
     ("nGSetup", "UnsuccessfulOutcome", "outcome"),
-    ("rANConfigurationUpdate", "SuccessfulOutcome", "outcome"),
-    ("rANConfigurationUpdate", "UnsuccessfulOutcome", "outcome"),
     ("aMFConfigurationUpdate", "InitiatingMessage", "failure"),
     ("nGReset", "InitiatingMessage", "response"),
     ("nGReset", "SuccessfulOutcome", "outcome"),
@@ -312,8 +310,6 @@ def downlink_messages(ngap):
     return {
         ("nGSetup", "SuccessfulOutcome"): amf + [("CriticalityDiagnostics", REPORT)],
         ("nGSetup", "UnsuccessfulOutcome"): failure,
-        ("rANConfigurationUpdate", "SuccessfulOutcome"): [("CriticalityDiagnostics", REPORT)],
-        ("rANConfigurationUpdate", "UnsuccessfulOutcome"): failure,
         ("aMFConfigurationUpdate", "InitiatingMessage"): amf,
         ("nGReset", "InitiatingMessage"): [
             ("Cause", ("transport", "transport-resource-unavailable")),
@@ -650,10 +646,6 @@ def uplink_messages(ngap):
             ("GlobalRANNodeID", ("globalGNB-ID", {
                 "pLMNIdentity": plmn("310", "410"), "gNB-ID": ("gNB-ID", (2**32 - 2, 32))})),
             ("DefaultPagingDRX", "v256")]),
-        ("ran_configuration_update", "rANConfigurationUpdate", initiating, areas + [
-            ("RANNodeName", "gStack gNB 1"), ("DefaultPagingDRX", "v64")]),
-        ("ran_configuration_update_name", "rANConfigurationUpdate", initiating, [
-            ("Extended-RANNodeName", {"rANNodeNameUTF8String": "gstack_\u011f"})]),
         ("amf_configuration_update_acknowledge", "aMFConfigurationUpdate", successful, []),
         ("amf_configuration_update_acknowledge_report", "aMFConfigurationUpdate", successful,
          report),
@@ -1014,6 +1006,8 @@ def unsupported_procedures(ngap, table):
         # Messages that only a gNB sends
         ("nGSetup", kinds[0], []), ("uplinkNASTransport", kinds[0], PAIR),
         ("initialContextSetup", kinds[1], PAIR), ("initialContextSetup", kinds[2], PAIR),
+        # Ends a procedure that the gNB never starts (ran-protocols.md 7.2)
+        ("rANConfigurationUpdate", kinds[1], []), ("rANConfigurationUpdate", kinds[2], []),
     ]
     for name, kind, ies in known:
         _, own, message = ngap.procedure(name, kind)

@@ -95,8 +95,6 @@ std::map<std::string, UplinkMessage> messages() {
       {"ng_setup_request_utf8_name",
        NgSetupRequest{kHome, 0x2ABCDE, 22, "gstack_\u011f", kAreas, 32}},
       {"ng_setup_request_without_name", NgSetupRequest{kOther, 0xFFFFFFFE, 32, "", kAreas, 256}},
-      {"ran_configuration_update", RanConfigurationUpdate{"gStack gNB 1", kAreas, 64}},
-      {"ran_configuration_update_name", RanConfigurationUpdate{"gstack_\u011f", {}, {}}},
       {"amf_configuration_update_acknowledge", AmfConfigurationUpdateAcknowledge{}},
       {"amf_configuration_update_acknowledge_report", AmfConfigurationUpdateAcknowledge{kFindings}},
       {"amf_configuration_update_failure",

@@ -29,7 +29,7 @@ set(GSTACK_RAN_LIBS_sdap crypto)
 set(GSTACK_RAN_LIBS_gtpu gtpu)
 set(GSTACK_RAN_LIBS_up "")
 set(GSTACK_RAN_LIBS_rrc asn1 crypto)
-set(GSTACK_RAN_LIBS_ngap asn1 sctp)
+set(GSTACK_RAN_LIBS_ngap asn1 crypto sctp)
 
 set(GSTACK_RAN_MODULES api mac rlc pdcp sdap gtpu up rrc ngap)
 set(GSTACK_RAN_LIBRARIES asn1 crypto gtpu sctp)

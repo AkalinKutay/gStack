@@ -24,9 +24,10 @@ struct Received {
   // the procedure that the gNB started has failed (local error handling).
   std::optional<DownlinkMessage> message;
 
-  // To be sent at once: the failure message of the procedure or an ERROR INDICATION. Both this and
-  // `message` are there if the AMF must hear of an IE that was left out and the procedure has no
-  // answer that could tell it; otherwise the message has it in its findings.
+  // An answer that needs nobody else: the failure message of the procedure or an ERROR INDICATION.
+  // About a UE it goes out when the requests before it are answered. Both this and `message` are
+  // there if the AMF must hear of an IE that was left out and the procedure has no answer that
+  // could tell it; otherwise the message has it in its findings.
   std::optional<UplinkMessage> reply;
 
   // As far as the PDU had them. An AP ID error comes before the reply (10.5, 10.6): whoever finds

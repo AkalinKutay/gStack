@@ -1,5 +1,5 @@
-# With GSTACK_ONLY: ran/ngap;ran/ngap_codec;common/asn1;common/sctp;common/buffer;common/time;
-# common/rt;common/rt_guard.
+# With GSTACK_ONLY: ran/ngap;ran/ngap_codec;common/asn1;common/crypto;common/sctp;common/buffer;
+# common/time;common/rt;common/rt_guard.
 gstack_add_test(ran_ngap_codec_test DEPS gstack_ran_ngap)
 
 gstack_add_fuzz(ran_ngap_codec_fuzz DEPS gstack_ran_ngap)

@@ -45,7 +45,6 @@ enum class Procedure : uint8_t {  // 9.4.7
   PduSessionResourceRelease = 28,
   PduSessionResourceSetup = 29,
   PduSessionResourceNotify = 30,
-  RanConfigurationUpdate = 35,
   UeContextModification = 40,
   UeContextRelease = 41,
   UeContextReleaseRequest = 42,
@@ -168,14 +167,6 @@ struct NgSetupFailure {
   uint8_t time_to_wait_s;  // 0: none
   std::vector<IeDiagnostic> reported;
 };
-struct RanConfigurationUpdateAcknowledge {
-  std::vector<IeDiagnostic> reported;
-};
-struct RanConfigurationUpdateFailure {
-  NgapCause cause;
-  uint8_t time_to_wait_s;  // 0: none
-  std::vector<IeDiagnostic> reported;
-};
 struct AmfConfigurationUpdate {  // what is not there stays as it is (8.7.3.2)
   std::optional<std::string> amf_name;
   std::optional<std::vector<Guami>> guamis;
@@ -240,13 +231,12 @@ struct UeRadioCapabilityCheckRequest {
   Findings findings;
 };
 using DownlinkMessage =
-    std::variant<NgSetupResponse, NgSetupFailure, RanConfigurationUpdateAcknowledge,
-                 RanConfigurationUpdateFailure, AmfConfigurationUpdate, NgReset, NgResetAcknowledge,
-                 ErrorIndication, AmfStatusIndication, OverloadStart, OverloadStop,
-                 DownlinkNasTransport, InitialContextSetupRequest, UeContextReleaseCommand,
-                 UeContextModificationRequest, PduSessionResourceSetupRequest,
-                 PduSessionResourceReleaseCommand, PduSessionResourceModifyRequest, Paging,
-                 UeRadioCapabilityCheckRequest>;
+    std::variant<NgSetupResponse, NgSetupFailure, AmfConfigurationUpdate, NgReset,
+                 NgResetAcknowledge, ErrorIndication, AmfStatusIndication, OverloadStart,
+                 OverloadStop, DownlinkNasTransport, InitialContextSetupRequest,
+                 UeContextReleaseCommand, UeContextModificationRequest,
+                 PduSessionResourceSetupRequest, PduSessionResourceReleaseCommand,
+                 PduSessionResourceModifyRequest, Paging, UeRadioCapabilityCheckRequest>;
 
 // --- To the AMF -------------------------------------------------------------------------------
 
@@ -257,11 +247,6 @@ struct NgSetupRequest {
   std::string ran_node_name;  // UTF-8; empty: none
   std::vector<SupportedTa> areas;
   uint16_t default_paging_cycle_frames;  // 32, 64, 128 or 256
-};
-struct RanConfigurationUpdate {  // what is not there stays as it is (8.7.2.2)
-  std::string ran_node_name;     // empty: not there
-  std::vector<SupportedTa> areas;
-  std::optional<uint16_t> default_paging_cycle_frames;
 };
 struct AmfConfigurationUpdateAcknowledge {
   Findings findings;
@@ -352,13 +337,14 @@ struct UeRadioCapabilityCheckResponse {
   Findings findings;
 };
 // NOLINTEND(cppcoreguidelines-pro-type-member-init)
-using UplinkMessage = std::variant<
-    NgSetupRequest, RanConfigurationUpdate, AmfConfigurationUpdateAcknowledge,
-    AmfConfigurationUpdateFailure, NgReset, NgResetAcknowledge, ErrorIndication, InitialUeMessage,
-    UplinkNasTransport, NasNonDeliveryIndication, InitialContextSetupResponse,
-    InitialContextSetupFailure, UeContextReleaseRequest, UeContextReleaseComplete,
-    UeContextModificationResponse, UeContextModificationFailure, PduSessionResourceSetupResponse,
-    PduSessionResourceReleaseResponse, PduSessionResourceModifyResponse, PduSessionResourceNotify,
-    UeRadioCapabilityInfoIndication, UeRadioCapabilityCheckResponse>;
+using UplinkMessage =
+    std::variant<NgSetupRequest, AmfConfigurationUpdateAcknowledge, AmfConfigurationUpdateFailure,
+                 NgReset, NgResetAcknowledge, ErrorIndication, InitialUeMessage, UplinkNasTransport,
+                 NasNonDeliveryIndication, InitialContextSetupResponse, InitialContextSetupFailure,
+                 UeContextReleaseRequest, UeContextReleaseComplete, UeContextModificationResponse,
+                 UeContextModificationFailure, PduSessionResourceSetupResponse,
+                 PduSessionResourceReleaseResponse, PduSessionResourceModifyResponse,
+                 PduSessionResourceNotify, UeRadioCapabilityInfoIndication,
+                 UeRadioCapabilityCheckResponse>;
 
 }  // namespace gstack::ran::ngap
