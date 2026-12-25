@@ -94,6 +94,10 @@ VIOLATIONS = [
     ({"tests/fuzz/phy/lost_avx2.cpp": "\n"}, "lost_avx2.cpp is not built"),  # dev has no fuzz targets
     ({"tests/phy/CMakeLists.txt":
       TREE["tests/phy/CMakeLists.txt"].replace("DEPS", "SOURCES missing.cpp DEPS")}, "missing.cpp"),
+    ({"tests/phy/CMakeLists.txt": TREE["tests/phy/CMakeLists.txt"].replace("DEPS", "SHARDS 2 DEPS")},
+     "phy_test: SHARDS 2 for 1 tests"),
+    ({"tests/phy/CMakeLists.txt": TREE["tests/phy/CMakeLists.txt"].replace("DEPS", "SHARDS 0 DEPS")},
+     "SHARDS 0 is not a number of shards"),
 ]
 
 
@@ -171,6 +175,33 @@ class CMake(unittest.TestCase):
                 built = {Path(c["file"]).stem for c in commands if "/tests/" in c["file"]}
                 kernels = {name for name in built if name.rpartition("_")[0] in ("b", "f", "mb", "mf")}
                 self.assertEqual(kernels, {f"{name}_{suffix}" for name in expected})
+
+    def test_shards(self):
+        """Every test runs in one shard for each SIMD value, and a shard without a test fails."""
+        tests = ("#include <gtest/gtest.h>\nclass P : public testing::TestWithParam<int> {};\n"
+                 "TEST_P(P, A) {}\nINSTANTIATE_TEST_SUITE_P(X, P, testing::Values(1, 2));\n")
+        for shards, status in ((2, 0), (3, 8)):
+            with self.subTest(shards=shards):
+                self.write({"tests/sharded/sharded_test.cpp": tests, "tests/sharded/CMakeLists.txt":
+                            f"gstack_add_test(sharded_test SIMD SHARDS {shards} TIMEOUT 77)\n"})
+                try:
+                    configured, output = self.configure()
+                    self.assertEqual(configured, 0, output)
+                    build = self.root / "build"
+                    subprocess.run(["cmake", "--build", build, "--target", "sharded_test"], check=True,
+                                   capture_output=True)
+                    run = subprocess.run(["ctest", "-R", "^sharded_test", "-V"], cwd=build,
+                                         capture_output=True, text=True)
+                finally:
+                    shutil.rmtree(self.root / "tests/sharded")
+                self.assertEqual(run.returncode, status, run.stdout)
+                for mode in ("scalar", "native", "auto"):
+                    for shard in range(shards):
+                        self.assertRegex(run.stdout, rf"sharded_test\.{mode}\.{shard} \.+ *"
+                                         + (r"\*\*\*Failed" if shard == 2 else "Passed"))
+                self.assertEqual(run.stdout.count("[       OK ] X/P.A/0"), 3)
+                self.assertEqual(run.stdout.count("[       OK ] X/P.A/1"), 3)
+                self.assertIn("Test timeout computed to be: 77", run.stdout)
 
     def test_every_target_binds_its_functions_at_the_start(self):
         for preset, compiler in (("dev", "g++"), ("fuzz", "clang++-14"),

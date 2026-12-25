@@ -1,7 +1,7 @@
 # Test helpers (platform.md 7.1).
 #
 #   gstack_add_test(<name> [LABEL <label>] [SOURCES <file>...] [DEPS <target>...]
-#                   [REQUIRES <imported target>...] [SIMD] [TIMEOUT <s>])
+#                   [REQUIRES <imported target>...] [SIMD] [SHARDS <n>] [TIMEOUT <s>])
 #   gstack_add_bench(<name> [SOURCES <file>...] [DEPS <target>...] [REQUIRES <imported target>...])
 #   gstack_add_fuzz(<name> [SOURCES <file>...] [DEPS <target>...] [REQUIRES <imported target>...])
 #
@@ -9,8 +9,9 @@
 # not only if(TARGET <name>): a build without the benchmark or fuzz target checks the list too.
 # Default SOURCES: the other *.cpp of the directory, except *_bench.cpp and *_fuzz.cpp;
 # *_bench.cpp for gstack_add_bench, <name>.cpp for gstack_add_fuzz. Tests and benchmarks get their
-# main(). SIMD runs the test once per GSTACK_SIMD value (platform.md 5). Test code sees the
-# repository root as include directory and GSTACK_VECTORS_DIR.
+# main(). SIMD runs the test once per GSTACK_SIMD value (platform.md 5). SHARDS divides the tests of
+# the program among <name>.0 to <name>.<n-1>, which run at the same time and have TIMEOUT each. Test
+# code sees the repository root as include directory and GSTACK_VECTORS_DIR.
 
 set(GSTACK_TEST_LABELS unit sim rt hw soak peer)
 
@@ -39,7 +40,7 @@ endfunction()
 
 macro(_gstack_parse_test_args default_glob)
   _gstack_find_test_kernels()
-  cmake_parse_arguments(PARSE_ARGV 1 arg "SIMD" "LABEL;TIMEOUT" "SOURCES;DEPS;REQUIRES")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "SIMD" "LABEL;SHARDS;TIMEOUT" "SOURCES;DEPS;REQUIRES")
   if(arg_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "${name}: unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
   endif()
@@ -61,6 +62,23 @@ function(_gstack_add_test_executable name)
   target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR})
   target_compile_definitions(${name} PRIVATE
     GSTACK_VECTORS_DIR="${PROJECT_SOURCE_DIR}/tests/vectors")
+endfunction()
+
+# A shard without a test would pass. Only the program knows how many tests with parameters it has:
+# with those, the output of the shard tells.
+function(_gstack_check_shards name shards)
+  if(NOT shards MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "${name}: SHARDS ${shards} is not a number of shards")
+  endif()
+  set(tests)
+  foreach(source IN LISTS ARGN)
+    file(STRINGS ${source} lines REGEX "^[A-Z_]*TEST[A-Z_]*\\(")
+    list(APPEND tests ${lines})
+  endforeach()
+  list(LENGTH tests count)
+  if(NOT tests MATCHES "TEST_P|TYPED_TEST" AND shards GREATER count)
+    message(FATAL_ERROR "${name}: SHARDS ${shards} for ${count} tests")
+  endif()
 endfunction()
 
 function(gstack_add_test name)
@@ -86,25 +104,40 @@ function(gstack_add_test name)
   if(arg_SIMD)
     set(modes scalar native auto)
   endif()
+  set(last_shard 0)
+  if(DEFINED arg_SHARDS)
+    _gstack_check_shards(${name} ${arg_SHARDS} ${arg_SOURCES})
+    math(EXPR last_shard "${arg_SHARDS} - 1")
+  endif()
   foreach(mode IN LISTS modes)
-    set(test ${name})
-    set(environment ${GSTACK_TEST_ENVIRONMENT})
-    if(arg_SIMD)
-      set(test ${name}.${mode})
-      list(APPEND environment GSTACK_SIMD=${mode})
-    endif()
-    # Only the bare target name gets the cross emulator (qemu) from CMake.
-    if(GSTACK_TEST_LAUNCHER)
-      add_test(NAME ${test} COMMAND ${GSTACK_TEST_LAUNCHER} $<TARGET_FILE:${name}>)
-    else()
-      add_test(NAME ${test} COMMAND ${name})
-    endif()
-    set_tests_properties(${test} PROPERTIES
-      LABELS ${arg_LABEL} TIMEOUT ${arg_TIMEOUT} ENVIRONMENT "${environment}")
-    # qemu writes a core file of 1 byte per death test into the working directory; not into this one.
-    if(CMAKE_CROSSCOMPILING)
-      set_tests_properties(${test} PROPERTIES WORKING_DIRECTORY /)
-    endif()
+    foreach(shard RANGE ${last_shard})
+      set(test ${name})
+      set(environment ${GSTACK_TEST_ENVIRONMENT})
+      if(arg_SIMD)
+        string(APPEND test .${mode})
+        list(APPEND environment GSTACK_SIMD=${mode})
+      endif()
+      if(DEFINED arg_SHARDS)
+        string(APPEND test .${shard})
+        list(APPEND environment GTEST_TOTAL_SHARDS=${arg_SHARDS} GTEST_SHARD_INDEX=${shard})
+      endif()
+      # Only the bare target name gets the cross emulator (qemu) from CMake.
+      if(GSTACK_TEST_LAUNCHER)
+        add_test(NAME ${test} COMMAND ${GSTACK_TEST_LAUNCHER} $<TARGET_FILE:${name}>)
+      else()
+        add_test(NAME ${test} COMMAND ${name})
+      endif()
+      set_tests_properties(${test} PROPERTIES
+        LABELS ${arg_LABEL} TIMEOUT ${arg_TIMEOUT} ENVIRONMENT "${environment}")
+      if(DEFINED arg_SHARDS)
+        set_tests_properties(${test} PROPERTIES FAIL_REGULAR_EXPRESSION "Running 0 tests from")
+      endif()
+      # qemu writes a core file of 1 byte per death test into the working directory; not into this
+      # one.
+      if(CMAKE_CROSSCOMPILING)
+        set_tests_properties(${test} PROPERTIES WORKING_DIRECTORY /)
+      endif()
+    endforeach()
   endforeach()
 endfunction()
 
